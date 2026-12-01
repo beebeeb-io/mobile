@@ -2986,6 +2986,10 @@ public class BeebeebCryptoModule: Module {
       try OnboardingBridge.shared.ceremonyAcknowledgePhrase(id)
     }
 
+    AsyncFunction("onboardingCeremonyAcknowledgePhraseSaved") { (id: Int) throws in
+      try OnboardingBridge.shared.ceremonyAcknowledgePhraseSaved(id)
+    }
+
     AsyncFunction("onboardingCeremonyChallengePositions") { (id: Int) throws -> [Int] in
       try OnboardingBridge.shared.ceremonyChallengePositions(id)
     }

@@ -4266,6 +4266,12 @@ public protocol SignupCeremonyHandleProtocol: AnyObject, Sendable {
     func acknowledgePhrase() throws 
     
     /**
+     * The "I saved it" tick: counts the confirm step as done and wipes the phrase string.
+     * Throws `InvalidState` until `phrase()` has been called, `PhraseUnavailable` with no phrase.
+     */
+    func acknowledgePhraseSaved() throws 
+    
+    /**
      * Generate the recovery phrase and master key (Argon2id, about a second).
      * Idempotent.
      */
@@ -4451,6 +4457,17 @@ open func accountCreated()throws  -> MasterKeyHandle  {
      */
 open func acknowledgePhrase()throws   {try rustCallWithError(FfiConverterTypeOnboardingError_lift) {
     uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase(
+            self.uniffiCloneHandle(),$0
+    )
+}
+}
+    
+    /**
+     * The "I saved it" tick: counts the confirm step as done and wipes the phrase string.
+     * Throws `InvalidState` until `phrase()` has been called, `PhraseUnavailable` with no phrase.
+     */
+open func acknowledgePhraseSaved()throws   {try rustCallWithError(FfiConverterTypeOnboardingError_lift) {
+    uniffi_beebeeb_uniffi_fn_method_signupceremonyhandle_acknowledge_phrase_saved(
             self.uniffiCloneHandle(),$0
     )
 }
@@ -12495,6 +12512,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase() != 41460) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_acknowledge_phrase_saved() != 63877) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_beebeeb_uniffi_checksum_method_signupceremonyhandle_begin_phrase() != 57511) {

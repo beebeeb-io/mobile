@@ -558,20 +558,18 @@ function SetPasswordStep({ ctx }: { ctx: CeremonyCtx }) {
   );
 }
 
-// ── save_recovery_phrase (ceremony: save_phrase, then confirm_phrase) ────────
+// ── save_recovery_phrase (ceremony: save_phrase) ────────
 
 function SaveRecoveryPhraseStep({ ctx }: { ctx: CeremonyCtx }) {
   // Hide this screen from screenshots, screen recordings and the app switcher
-  // while the words (or the confirmation of them) are on it.
+  // while the words are on it.
   usePreventScreenCapture('signup-recovery-phrase');
   useAppSwitcherProtection();
   const { ceremony, screen } = ctx;
   const { s, c } = useOnboardingStyles();
-  const [phase, setPhase] = useState<'loading' | 'show' | 'confirm'>('loading');
+  const [phase, setPhase] = useState<'loading' | 'show'>('loading');
   const [words, setWords] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
-  const [positions, setPositions] = useState<number[]>([]);
-  const [answers, setAnswers] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const started = useRef(false);
@@ -597,25 +595,8 @@ function SaveRecoveryPhraseStep({ ctx }: { ctx: CeremonyCtx }) {
     setBusy(true);
     setError('');
     try {
-      await ceremony.acknowledgePhrase();
-      const pos = await ceremony.challengePositions();
-      setPositions(pos);
-      setAnswers(pos.map(() => ''));
-      setWords([]); // the confirm step needs no copy of the words; core compares
-      setPhase('confirm');
-    } catch (err) {
-      setError(err instanceof CeremonyError ? ceremonyMessage(err.code) : 'Something went wrong. Try again.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirm() {
-    setBusy(true);
-    setError('');
-    try {
-      await ceremony.confirmPhrase(answers.map((a) => a.trim().toLowerCase()));
-      setAnswers([]);
+      await ceremony.acknowledgePhraseSaved();
+      setWords([]);
       ctx.done('save_recovery_phrase');
     } catch (err) {
       setError(err instanceof CeremonyError ? ceremonyMessage(err.code) : 'Something went wrong. Try again.');
@@ -624,67 +605,10 @@ function SaveRecoveryPhraseStep({ ctx }: { ctx: CeremonyCtx }) {
     }
   }
 
-  async function showAgain() {
-    try {
-      setWords((await ceremony.phrase()).split(' '));
-      setPhase('show');
-      setSaved(false);
-      setError('');
-    } catch {
-      setError('The words are no longer available. Start over to get a new master key.');
-    }
-  }
-
   if (phase === 'loading') {
     return (
       <OnboardingFrame title="Your master key" position={screen.position} total={screen.total} testID="signup-step-save_recovery_phrase">
         <Spinner label="Generating your master key" />
-      </OnboardingFrame>
-    );
-  }
-
-  if (phase === 'confirm') {
-    return (
-      <OnboardingFrame
-        title="Confirm your master key"
-        subtitle={`Type words ${positions.length > 1 ? `${positions.slice(0, -1).join(', ')} and ${positions[positions.length - 1]}` : positions.join('')} of your master key.`}
-        position={screen.position}
-        total={screen.total}
-        testID="signup-step-confirm_phrase"
-      >
-        {positions.map((pos, i) => (
-          <Field
-            key={pos}
-            label={`Word ${pos}`}
-            value={answers[i] ?? ''}
-            onChangeText={(t) => {
-              const next = answers.slice();
-              next[i] = t;
-              setAnswers(next);
-              setError('');
-            }}
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="off"
-            spellCheck={false}
-            mono
-            returnKeyType={i === positions.length - 1 ? 'go' : 'next'}
-            onSubmitEditing={i === positions.length - 1 ? () => void confirm() : undefined}
-            testID={`signup-phrase-answer-${pos}`}
-          />
-        ))}
-        {error ? <ErrorLine testID="signup-phrase-error">{error}</ErrorLine> : null}
-        <View style={{ flexDirection: 'row', gap: spacing.md, marginTop: spacing.xl }}>
-          <SecondaryButton label="Show words" onPress={() => void showAgain()} testID="signup-phrase-show-again" style={{ flex: 0.7 }} />
-          <PrimaryButton
-            label="Confirm"
-            onPress={() => void confirm()}
-            busy={busy}
-            disabled={answers.some((a) => !a.trim())}
-            testID="signup-phrase-confirm"
-            style={{ flex: 1 }}
-          />
-        </View>
       </OnboardingFrame>
     );
   }
@@ -756,7 +680,7 @@ function SaveRecoveryPhraseStep({ ctx }: { ctx: CeremonyCtx }) {
       </CheckRow>
       <View style={{ marginTop: spacing.lg }}>
         <PrimaryButton
-          label="I saved it, verify"
+          label="Continue"
           onPress={() => void acknowledge()}
           busy={busy}
           disabled={!saved || words.length === 0}
