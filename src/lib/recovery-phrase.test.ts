@@ -65,7 +65,7 @@ describe('unlockButtonLabel', () => {
   });
 
   test('explains an empty field instead of just reading disabled', () => {
-    expect(unlockButtonLabel(0)).toBe('Enter your 12-word phrase');
+    expect(unlockButtonLabel(0)).toBe('Enter your 12-word master key');
   });
 
   test('states the remaining count, singular, at 11 words', () => {

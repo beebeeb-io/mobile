@@ -29,7 +29,7 @@ export function wordsFromPhrase(value: string): string[] {
  */
 export function unlockButtonLabel(wordCount: number): string {
   if (wordCount === RECOVERY_WORD_COUNT) return 'Unlock vault';
-  if (wordCount === 0) return `Enter your ${RECOVERY_WORD_COUNT}-word phrase`;
+  if (wordCount === 0) return `Enter your ${RECOVERY_WORD_COUNT}-word master key`;
   if (wordCount > RECOVERY_WORD_COUNT) {
     const extra = wordCount - RECOVERY_WORD_COUNT;
     return `${extra} word${extra === 1 ? '' : 's'} too many`;
