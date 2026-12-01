@@ -79,10 +79,10 @@ import uniffi.beebeeb_uniffi.ChunkDecryptorHandle
 class CoreVectorsKATTest {
 
     companion object {
-        /** `sha256sum` of the vendored asset (v11, matching merged core c08defc7). */
+        /** `sha256sum` of the vendored asset (v18, matching core 5aec2fd5). */
         private const val EXPECTED_SHA256 =
-            "11f7522056d0c12eff92d2f37a5fa6975ce460cf36899e3a6a92f3455a4d754a"
-        private const val EXPECTED_VERSION = 11
+            "c55d9464b8dd5226a2a5f3af4891c2da4a2e101694033e7f9ee5e84b1488a584"
+        private const val EXPECTED_VERSION = 18
 
         /**
          * Every family core ships at this revision with the number of rows it carries — 31 families,
@@ -114,6 +114,7 @@ class CoreVectorsKATTest {
             "key_wrap_v1" to 1,
             "folder_link_passphrase" to 1,
             "folder_link_passphrase_nfd" to 1,
+            "invite_owner_copy_v1" to 1,
             "folder_custody_v1" to 1,
             "link_owner_key_v1" to 1,
             "link_owner_token_v1" to 1,
@@ -122,6 +123,16 @@ class CoreVectorsKATTest {
             "owner_wrapped_file_key" to 1,
             "owner_wrapped_folder_key" to 1,
             "folder_wrapped_file_key" to 1,
+            "item_ids" to 1,
+            "upper_repair_v1" to 1,
+            "upper_repair_split_v1" to 1,
+            "client_meta_device_hostname" to 1,
+            "client_meta_session_paths" to 1,
+            "client_meta_padding_buckets" to 1,
+            "link_label_v1" to 1,
+            "folder_actor_name_v1" to 1,
+            "legacy_child_refusal_v1" to 1,
+            "key_proof_session_v1" to 1,
         )
 
         /**

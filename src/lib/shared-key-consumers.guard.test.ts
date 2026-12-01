@@ -55,7 +55,7 @@ for (const path of [swift, kotlin]) test(`${path}:_names_split_table_and_master`
   expect(names).toContain('mergeNameResults')
 })
 test('preview_download_uses_a_table_handle_before_the_master_constructor', () => {
-  expect(read(swift)).toContain('SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, expectedChunkFormat: expectedChunkFormat)')
+  expect(read(swift)).toContain('SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, metadata: metadata)')
   const preview = read(kotlin).split('private fun decryptPreviewChunks')[1]?.split('private fun ')[0] ?? ''
   expect(preview).toContain('SharedKeyOps.borrowFileKey')
 })
@@ -84,15 +84,15 @@ test('preview_core_finish_precedes_plaintext_promotion', () => {
 test('preview_forwards_only_the_authenticated_metadata_pin', () => {
   const ops = read('ios/SharedKeyOps.swift')
   const factory = ops.split('static func chunkDecryptor')[1].split('static func mintLink')[0]
-  expect(factory.includes('expectedChunkFormat: UInt8')).toBe(true)
-  expect(factory.includes('expectedChunkFormat: 0')).toBe(false)
-  expect(factory.match(/expectedChunkFormat: expectedChunkFormat/g)?.length).toBe(2)
+  expect(factory.includes('metadata: NameMetadataDto')).toBe(true)
+  expect(factory.includes('chunkFormat: 0')).toBe(false)
+  expect(factory.match(/metadata: metadata/g)?.length).toBe(2)
   const module = read(swift)
-  expect(module.includes('SharedKeyOps.previewChunkFormat(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)')).toBe(true)
-  expect(module.includes('expectedChunkFormat: expectedChunkFormat')).toBe(true)
-  const metadata = ops.split('static func previewChunkFormat')[1]?.split('static func chunkDecryptor')[0] ?? ''
+  expect(module.includes('SharedKeyOps.previewMetadata(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)')).toBe(true)
+  expect(module.includes('metadata: chunkMetadata')).toBe(true)
+  const metadata = ops.split('static func previewMetadata')[1]?.split('static func chunkDecryptor')[0] ?? ''
   expect(metadata.includes('decryptFileMetadata')).toBe(true)
-  expect(metadata.includes('.chunkFormat')).toBe(true)
+  expect(metadata.includes('NameMetadataDto')).toBe(true)
 })
 
 // F3: native source contract; borrow/own behavior is also tested by Gradle + real KAT.

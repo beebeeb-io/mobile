@@ -83,19 +83,20 @@ enum SharedKeyOps {
         try pickKey(table: registry.file(fileId)) { try master.deriveFileKey(fileId: Data(fileId.utf8)) }
     }
     // Read the pin from authenticated file metadata, never HTTP format headers.
-    static func previewChunkFormat(master: MasterKeyHandle, fileId: String, nameEncrypted: String,
-                                   registry: SharedKeyRegistry<FileKeyHandle> = registry) throws -> UInt8 {
+    // The whole record, not only its format: a chunk_format 2 reader needs the version commitment in it.
+    static func previewMetadata(master: MasterKeyHandle, fileId: String, nameEncrypted: String,
+                                registry: SharedKeyRegistry<FileKeyHandle> = registry) throws -> NameMetadataDto {
         if let key = registry.file(fileId) {
-            return try key.decryptFileMetadata(nameEncrypted: nameEncrypted).chunkFormat
+            return try key.decryptFileMetadata(nameEncrypted: nameEncrypted)
         }
-        return try master.decryptFileMetadata(fileId: fileId, nameEncrypted: nameEncrypted).chunkFormat
+        return try master.decryptFileMetadata(fileId: fileId, nameEncrypted: nameEncrypted)
     }
-    static func chunkDecryptor(master: MasterKeyHandle, fileId: String, expectedChunkFormat: UInt8,
+    static func chunkDecryptor(master: MasterKeyHandle, fileId: String, metadata: NameMetadataDto,
                                registry: SharedKeyRegistry<FileKeyHandle> = registry) throws -> ChunkDecryptorHandle {
         if let key = registry.file(fileId) {
-            return try ChunkDecryptorHandle.forPushWithFileKeyHandle(fileKey: key, fileId: fileId, expectedChunkFormat: expectedChunkFormat)
+            return try ChunkDecryptorHandle.forPushWithFileKeyHandle(fileKey: key, fileId: fileId, metadata: metadata)
         }
-        return try ChunkDecryptorHandle.forPush(masterKey: master, fileId: fileId, expectedChunkFormat: expectedChunkFormat)
+        return try ChunkDecryptorHandle.forPush(masterKey: master, fileId: fileId, metadata: metadata)
     }
     static func mintLink(master: MasterKeyHandle, folderId: Int, token: String, passphrase: String?, shareId: String,
                          registry: SharedKeyRegistry<FileKeyHandle> = registry) throws -> FolderLinkMintNative {
