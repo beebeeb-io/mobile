@@ -270,6 +270,12 @@ export class SignupCeremony {
     return call(() => BeebeebCryptoModule.onboardingCeremonyAcknowledgePhrase(id));
   }
 
+  /** The user ticked "I have saved my recovery phrase". Core requires that the phrase was read first. */
+  acknowledgePhraseSaved(): Promise<void> {
+    const id = this.handle;
+    return call(() => BeebeebCryptoModule.onboardingCeremonyAcknowledgePhraseSaved(id));
+  }
+
   /** 1-based word positions to ask for, ascending, stable for this phrase. */
   async challengePositions(): Promise<number[]> {
     const id = this.handle;
