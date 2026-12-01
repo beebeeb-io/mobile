@@ -682,10 +682,10 @@ func downloadDecryptedFileToDisk(
   var request = URLRequest(url: url)
   ProvenanceHeaders.apply(to: &request)
   request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-  let format = try SharedKeyOps.previewMetadata(master: master, fileId: fileId, nameEncrypted: nameEncrypted)
+  let format = try SharedKeyOps.previewChunkFormat(master: master, fileId: fileId, nameEncrypted: nameEncrypted)
   let progress = PreviewDownloadProgress(requestId: nil, fileId: fileId) { _ in }
   let delegate = PreviewStreamingDownloadDelegate(
-    progress: progress, fileId: fileId, outputURL: outputURL, master: master, metadata: format)
+    progress: progress, fileId: fileId, outputURL: outputURL, master: master, expectedChunkFormat: format)
   return try await delegate.download(request: request).plaintextSize
 }
 
@@ -699,14 +699,14 @@ private final class PreviewStreamingDownloadDelegate: NSObject, URLSessionDataDe
   private let fileId: String
   private let outputURL: URL
   private let master: MasterKeyHandle
-  private let metadata: NameMetadataDto
+  private let expectedChunkFormat: UInt8
 
-  init(progress: PreviewDownloadProgress, fileId: String, outputURL: URL, master: MasterKeyHandle, metadata: NameMetadataDto) {
+  init(progress: PreviewDownloadProgress, fileId: String, outputURL: URL, master: MasterKeyHandle, expectedChunkFormat: UInt8) {
     self.progress = progress
     self.fileId = fileId
     self.outputURL = outputURL
     self.master = master
-    self.metadata = metadata
+    self.expectedChunkFormat = expectedChunkFormat
   }
 
   func download(request: URLRequest) async throws -> PreviewChunkPipeline.Result {
@@ -776,7 +776,7 @@ private final class PreviewStreamingDownloadDelegate: NSObject, URLSessionDataDe
           ]
         )
       }
-      let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, metadata: metadata)
+      let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, expectedChunkFormat: expectedChunkFormat)
       pipeline = try PreviewChunkPipeline(
         plan: plan,
         outputURL: outputURL,
@@ -4792,7 +4792,7 @@ public class BeebeebCryptoModule: Module {
       // UniFFI emits this as a top-level function in `beebeeb_uniffi.swift`,
       // not under a namespace — call it directly.
       return try decryptContiguousToFile(
-        fileKey: fileKey, fileId: "", metadata: NameMetadataDto(name: "", mimeType: nil, chunkFormat: 0, versionId: nil, versionCounter: nil), body: body, chunkSize: chunkSize, outputPath: resolvedPath
+        fileKey: fileKey, fileId: "", expectedChunkFormat: 0, body: body, chunkSize: chunkSize, outputPath: resolvedPath
       )
     }
 
@@ -5047,7 +5047,7 @@ public class BeebeebCryptoModule: Module {
                       userInfo: [NSLocalizedDescriptionKey: "Could not load encrypted file metadata"])
       }
       let metadata = try JSONDecoder().decode(PreviewFileMetadata.self, from: metadataData)
-      let chunkMetadata = try SharedKeyOps.previewMetadata(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)
+      let expectedChunkFormat = try SharedKeyOps.previewChunkFormat(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)
       guard !progress.isCancelled(), !Task.isCancelled else { throw CancellationError() }
       progress.emitProgress(stage: "downloading", bytesDownloaded: 0, bytesTotal: 0)
       let delegate = PreviewStreamingDownloadDelegate(
@@ -5055,7 +5055,7 @@ public class BeebeebCryptoModule: Module {
         fileId: fileId,
         outputURL: outputURL,
         master: master,
-        metadata: chunkMetadata
+        expectedChunkFormat: expectedChunkFormat
       )
       let result = try await delegate.download(request: request)
       progress.emitProgress(stage: "complete")
@@ -5398,7 +5398,7 @@ public class BeebeebCryptoModule: Module {
       // 4. Decrypt via Rust to a temp file
       let decryptedPath = tempDir + "decrypted"
       let _ = try masterKey.decryptFile(
-        fileId: fileId, metadata: NameMetadataDto(name: "", mimeType: nil, chunkFormat: 0, versionId: nil, versionCounter: nil), chunkPaths: chunkPaths,
+        fileId: fileId, expectedChunkFormat: 0, chunkPaths: chunkPaths,
         outputPath: decryptedPath, callback: nil
       )
 

@@ -100,10 +100,10 @@ for (const [path, fn] of [['ios/SharedKeyOps.swift', 'func'], ['android/src/main
   })
 }
 test('core_pin_and_fixtures_are_the_exact_L8_merge', () => {
-  expect(readFileSync(resolve(root, 'modules/beebeeb-crypto/CORE_REV'), 'utf8').trim()).toBe('5aec2fd5e7a92f00c1e9318be32472cffb76cce4')
+  expect(readFileSync(resolve(root, 'modules/beebeeb-crypto/CORE_REV'), 'utf8').trim()).toBe('5e2a28fe16e8268dcb3030667d221693285de37e')
   const { createHash } = require('node:crypto')
   for (const path of ['targets/native-tests/Vectors/core-vectors.json', 'modules/beebeeb-crypto/android/src/androidTest/assets/core-vectors.json'])
-    expect(createHash('sha256').update(readFileSync(resolve(root,path))).digest('hex')).toBe('c55d9464b8dd5226a2a5f3af4891c2da4a2e101694033e7f9ee5e84b1488a584')
+    expect(createHash('sha256').update(readFileSync(resolve(root,path))).digest('hex')).toBe('11f7522056d0c12eff92d2f37a5fa6975ce460cf36899e3a6a92f3455a4d754a')
 })
 
 // L7d / P2-2: the custody marker lives in no-backup storage the cache clear and the sign-out sweep never touch.
