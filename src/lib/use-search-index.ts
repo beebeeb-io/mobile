@@ -30,6 +30,10 @@ const SAVE_DEBOUNCE_MS = 1500
 export interface UseSearchIndex {
   /** True once the first fetch attempt has settled (success OR failure). */
   ready: boolean
+  /** True when the index read failed or the server was busy (memsafe 31): there
+   *  is no in-memory index, search returns nothing, and nothing is rebuilt or
+   *  PUT, so the server's real index is never overwritten by an empty one. */
+  unavailable: boolean
   /** Run a client-side query against the in-memory index. */
   search: (query: string) => SearchResult[]
   /** Insert/update an entry; schedules a debounced server save. */
@@ -51,6 +55,7 @@ export function useSearchIndex(): UseSearchIndex {
   const indexRef = useRef<SearchIndex | null>(null)
   const indexKeyRef = useRef<Uint8Array | null>(null)
   const [ready, setReady] = useState(false)
+  const [unavailable, setUnavailable] = useState(false)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Fetch the index from the server as soon as the vault is unlocked. If the
@@ -61,6 +66,7 @@ export function useSearchIndex(): UseSearchIndex {
       indexRef.current = null
       indexKeyRef.current = null
       setReady(false)
+      setUnavailable(false)
       return
     }
 
@@ -74,10 +80,13 @@ export function useSearchIndex(): UseSearchIndex {
         const fetched = await fetchIndex(indexKey)
         if (cancelled) return
         indexRef.current = fetched ?? createEmptyIndex()
+        setUnavailable(false)
       } catch {
-        // Non-fatal — search just falls back to empty results until next
-        // unlock. The local-folder filter still works.
-        indexRef.current = createEmptyIndex()
+        // fetchIndex throws on a busy or failed read (memsafe 29). Do NOT
+        // install an empty index: indexFile would schedule a PUT of it and
+        // overwrite the server's real index. Leave it null (search -> [],
+        // indexFile/unindexFile no-op, no save) until the next unlock.
+        if (!cancelled) setUnavailable(true)
       } finally {
         if (!cancelled) setReady(true)
       }
@@ -168,5 +177,5 @@ export function useSearchIndex(): UseSearchIndex {
     }
   }, [])
 
-  return { ready, search, indexFile, indexFiles, unindexFile, getIndexedIds, allEntries }
+  return { ready, unavailable, search, indexFile, indexFiles, unindexFile, getIndexedIds, allEntries }
 }
