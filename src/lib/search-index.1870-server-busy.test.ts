@@ -49,7 +49,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 }
 const busy = (n: number) => jsonResponse({ error: 'server_busy', message: 'busy', retry_after: n }, 429, { 'Retry-After': String(n) });
 
-const { saveIndex, createEmptyIndex } = await import('./search-index');
+const { saveIndex, fetchIndex, createEmptyIndex } = await import('./search-index');
 
 async function flush(): Promise<void> {
   for (let i = 0; i < 40; i++) await Promise.resolve();
@@ -150,5 +150,36 @@ describe('1870 — saveIndex() retries a 429 server_busy', () => {
     jest.advanceTimersByTime(1000);
     expect(await p).toBe('v9');
     expect(fetchCalls.length).toBe(2);
+  });
+});
+
+describe('memsafe 29 — fetchIndex() never reads a busy server as "no index"', () => {
+  const body = () => new Response(new Uint8Array([...new Uint8Array(12), ...new TextEncoder().encode(JSON.stringify(createEmptyIndex()))]), { status: 200 });
+
+  test('429 server_busy then 200 -> the index', async () => {
+    fetchQueue.push(async () => busy(1), async () => body());
+    const p = fetchIndex(new Uint8Array(32));
+    await flush();
+    jest.advanceTimersByTime(1000);
+    const idx = await p;
+    expect(idx).not.toBeNull();
+    expect(fetchCalls.length).toBe(2);
+  });
+
+  test('404 -> null', async () => {
+    fetchQueue.push(async () => jsonResponse({ error: 'not_found' }, 404));
+    expect(await fetchIndex(new Uint8Array(32))).toBeNull();
+  });
+
+  test('429 on every try -> throws, never null', async () => {
+    mockFetchImpl = async () => busy(1);
+    const p = fetchIndex(new Uint8Array(32)).then(() => 'resolved', (e) => e);
+    for (let i = 0; i < 8; i++) {
+      await flush();
+      jest.advanceTimersByTime(30_000);
+    }
+    const r = await p;
+    expect(r).toBeInstanceOf(Error);
+    expect(fetchCalls.length).toBe(4);
   });
 });
