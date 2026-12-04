@@ -124,11 +124,15 @@ export async function fetchIndex(indexKey: Uint8Array): Promise<SearchIndex | nu
   const token = await getToken()
   if (!token) return null
 
-  const res = await fetchWithDeadline(rateLimitedFetch, `${getApiUrl()}/api/v1/index`, {
-    headers: { Authorization: `Bearer ${token}` },
-  }, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+  // Only 404 means "no index". A 429 server_busy waits Retry-After; any other
+  // non-OK answer throws so the caller never rebuilds and PUTs on a failed read.
+  const res = await withServerBusyRetry(() =>
+    fetchWithDeadline(rateLimitedFetch, `${getApiUrl()}/api/v1/index`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS),
+  )
   if (res.status === 404) return null
-  if (!res.ok) return null
+  if (!res.ok) throw new Error(`Fetching the search index failed (${res.status})`)
 
   const blob = new Uint8Array(await readResponseArrayBufferWithDeadline(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS))
   return decryptIndex(blob, indexKey)
