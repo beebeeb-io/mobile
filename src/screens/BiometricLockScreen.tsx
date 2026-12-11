@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { usePreventScreenCapture } from 'expo-screen-capture';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme';
@@ -76,7 +75,6 @@ function FaceIdIcon({ color }: { color: string }) {
 export default function BiometricLockScreen({ onUnlocked, requireExplicitBiometric }: Props) {
   // Block screenshots/screen recording while the app is locked — the lock
   // screen covers any sensitive content that was on-screen at lock time.
-  usePreventScreenCapture('biometric-lock');
   const insets = useSafeAreaInsets();
   const { colors: c, resolved } = useTheme();
   const [authenticating, setAuthenticating] = useState(false);
