@@ -1,5 +1,6 @@
 import React
 import UIKit
+import os
 
 // @beebeeb-uiscene-lifecycle
 //
@@ -43,6 +44,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     guard let appDelegate = UIApplication.shared.delegate as? AppDelegate,
       let factory = appDelegate.reactNativeFactory
     else {
+      // Never leave the scene without a window (a blank white screen): show the
+      // launch storyboard's view controller instead.
+      Logger(subsystem: "io.beebeeb.app", category: "SceneDelegate")
+        .error("reactNativeFactory is nil; showing the launch screen without React Native")
+      let fallback = UIWindow(windowScene: windowScene)
+      fallback.rootViewController = UIStoryboard(name: "SplashScreen", bundle: nil)
+        .instantiateInitialViewController()
+      fallback.makeKeyAndVisible()
+      self.window = fallback
       return
     }
 
