@@ -18,9 +18,9 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import { usePreventScreenCapture } from 'expo-screen-capture';
+import { useCaptureBlock } from '../../lib/capture-guard';
 import { clampCodeLength, shownTermsVersion } from '../../lib/onboarding/limits';
-import { useAppSwitcherProtection, useCaptureGuard } from './screen-privacy';
+import { useAppSwitcherProtection } from './screen-privacy';
 import { fonts, radii, spacing } from '../../theme';
 import { CeremonyError, type BreachCheck, type PasswordEvaluation, type SignupCeremony } from '../../../modules/beebeeb-crypto/src/BeebeebOnboarding';
 import { DigitCodeInput, type DigitCodeInputHandle } from '../DigitCodeInput';
@@ -411,8 +411,6 @@ function SetPasswordStep({ ctx }: { ctx: CeremonyCtx }) {
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [show, setShow] = useState(false);
-  // While the password is readable on screen it must not be capturable.
-  useCaptureGuard('signup-show-password', show);
   useAppSwitcherProtection(show);
   const [evaluation, setEvaluation] = useState<PasswordEvaluation | null>(null);
   const [busy, setBusy] = useState(false);
@@ -563,7 +561,7 @@ function SetPasswordStep({ ctx }: { ctx: CeremonyCtx }) {
 function SaveRecoveryPhraseStep({ ctx }: { ctx: CeremonyCtx }) {
   // Hide this screen from screenshots, screen recordings and the app switcher
   // while the words (or the confirmation of them) are on it.
-  usePreventScreenCapture('signup-recovery-phrase');
+  useCaptureBlock();
   useAppSwitcherProtection();
   const { ceremony, screen } = ctx;
   const { s, c } = useOnboardingStyles();
