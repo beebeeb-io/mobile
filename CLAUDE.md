@@ -73,6 +73,8 @@ Scene lifecycle is plugin-owned (`plugins/scene-lifecycle/withSceneLifecycle.js`
 
 ## Worktree `.env` — copy it by hand, or the app silently defaults to production (task 1394)
 
+A new worktree also has no `node_modules`: run `bun install --frozen-lockfile` before `tsc` or `bun run test` (drive-complete wave I1: both builders went red on this).
+
 `git worktree add` does not copy the gitignored `.env`. Before the first simulator run in any new worktree: `cp <primary-checkout>/.env .env` (`EXPO_PUBLIC_API_URL=http://localhost:3001`), then start/RESTART Metro (the URL is inlined at bundle time). Check: the Metro boot line `[Beebeeb] API environment: Local (http://localhost:3001)` — a "wrong password"/"account not found" result against a documented localhost-only QA account is the tell it was missed, not credential drift. (details: H#task-1394)
 ## Local simulator QA — environment gotchas on this Mac
 
