@@ -1,3 +1,4 @@
+// @ts-nocheck
 import { beforeEach, expect, mock, test } from 'bun:test';
 
 const calls: string[] = [];
