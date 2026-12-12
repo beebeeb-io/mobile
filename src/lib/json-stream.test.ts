@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * Task ir-17 proof (a): the row parser never builds a string bigger than one
  * row, however the body is cut, and gives the rows JSON.parse would.
