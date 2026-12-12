@@ -3213,8 +3213,13 @@ public class BeebeebCryptoModule: Module {
       ]
     }
 
+    // ir-16: every String below whose size depends on input or file size goes
+    // through StringResolveGuard before resolving (Hermes string limit).
     AsyncFunction("decryptMetadata") { (key: Data, nonce: Data, ciphertext: Data) throws -> String in
-      try BeebeebCryptoBridge.decryptMetadata(key: key, nonce: nonce, ciphertext: ciphertext)
+      try StringResolveGuard.checked(
+        BeebeebCryptoBridge.decryptMetadata(key: key, nonce: nonce, ciphertext: ciphertext),
+        function: "decryptMetadata"
+      )
     }
 
     AsyncFunction("renderPdfFirstPage") { (inputUri: String, outputUri: String, maxDimension: Double) throws -> String? in
@@ -3258,7 +3263,7 @@ public class BeebeebCryptoModule: Module {
         withIntermediateDirectories: true
       )
       try data.write(to: outputURL, options: .atomic)
-      return outputURL.absoluteString
+      return try StringResolveGuard.checked(outputURL.absoluteString, function: "renderPdfFirstPage")
     }
 
     // MARK: - On-device document OCR (0802)
@@ -3313,7 +3318,8 @@ public class BeebeebCryptoModule: Module {
         confidenceCount += 1
       }
 
-      let text = collected.joined(separator: "\n")
+      // ir-16: recognized text grows with the image; bound it before resolving.
+      let text = try StringResolveGuard.checked(collected.joined(separator: "\n"), function: "recognizeDocumentText")
       let averageConfidence = confidenceCount > 0
         ? Double(confidenceSum / Float(confidenceCount))
         : 0
@@ -3414,7 +3420,10 @@ public class BeebeebCryptoModule: Module {
     AsyncFunction("handleDecryptMetadata") { [self] (handleId: Int, fileId: String, nonce: Data, ciphertext: Data) throws -> String in
       let master = try self.getHandle(handleId)
       let fk = try SharedKeyOps.fileKey(master: master, fileId: fileId)
-      return try fk.decryptMetadata(nonce: nonce, ciphertext: ciphertext)
+      return try StringResolveGuard.checked(
+        fk.decryptMetadata(nonce: nonce, ciphertext: ciphertext),
+        function: "handleDecryptMetadata"
+      )
     }
 
     // Task 0807: batch-decrypt many file names in ONE bridge crossing (folder-load
@@ -5248,7 +5257,7 @@ public class BeebeebCryptoModule: Module {
 
       let outputPath = NSTemporaryDirectory() + "video-thumb-\(UUID().uuidString).webp"
       try webpData.write(to: URL(fileURLWithPath: outputPath))
-      return outputPath
+      return try StringResolveGuard.checked(outputPath, function: "generateVideoThumbnail")
     }
 
     AsyncFunction("generateDngThumbnail") { (localUri: String, maxSize: Int) throws -> String in
@@ -5308,7 +5317,7 @@ public class BeebeebCryptoModule: Module {
 
       let outputPath = NSTemporaryDirectory() + "dng-thumb-\(UUID().uuidString).webp"
       try webpData.write(to: URL(fileURLWithPath: outputPath))
-      return outputPath
+      return try StringResolveGuard.checked(outputPath, function: "generateDngThumbnail")
     }.runOnQueue(beebeebDngThumbnailQueue)
 
     // ── Native thumbnail pipeline ────────────────────────────────────────
