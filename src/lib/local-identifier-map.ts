@@ -21,7 +21,11 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { fetchPhotoBackupIdentifierMap, photoBackupClearAssociation } from './api';
 import { notePlaintextPathCreated } from './plaintext-storage';
-import { invalidateCachedThumbnail } from './thumbnail-cache';
+import {
+  filterIdsWithCachedThumbnails,
+  invalidateCachedThumbnail,
+  invalidateCachedThumbnails,
+} from './thumbnail-cache';
 import { invalidateInMemoryThumbCache } from './thumbnail';
 import { onAssociationCleared } from './thumbnail-events';
 
@@ -136,9 +140,12 @@ export async function refreshLocalIdentifierMap(): Promise<void> {
       // Drop both the on-disk cache AND the in-memory map so the next
       // render re-stats and pulls from PhotoKit.
       for (const id of newlyKnown) invalidateInMemoryThumbCache(id);
-      void Promise.all(newlyKnown.map((id) => invalidateCachedThumbnail(id))).catch(
-        (err) => console.warn('[local-identifier-map] cache invalidation failed', err),
-      );
+      // ir-13 — after sign-in every server id is "new"; only ids the thumbnail
+      // index holds a variant for have anything to delete (none right after
+      // the sign-out purge), and the bulk call runs in bounded chunks.
+      void filterIdsWithCachedThumbnails(newlyKnown)
+        .then((cached) => invalidateCachedThumbnails(cached))
+        .catch((err) => console.warn('[local-identifier-map] cache invalidation failed', err));
       if (ThumbnailServiceNative?.setLocalIdentifierMap) {
         await ThumbnailServiceNative.setLocalIdentifierMap(next).catch((err) => {
           console.warn('[local-identifier-map] native sync failed', err);
