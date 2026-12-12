@@ -591,7 +591,9 @@ function DevicePhotosBanner() {
         {mediaCountText} on device
       </Text>
       <Text style={[styles.deviceBannerHint, { color: c.ink3 }]}>
-        {backupProgress.completed.toLocaleString()} backed up
+        {backupProgress.completed === 0 && (backupProgress.pending > 0 || backupProgress.inProgress > 0 || backupProgress.state !== 'complete')
+          ? 'Checking backup…'
+          : `${backupProgress.completed.toLocaleString()} backed up`}
       </Text>
     </View>
   );
