@@ -21,6 +21,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { fetchPhotoBackupIdentifierMap, photoBackupClearAssociation } from './api';
 import { notePlaintextPathCreated } from './plaintext-storage';
+import { readBoundedCacheFile } from './bounded-read';
 import {
   filterIdsWithCachedThumbnails,
   invalidateCachedThumbnail,
@@ -252,9 +253,8 @@ export async function clearLocalIdentifierMap(): Promise<void> {
 
 async function loadFromDisk(): Promise<void> {
   try {
-    const info = await FileSystem.getInfoAsync(STORAGE_FILE);
-    if (!info.exists) return;
-    const raw = await FileSystem.readAsStringAsync(STORAGE_FILE);
+    const raw = await readBoundedCacheFile(STORAGE_FILE); // ir-16: over-limit file is deleted, read as empty
+    if (raw === null) return;
     const parsed = JSON.parse(raw) as PersistedMap;
     if (parsed && typeof parsed === 'object' && parsed.identifiers && typeof parsed.identifiers === 'object') {
       inMemoryMap = parsed.identifiers;

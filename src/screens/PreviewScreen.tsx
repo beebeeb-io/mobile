@@ -125,7 +125,19 @@ import { PreviewBottomBar } from '../components/preview/PreviewBottomBar';
 import ExportProgressBanner, { type ExportProgressBannerHandle } from '../components/ExportProgressBanner';
 import { recordRuntimeTrace } from '../lib/runtime-trace';
 import { formatBytes as formatSize } from '../lib/format';
-import { PARTIAL_DECRYPT_MESSAGE, STILL_UPLOADING_MESSAGE, previewLoadErrorMessage } from '../lib/preview-load-error';
+import { PARTIAL_DECRYPT_MESSAGE, STILL_UPLOADING_MESSAGE, previewLoadErrorMessage as baseLoadErrorMessage } from '../lib/preview-load-error';
+import {
+  BASE64_READ_LIMIT_BYTES,
+  TEXT_PREVIEW_LIMIT_BYTES,
+  TOO_LARGE_TO_PREVIEW_MESSAGE,
+  isFileTooLargeError,
+  readBoundedString,
+} from '../lib/bounded-read';
+
+/** ir-16: a file above the read limit shows the "too large to preview" card. */
+function previewLoadErrorMessage(err: unknown): string {
+  return isFileTooLargeError(err) ? TOO_LARGE_TO_PREVIEW_MESSAGE : baseLoadErrorMessage(err);
+}
 import { displayedSizeBytes, savedFileMetaFrom, type SavedFileMeta } from '../lib/saved-file-meta';
 import { checkLockedFileIds, isPagerPageGated } from '../lib/preview-lock-gate';
 import { computePreviewContentInset } from '../lib/preview-content-inset';
@@ -399,7 +411,9 @@ function base64ToUint8Array(b64: string): Uint8Array {
  * Used to feed mammoth/SheetJS, which both want an ArrayBuffer/Uint8Array.
  */
 async function readFileAsArrayBuffer(uri: string): Promise<ArrayBuffer> {
-  const b64 = await FileSystem.readAsStringAsync(uri, {
+  // ir-16: bounded, so an oversized file rejects instead of crashing the bridge.
+  const b64 = await readBoundedString(uri, {
+    limitBytes: BASE64_READ_LIMIT_BYTES,
     encoding: FileSystem.EncodingType.Base64,
   });
   const bytes = base64ToUint8Array(b64);
@@ -4235,7 +4249,8 @@ export default function PreviewScreen() {
     fetchAndDecrypt({ signal: controller.signal })
       .then(async (uri) => {
         throwIfPreviewAborted(controller.signal);
-        const content = await FileSystem.readAsStringAsync(uri, {
+        const content = await readBoundedString(uri, {
+          limitBytes: TEXT_PREVIEW_LIMIT_BYTES,
           encoding: FileSystem.EncodingType.UTF8,
         });
         throwIfPreviewAborted(controller.signal);
@@ -4543,7 +4558,8 @@ export default function PreviewScreen() {
     fetchAndDecrypt({ signal: controller.signal })
       .then(async (uri) => {
         throwIfPreviewAborted(controller.signal);
-        const content = await FileSystem.readAsStringAsync(uri, {
+        const content = await readBoundedString(uri, {
+          limitBytes: TEXT_PREVIEW_LIMIT_BYTES,
           encoding: FileSystem.EncodingType.UTF8,
         });
         throwIfPreviewAborted(controller.signal);
@@ -4580,7 +4596,8 @@ export default function PreviewScreen() {
     fetchAndDecrypt({ signal: controller.signal })
       .then(async (uri) => {
         throwIfPreviewAborted(controller.signal);
-        const content = await FileSystem.readAsStringAsync(uri, {
+        const content = await readBoundedString(uri, {
+          limitBytes: TEXT_PREVIEW_LIMIT_BYTES,
           encoding: FileSystem.EncodingType.UTF8,
         });
         throwIfPreviewAborted(controller.signal);
@@ -5278,7 +5295,10 @@ export default function PreviewScreen() {
     // fresh copy (the truncated cache entry was already scrubbed at
     // reject time). Never a promise that the retry "should work".
     const partial = message === PARTIAL_DECRYPT_MESSAGE;
-    const resolvedTitle = partial ? 'Incomplete file' : stillUploading ? 'Still uploading' : title;
+    // ir-16: above the read limit, retrying cannot help; offer to save the
+    // file so it opens in another app instead.
+    const tooLarge = message === TOO_LARGE_TO_PREVIEW_MESSAGE;
+    const resolvedTitle = tooLarge ? 'Too large to preview' : partial ? 'Incomplete file' : stillUploading ? 'Still uploading' : title;
     const ink = tone === 'media' ? colors.white : c.ink;
     return (
       <View style={styles.imageStatus} testID="preview-load-error">
@@ -5287,16 +5307,16 @@ export default function PreviewScreen() {
         </Text>
         <Text style={[styles.imageStatusSub, tone === 'doc' && { color: c.ink3 }]}>{message}</Text>
         <TouchableOpacity
-          onPress={retryLoad}
+          onPress={tooLarge ? () => void handleDownload() : retryLoad}
           style={[
             styles.loadRetryButton,
             { borderColor: tone === 'media' ? 'rgba(255,255,255,0.35)' : c.line },
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Try again"
-          testID="preview-load-retry"
+          accessibilityLabel={tooLarge ? 'Save to open in another app' : 'Try again'}
+          testID={tooLarge ? 'preview-too-large-save' : 'preview-load-retry'}
         >
-          <Text style={[styles.loadRetryText, { color: ink }]}>Try again</Text>
+          <Text style={[styles.loadRetryText, { color: ink }]}>{tooLarge ? 'Save to open in another app' : 'Try again'}</Text>
         </TouchableOpacity>
       </View>
     );
