@@ -36,8 +36,6 @@ function pickVerifyPositions(length: number): number[] {
 }
 
 export default function RecoveryPhraseVerifyScreen() {
-  // Block screenshots/screen recording — the phrase words are inferable from
-  // the prompts and entered text on this screen.
   const navigation = useNavigation<Nav>();
   const route = useRoute<Route>();
   const insets = useSafeAreaInsets();

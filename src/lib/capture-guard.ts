@@ -7,7 +7,7 @@
  * step); never for screens where the user types a secret or that sign-in passes.
  *
  * One native prevent while at least one holder is active, one allow when the
- * last leaves (also on unmount and on sign-out via releaseAllCaptureHolds).
+ * last leaves (also on unmount; releaseAllCaptureHolds is a safety net no sign-out path calls yet).
  */
 import { useEffect } from 'react';
 import { allowScreenCaptureAsync, preventScreenCaptureAsync } from 'expo-screen-capture';

@@ -48,7 +48,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
       // launch storyboard's view controller instead.
       Logger(subsystem: "io.beebeeb.app", category: "SceneDelegate")
         .error("reactNativeFactory is nil; showing the launch screen without React Native")
-      let fallback = UIWindow(windowScene: windowScene)
+      let fallback = WindowControlsAwareWindow(windowScene: windowScene)
       fallback.rootViewController = UIStoryboard(name: "SplashScreen", bundle: nil)
         .instantiateInitialViewController()
       fallback.makeKeyAndVisible()
