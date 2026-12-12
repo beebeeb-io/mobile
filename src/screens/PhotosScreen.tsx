@@ -19,6 +19,7 @@ import {
   View,
 } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
+import { SHARE_ZIP_TOTAL_LIMIT_BYTES, isFileTooLargeError, readBoundedString, shareSelectionTooLarge } from '../lib/bounded-read';
 import { gatedPlaintextWrite } from '../lib/plaintext-gate';
 import { photosNoun } from '../lib/device-copy';
 import {
@@ -86,6 +87,12 @@ import { ThumbnailImage } from '../components/ThumbnailImage';
 import { Icon } from '../components/Icon';
 import { listLockedFileIds } from '../lib/file-locks';
 import { lockAwareThumbnailFields } from '../lib/locked-thumbnail';
+import {
+  parseCreatedAt,
+  sortByCreatedAtDesc,
+  sortDescByKey,
+  useDebouncedSnapshot,
+} from '../lib/photo-grid-feed';
 import {
   cacheLocalThumbnail,
   ensureThumbnailForImage,
@@ -200,9 +207,11 @@ function preparePhotoEntries(entries: FileEntry[]): FileEntry[] {
   // this sorts the output of photoCandidatesFromIndex for the grid/pager,
   // and dropping uploading rows here would undo the candidate fix (a fresh
   // photo would vanish again before this sort ran). Folders stay excluded.
-  return entries
-    .filter((entry) => !entry.is_folder)
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  // ir-14 — one date parse per entry, not one per comparison.
+  return sortDescByKey(
+    entries.filter((entry) => !entry.is_folder),
+    (entry) => new Date(entry.created_at).getTime(),
+  );
 }
 
 /**
@@ -238,18 +247,6 @@ function groupByMonth(photos: FileEntry[]): PhotoGroup[] {
   }
   // Sort groups newest first
   return Array.from(map.values()).sort((a, b) => (a.key < b.key ? 1 : -1));
-}
-
-function parseCreatedAt(value: string | null | undefined): Date | null {
-  if (!value) return null;
-  const trimmed = value.trim();
-  const numeric = Number(trimmed);
-  if (Number.isFinite(numeric)) {
-    const seconds = numeric > 10_000_000_000 ? numeric / 1000 : numeric;
-    return new Date(seconds * 1000);
-  }
-  const date = new Date(trimmed);
-  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function normalizeCreatedAt(value: string | null | undefined): string | null {
@@ -591,7 +588,9 @@ function DevicePhotosBanner() {
         {mediaCountText} on device
       </Text>
       <Text style={[styles.deviceBannerHint, { color: c.ink3 }]}>
-        {backupProgress.completed.toLocaleString()} backed up
+        {backupProgress.completed === 0 && (backupProgress.pending > 0 || backupProgress.inProgress > 0 || backupProgress.state !== 'complete')
+          ? 'Checking backup…'
+          : `${backupProgress.completed.toLocaleString()} backed up`}
       </Text>
     </View>
   );
@@ -1115,16 +1114,19 @@ export default function PhotosScreen() {
   // A chip that is no longer offered (a source was removed) counts as All.
   const activeSourceKey = sourceChips.some((chip) => chip.key === sourceKey) ? sourceKey : ALL_SOURCES;
 
+  // ir-14 — sortByCreatedAtDesc parses each created_at once (N parses, not
+  // one pair per comparison).
   const visiblePhotos = useMemo(
-    () => photos
-      .filter((photo) => !optimisticallyTrashedIds.has(photo.id))
-      .filter((photo) => activeSourceKey === ALL_SOURCES || (sourceById.get(photo.id)?.includes(activeSourceKey) ?? false))
-      .filter((photo) => isVisibleMediaFile(photo, decryptedMimeTypes))
-      .map((photo) => {
-        const createdAt = localCreatedAtMap[photo.id];
-        return createdAt && createdAt !== photo.created_at ? { ...photo, created_at: createdAt } : photo;
-      })
-      .sort((a, b) => (parseCreatedAt(b.created_at)?.getTime() ?? 0) - (parseCreatedAt(a.created_at)?.getTime() ?? 0)),
+    () => sortByCreatedAtDesc(
+      photos
+        .filter((photo) => !optimisticallyTrashedIds.has(photo.id))
+        .filter((photo) => activeSourceKey === ALL_SOURCES || (sourceById.get(photo.id)?.includes(activeSourceKey) ?? false))
+        .filter((photo) => isVisibleMediaFile(photo, decryptedMimeTypes))
+        .map((photo) => {
+          const createdAt = localCreatedAtMap[photo.id];
+          return createdAt && createdAt !== photo.created_at ? { ...photo, created_at: createdAt } : photo;
+        }),
+    ),
     [activeSourceKey, decryptedMimeTypes, localCreatedAtMap, optimisticallyTrashedIds, photos, sourceById],
   );
 
@@ -1187,24 +1189,40 @@ export default function PhotosScreen() {
     setActivePhotoIds((prev) => (prev.size === 0 ? visibleIds : prev));
   }, [columns, flatPhotos, initialThumbnailIds, performanceStorageProfile]);
 
+  // ir-14 — these maps fill in many small steps while Photos opens; each
+  // step used to rebuild and re-send every grid item. The grid sees them
+  // after a trailing 250 ms quiet window (1 s at most). The photo list,
+  // groups and lock state are not delayed.
+  const gridFeed = useDebouncedSnapshot({
+    decryptedNames,
+    decryptedMimeTypes,
+    thumbnailUris,
+    photoKitAssetMap,
+  });
   const nativePhotoItems = useMemo<NativePhotoGridItem[]>(() => {
+    const {
+      decryptedNames: gridNames,
+      decryptedMimeTypes: gridMimeTypes,
+      thumbnailUris: gridThumbnailUris,
+      photoKitAssetMap: gridAssetMap,
+    } = gridFeed;
     const items: NativePhotoGridItem[] = [];
     let seed = 0;
     for (const group of groups) {
       for (const photo of group.data) {
-        const mimeType = decryptedMimeTypes[photo.id] ?? mediaMimeType(photo);
+        const mimeType = gridMimeTypes[photo.id] ?? mediaMimeType(photo);
         // Flow iOS-core issue 3 — the native cell loads the thumbnail itself
         // by file id, so a locked tile must be told to hide (not just handed
         // a null uri).
         const gated = lockAwareThumbnailFields(
           photo.id,
-          { thumbnailUri: thumbnailUris[photo.id], localAssetId: photoKitAssetMap.get(photo.id) },
+          { thumbnailUri: gridThumbnailUris[photo.id], localAssetId: gridAssetMap.get(photo.id) },
           lockedFileIds,
           lockStateReady,
         );
         items.push({
           id: photo.id,
-          displayName: decryptedNames[photo.id] ?? null,
+          displayName: gridNames[photo.id] ?? null,
           mimeType,
           monthKey: group.key,
           monthLabel: group.label,
@@ -1220,7 +1238,7 @@ export default function PhotosScreen() {
       }
     }
     return items;
-  }, [decryptedMimeTypes, decryptedNames, groups, lockStateReady, lockedFileIds, photoKitAssetMap, photosFolderId, thumbnailUris]);
+  }, [gridFeed, groups, lockStateReady, lockedFileIds, photosFolderId]);
   const selectedPhotos = useMemo(
     () => flatPhotos.filter((photo) => selectedIds.has(photo.id)),
     [flatPhotos, selectedIds],
@@ -1446,11 +1464,11 @@ export default function PhotosScreen() {
       Alert.alert('Unlock required', 'Unlock your vault before sharing photos.');
       return;
     }
-    const selectedSizeBytes = selectedPhotos.reduce((sum, photo) => sum + (photo.size_bytes ?? 0), 0);
-    if (selectedPhotos.length > 50 || selectedSizeBytes > 250_000_000) {
+    // ir-16: 150 MB total keeps every base64 string well under the Hermes string limit.
+    if (shareSelectionTooLarge(selectedPhotos)) {
       Alert.alert(
         'Too many photos',
-        'ZIP sharing currently supports up to 50 photos or 250 MB at once. Select fewer photos for this export.',
+        'ZIP sharing currently supports up to 50 photos or 150 MB at once. Select fewer photos for this export.',
       );
       return;
     }
@@ -1498,7 +1516,9 @@ export default function PhotosScreen() {
           photo.chunk_count,
           getMasterKeyHandleId(),
         );
-        const base64 = await FileSystem.readAsStringAsync(decryptedUri, {
+        // ir-16: each file is size-checked before its base64 read (size_bytes can be wrong or missing).
+        const base64 = await readBoundedString(decryptedUri, {
+          limitBytes: SHARE_ZIP_TOTAL_LIMIT_BYTES,
           encoding: FileSystem.EncodingType.Base64,
         });
         zip.file(zipName, base64, { base64: true, binary: true, compression: 'STORE' });
@@ -1521,7 +1541,12 @@ export default function PhotosScreen() {
       await FileSystem.deleteAsync(zipUri, { idempotent: true }).catch(() => {});
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
-      Alert.alert('Share failed', friendlyError(err));
+      Alert.alert(
+        'Share failed',
+        isFileTooLargeError(err)
+          ? 'A photo is too large for ZIP sharing (150 MB at once). Select fewer photos for this export.'
+          : friendlyError(err),
+      );
     } finally {
       setBulkAction(null);
       setBulkStatus(null);

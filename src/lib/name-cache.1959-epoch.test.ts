@@ -21,7 +21,7 @@ const readPending: Array<() => void> = [];
 
 mock.module('expo-file-system/legacy', () => ({
   documentDirectory: DOC,
-  getInfoAsync: async (uri: string) => ({ exists: files.has(uri) }),
+  getInfoAsync: async (uri: string) => ({ exists: files.has(uri), size: files.get(uri)?.length }),
   readAsStringAsync: async (uri: string) => {
     const value = files.get(uri);
     if (holdRead) await new Promise<void>((resolve) => readPending.push(resolve));
