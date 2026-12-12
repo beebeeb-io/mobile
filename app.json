@@ -13,6 +13,10 @@
       "appleTeamId": "R8352WDJJR",
       "icon": "./assets/icon.png",
       "entitlements": {
+        "com.apple.developer.associated-domains": [
+          "webcredentials:app.beebeeb.io",
+          "webcredentials:beebeeb.io"
+        ],
         "com.apple.security.application-groups": [
           "group.io.beebeeb.shared"
         ],
@@ -71,7 +75,7 @@
         "ITSAppUsesNonExemptEncryption": true,
         "ITSEncryptionExportComplianceCode": "64c25f1a-bd4f-4c0f-98f8-9c80844890d0"
       },
-      "buildNumber": "258"
+      "buildNumber": "260"
     },
     "android": {
       "adaptiveIcon": {
@@ -152,6 +156,11 @@
         {
           "backgroundColor": "#FAF8F5",
           "resizeMode": "contain",
+          "image": "./assets/icon.png",
+          "imageWidth": 120,
+          "dark": {
+            "backgroundColor": "#0C0C0D"
+          },
           "android": {
             "image": "./assets/icon.png"
           }

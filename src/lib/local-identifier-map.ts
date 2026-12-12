@@ -21,7 +21,12 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { fetchPhotoBackupIdentifierMap, photoBackupClearAssociation } from './api';
 import { notePlaintextPathCreated } from './plaintext-storage';
-import { invalidateCachedThumbnail } from './thumbnail-cache';
+import { readBoundedCacheFile } from './bounded-read';
+import {
+  filterIdsWithCachedThumbnails,
+  invalidateCachedThumbnail,
+  invalidateCachedThumbnails,
+} from './thumbnail-cache';
 import { invalidateInMemoryThumbCache } from './thumbnail';
 import { onAssociationCleared } from './thumbnail-events';
 
@@ -136,9 +141,12 @@ export async function refreshLocalIdentifierMap(): Promise<void> {
       // Drop both the on-disk cache AND the in-memory map so the next
       // render re-stats and pulls from PhotoKit.
       for (const id of newlyKnown) invalidateInMemoryThumbCache(id);
-      void Promise.all(newlyKnown.map((id) => invalidateCachedThumbnail(id))).catch(
-        (err) => console.warn('[local-identifier-map] cache invalidation failed', err),
-      );
+      // ir-13 — after sign-in every server id is "new"; only ids the thumbnail
+      // index holds a variant for have anything to delete (none right after
+      // the sign-out purge), and the bulk call runs in bounded chunks.
+      void filterIdsWithCachedThumbnails(newlyKnown)
+        .then((cached) => invalidateCachedThumbnails(cached))
+        .catch((err) => console.warn('[local-identifier-map] cache invalidation failed', err));
       if (ThumbnailServiceNative?.setLocalIdentifierMap) {
         await ThumbnailServiceNative.setLocalIdentifierMap(next).catch((err) => {
           console.warn('[local-identifier-map] native sync failed', err);
@@ -245,9 +253,8 @@ export async function clearLocalIdentifierMap(): Promise<void> {
 
 async function loadFromDisk(): Promise<void> {
   try {
-    const info = await FileSystem.getInfoAsync(STORAGE_FILE);
-    if (!info.exists) return;
-    const raw = await FileSystem.readAsStringAsync(STORAGE_FILE);
+    const raw = await readBoundedCacheFile(STORAGE_FILE); // ir-16: over-limit file is deleted, read as empty
+    if (raw === null) return;
     const parsed = JSON.parse(raw) as PersistedMap;
     if (parsed && typeof parsed === 'object' && parsed.identifiers && typeof parsed.identifiers === 'object') {
       inMemoryMap = parsed.identifiers;

@@ -52,7 +52,9 @@ MANIFEST=(
   "thumbnail-queue-quiesce-test.swift|modules/beebeeb-crypto/ios/ThumbnailQueueDB.swift modules/beebeeb-crypto/ios/ThumbnailErrorCategory.swift modules/beebeeb-crypto/ios/PlaintextStorageProtection.swift modules/beebeeb-crypto/ios/RuntimeTrace.swift modules/beebeeb-crypto/ios/BackupExecutionGate.swift"
   "file-provider-cache-quiesce-test.swift|modules/beebeeb-crypto/ios/FileProviderCacheDB.swift modules/beebeeb-crypto/ios/BackupGateLifecycle.swift modules/beebeeb-crypto/ios/PlaintextStorageProtection.swift modules/beebeeb-crypto/ios/RuntimeTrace.swift modules/beebeeb-crypto/ios/BackupExecutionGate.swift"
   "photo-grid-drag-selection-test.swift|modules/beebeeb-crypto/ios/ThumbnailServiceTypes.swift"
+  "photo-grid-items-diff-test.swift|modules/beebeeb-crypto/ios/PhotoGridItemsDiff.swift"
   "backup-export-verification-test.swift|modules/beebeeb-crypto/ios/UploadSessionGone.swift"
+  "string-resolve-guard-test.swift|modules/beebeeb-crypto/ios/StringResolveGuard.swift"
 )
 
 CLEANUP_DIRS=()

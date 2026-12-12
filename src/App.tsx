@@ -10,7 +10,7 @@ import { NavigationContainer, createNavigationContainerRef, type NavigatorScreen
 import { createNativeBottomTabNavigator, type NativeBottomTabScreenProps } from '@bottom-tabs/react-navigation';
 import type { SFSymbol } from 'sf-symbols-typescript';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { initialWindowMetrics, SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from './theme';
@@ -1939,7 +1939,7 @@ export default function App() {
   // Loading splash while checking auth, or diagnostic panel when server is unreachable
   if (checking || !startupLockChecked || welcomeSeen === null || showDiagnostics || showSecureStorageError) {
     return (
-      <SafeAreaProvider>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <View style={{ flex: 1, backgroundColor: c.paper, alignItems: 'center', justifyContent: 'center', paddingHorizontal: showDiagnostics || showSecureStorageError ? 0 : 32 }}>
           <BBLogo size={48} />
           <View style={{ height: 20 }} />
@@ -1990,7 +1990,11 @@ export default function App() {
       {/* Task 1037: account_state (needs_plan / lapsed) for this account.
           Inside the user-keyed CryptoProvider so it resets on every sign-in. */}
       <AccountStateProvider userId={user?.user_id ?? null}>
-      <SafeAreaProvider>
+      {/* initialMetrics: without it SafeAreaProvider renders NO children until its native
+          view sends onInsetsChange. On sign-in this provider remounts (CryptoProvider key)
+          on a RECYCLED native view with the same frame, which gets no layout pass and never
+          sends the event: the window stayed white until background -> foreground (ir-08). */}
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <SyncProvider>
       <ToastProvider>
       <AnnouncementProvider>

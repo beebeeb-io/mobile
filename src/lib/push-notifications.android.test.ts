@@ -37,6 +37,7 @@ mock.module('expo-notifications', () => ({
     permission = requestedPermission;
     return { status: requestedPermission };
   },
+  getDevicePushTokenAsync: async () => { calls.push('token'); return { data: 'ab'.repeat(32) }; },
   getExpoPushTokenAsync: async () => { calls.push('token'); return { data: 'test-token' }; },
 }));
 
