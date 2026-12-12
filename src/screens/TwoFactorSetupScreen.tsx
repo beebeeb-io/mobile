@@ -780,8 +780,6 @@ function StepBackupCodes({
 // ── Screen ────────────────────────────────────────────────────────────────────
 
 export default function TwoFactorSetupScreen() {
-  // Block screenshots/screen recording — this screen shows the TOTP secret,
-  // QR code, and one-time backup codes that can each break 2FA if leaked.
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { colors: c } = useTheme();

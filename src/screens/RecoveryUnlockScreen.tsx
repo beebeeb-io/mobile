@@ -44,7 +44,6 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 const UNLOCK_TIMEOUT_MS = 20_000;
 
 export default function RecoveryUnlockScreen() {
-  // Block screenshots/screen recording — user types their master key here.
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const { signOut } = useAuth();

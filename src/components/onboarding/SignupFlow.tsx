@@ -561,11 +561,12 @@ function SetPasswordStep({ ctx }: { ctx: CeremonyCtx }) {
 function SaveRecoveryPhraseStep({ ctx }: { ctx: CeremonyCtx }) {
   // Hide this screen from screenshots, screen recordings and the app switcher
   // while the words (or the confirmation of them) are on it.
-  useCaptureBlock();
   useAppSwitcherProtection();
   const { ceremony, screen } = ctx;
   const { s, c } = useOnboardingStyles();
   const [phase, setPhase] = useState<'loading' | 'show' | 'confirm'>('loading');
+  // Block capture only while the 12 words are displayed.
+  useCaptureBlock(phase === 'show');
   const [words, setWords] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [positions, setPositions] = useState<number[]>([]);
