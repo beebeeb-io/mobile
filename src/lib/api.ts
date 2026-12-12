@@ -4633,6 +4633,10 @@ export async function registerDeviceToken(params: {
   token: string;
   platform: 'ios' | 'android';
   device_id: string;
+  /** Token kind; server defaults to 'expo' when absent. iOS sends 'apns'. */
+  token_kind?: 'expo' | 'apns';
+  /** Required with token_kind 'apns': matches the build's aps-environment. */
+  apns_env?: 'production' | 'sandbox';
   /** Canonical client_devices UUID — links this push token to the device row so
    * "forget device" cascades it and per-device mute works. Optional: server
    * backfills by (user_id, platform) when absent. */
