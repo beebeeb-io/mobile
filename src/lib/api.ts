@@ -42,6 +42,8 @@ import {
   TRANSFER_REQUEST_TIMEOUT_MS,
   UPLOAD_CONTROL_REQUEST_TIMEOUT_MS,
 } from './fetch-deadline';
+// Task ir-17: response bodies are streamed and bounded, never one native string.
+import { JsonStreamError, readBoundedBodyText, readJsonRowsBody } from './json-stream';
 // Task 1594 fix 4: the unlocked key's owner, sent on authenticated mutations.
 import { expectedUserHeaders, isMutatingMethod } from './expected-user';
 // Task 1589 — recognizing a swept v2 upload session + the typed error for a
@@ -685,18 +687,70 @@ async function headers(auth = true, extra?: Record<string, string>): Promise<Req
   return { headers: h, authSnapshot };
 }
 
-async function boundedResponseJson<T>(
-  response: Response,
-  timeoutMs: number = DEFAULT_SCREEN_REQUEST_TIMEOUT_MS,
-): Promise<T> {
+/**
+ * Task ir-17: the largest response body `request()` reads into one string.
+ * Expo 57's native fetch resolves `text()`/`json()` as ONE native string, and
+ * Hermes traps (uncatchable) on a string above 268,435,456 characters, so no
+ * body is ever read with them: it is streamed with a running byte count and
+ * refused above this cap. The two unbounded listings (/files/index,
+ * /files/media) are parsed row by row instead (`json-stream.ts`).
+ */
+export const MAX_RESPONSE_BODY_BYTES = 32 * 1024 * 1024;
+/** ApiError.code of a body above `MAX_RESPONSE_BODY_BYTES` (status 0: callers treat it like a network failure). */
+export const RESPONSE_TOO_LARGE = 'response_too_large';
+
+function cancelBodyQuietly(response: Response): void {
   try {
-    return await readResponseJsonWithDeadline<T>(response, timeoutMs);
+    void response.body?.cancel().catch(() => {});
+  } catch {
+    // Not every response body is cancellable.
+  }
+}
+
+/** Read a body under a deadline; map timeouts and size refusals to ApiError. */
+async function readBodyWithDeadline<T>(
+  response: Response,
+  timeoutMs: number,
+  read: (register: (cancel: () => void) => void) => Promise<T>,
+): Promise<T> {
+  const holder: { cancel: (() => void) | null } = { cancel: null };
+  try {
+    return await settleWithDeadline(
+      () => read((cancel) => { holder.cancel = cancel; }),
+      timeoutMs,
+      () => (holder.cancel ? holder.cancel() : cancelBodyQuietly(response)),
+    );
   } catch (error) {
     if (error instanceof RequestTimeoutError) {
       throw new ApiError(0, 'The server took too long to finish its response. Please try again.');
     }
+    if (error instanceof JsonStreamError && (error.code === 'body_too_large' || error.code === 'row_too_large')) {
+      throw new ApiError(0, 'The server response was too large to read. Please try again.', RESPONSE_TOO_LARGE);
+    }
     throw error;
   }
+}
+
+async function boundedResponseJson<T>(
+  response: Response,
+  timeoutMs: number = DEFAULT_SCREEN_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const text = await readBodyWithDeadline(response, timeoutMs, (register) =>
+    readBoundedBodyText(response, MAX_RESPONSE_BODY_BYTES, register),
+  );
+  return JSON.parse(text) as T;
+}
+
+/**
+ * Task ir-17: a listing whose size has no limit (every file of the account) is
+ * parsed row by row, so the largest string built is one row (at most 1 MB).
+ * It gets the transfer deadline: 200,000 rows are ~240 MB on the wire.
+ */
+function rowListingBody<T>(arrayKey: string): (response: Response) => Promise<T> {
+  return (response) =>
+    readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
+      readJsonRowsBody<T>(response, arrayKey, register),
+    );
 }
 
 // Writer-provenance (task 1436, the mobile half of 1392): the app version the
@@ -727,6 +781,8 @@ async function request<T>(
   auth = true,
   extraHeaders?: Record<string, string>,
   signal?: AbortSignal,
+  /** Task ir-17: how to read a successful body (default: `boundedResponseJson`). */
+  readBody?: (response: Response) => Promise<T>,
 ): Promise<T> {
   let res: Response;
   let authSnapshot: RequestAuthSnapshot | null = null;
@@ -874,7 +930,7 @@ async function request<T>(
   // don't reject on an empty res.json().
   if (res.status === 204) return undefined as T;
 
-  return boundedResponseJson<T>(res);
+  return readBody ? readBody(res) : boundedResponseJson<T>(res);
 }
 
 // ---------------------------------------------------------------------------
@@ -1566,7 +1622,7 @@ export async function getFileIndex(hash?: string): Promise<FileIndexResponse> {
     ? `/api/v1/files/index?hash=${encodeURIComponent(hash)}`
     : '/api/v1/files/index';
 
-  return request<FileIndexResponse>('GET', path);
+  return request<FileIndexResponse>('GET', path, undefined, true, undefined, undefined, rowListingBody<FileIndexResponse>('files'));
 }
 
 /**
@@ -1575,7 +1631,7 @@ export async function getFileIndex(hash?: string): Promise<FileIndexResponse> {
  */
 export async function getAllImages(): Promise<FileEntry[]> {
   try {
-    const data = await request<ListFilesResponse>('GET', '/api/v1/files/media');
+    const data = await request<ListFilesResponse>('GET', '/api/v1/files/media', undefined, true, undefined, undefined, rowListingBody<ListFilesResponse>('files'));
     return data.files;
   } catch (err) {
     if (!(err instanceof ApiError) || (err.status !== 404 && err.status !== 405)) {
@@ -1583,7 +1639,7 @@ export async function getAllImages(): Promise<FileEntry[]> {
     }
   }
 
-  const data = await request<ListFilesResponse>('GET', '/api/v1/files/all-images');
+  const data = await request<ListFilesResponse>('GET', '/api/v1/files/all-images', undefined, true, undefined, undefined, rowListingBody<ListFilesResponse>('files'));
   return data.files;
 }
 
