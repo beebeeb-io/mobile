@@ -17,6 +17,8 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 const DOC = 'file:///tmp/docs/';
 const LEGACY_KEY = 'beebeeb:file-index-cache:v1';
 const CACHE_FILE = `${DOC}beebeeb-file-index-cache-v1.json`;
+// Task ir-17: the cache is now stored in parts under this directory.
+const CACHE_MANIFEST = `${DOC}beebeeb-file-index-cache-v2/index.json`;
 
 const asyncStore = new Map<string, string>();
 const files = new Map<string, string>();
@@ -46,7 +48,9 @@ mock.module('expo-file-system/legacy', () => ({
     return value;
   },
   writeAsStringAsync: async (uri: string, value: string) => { files.set(uri, value); },
-  deleteAsync: async (uri: string) => { files.delete(uri); },
+  deleteAsync: async (uri: string) => {
+    for (const key of [...files.keys()]) if (key === uri || (uri.endsWith('/') && key.startsWith(uri))) files.delete(key);
+  },
 }));
 
 mock.module('./plaintext-storage', () => ({
@@ -103,6 +107,7 @@ describe('legacy AsyncStorage migration across a sign-out (task 1959 round 3)', 
     await tick();
 
     expect(files.has(CACHE_FILE)).toBe(false);
+    expect(files.has(CACHE_MANIFEST)).toBe(false);
     const loadForB = await loadCachedFileIndex();
     expect(loadForB).toBeNull();
   });
@@ -117,6 +122,7 @@ describe('legacy AsyncStorage migration across a sign-out (task 1959 round 3)', 
     expect(await load).toBeNull();
     await tick();
     expect(files.has(CACHE_FILE)).toBe(false);
+    expect(files.has(CACHE_MANIFEST)).toBe(false);
     expect(await loadCachedFileIndex()).toBeNull();
   });
 
@@ -125,7 +131,7 @@ describe('legacy AsyncStorage migration across a sign-out (task 1959 round 3)', 
     const loaded = await loadCachedFileIndex();
     expect(loaded?.hash).toBe('hash-A');
     expect(loaded?.seq).toBe(5);
-    expect(files.has(CACHE_FILE)).toBe(true);
+    expect(files.has(CACHE_MANIFEST)).toBe(true);
     expect(asyncStore.has(LEGACY_KEY)).toBe(false);
     expect((await loadCachedFileIndex())?.hash).toBe('hash-A');
   });
