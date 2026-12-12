@@ -89,6 +89,7 @@ e2e/.maestro/
 !assets/icon.png
 !assets/adaptive-icon.png
 !ios/Beebeeb/Images.xcassets/AppIcon.appiconset/*.png
+!ios/Beebeeb/Images.xcassets/SplashScreenLogo.imageset/*.png
 # App Store screenshots (task 1402) — the actual submission deliverable the
 # `deliver` fastlane lane uploads, not a local dev/QA capture like everything
 # else the blanket *.png rule above is meant to keep out of git.
