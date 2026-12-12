@@ -36,7 +36,6 @@ import {
   DEFAULT_SCREEN_REQUEST_TIMEOUT_MS,
   fetchWithDeadline,
   readResponseArrayBufferWithDeadline,
-  readResponseJsonWithDeadline,
   RequestTimeoutError,
   settleWithDeadline,
   TRANSFER_REQUEST_TIMEOUT_MS,
@@ -742,6 +741,34 @@ async function boundedResponseJson<T>(
 }
 
 /**
+ * Task ir-19: the bounded twin of fetch-deadline's `readResponseJsonWithDeadline`
+ * for the readers outside request(). Same deadline and the same
+ * `RequestTimeoutError` on timeout, but the body is streamed with a byte count:
+ * above `MAX_RESPONSE_BODY_BYTES` it fails with ApiError `response_too_large`
+ * and `text()`/`json()` are never called.
+ */
+async function readBoundedJsonWithDeadline<T = unknown>(
+  response: Response,
+  timeoutMs: number = DEFAULT_SCREEN_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const holder: { cancel: (() => void) | null } = { cancel: null };
+  let text: string;
+  try {
+    text = await settleWithDeadline(
+      () => readBoundedBodyText(response, MAX_RESPONSE_BODY_BYTES, (cancel) => { holder.cancel = cancel; }),
+      timeoutMs,
+      () => (holder.cancel ? holder.cancel() : cancelBodyQuietly(response)),
+    );
+  } catch (error) {
+    if (error instanceof JsonStreamError && error.code === 'body_too_large') {
+      throw new ApiError(0, 'The server response was too large to read. Please try again.', RESPONSE_TOO_LARGE);
+    }
+    throw error;
+  }
+  return JSON.parse(text) as T;
+}
+
+/**
  * Task ir-17: a listing whose size has no limit (every file of the account) is
  * parsed row by row, so the largest string built is one row (at most 1 MB).
  * It gets the transfer deadline: 200,000 rows are ~240 MB on the wire.
@@ -1138,7 +1165,7 @@ export async function confirmAction(password: string): Promise<ConfirmActionResp
   //    409 { opaque_unavailable: true }. Fall back to the plaintext path, which
   //    still works for these accounts (incl. the session-freshness fallback).
   if (startRes.status === 409) {
-    const body = await readResponseJsonWithDeadline<Record<string, unknown>>(startRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const body = await readBoundedJsonWithDeadline<Record<string, unknown>>(startRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, unknown> => ({}));
     if (body.opaque_unavailable === true) {
       return confirmActionPlaintext(password, token);
@@ -1165,7 +1192,7 @@ export async function confirmAction(password: string): Promise<ConfirmActionResp
   }
 
   if (!startRes.ok) {
-    const body = await readResponseJsonWithDeadline<Record<string, unknown>>(startRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const body = await readBoundedJsonWithDeadline<Record<string, unknown>>(startRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, unknown> => ({ error: startRes.statusText }));
     throw new ApiError(
       startRes.status,
@@ -1173,7 +1200,7 @@ export async function confirmAction(password: string): Promise<ConfirmActionResp
     );
   }
 
-  const startBody = await readResponseJsonWithDeadline<{
+  const startBody = await readBoundedJsonWithDeadline<{
     server_message: string;
     server_state: string;
     ksf_version: number;
@@ -1222,14 +1249,14 @@ export async function confirmAction(password: string): Promise<ConfirmActionResp
     throw new IncorrectPasswordError();
   }
   if (!finishRes.ok) {
-    const body = await readResponseJsonWithDeadline<Record<string, unknown>>(finishRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const body = await readBoundedJsonWithDeadline<Record<string, unknown>>(finishRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, unknown> => ({ error: finishRes.statusText }));
     throw new ApiError(
       finishRes.status,
       (body.message ?? body.error ?? finishRes.statusText) as string,
     );
   }
-  return readResponseJsonWithDeadline<ConfirmActionResponse>(finishRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
+  return readBoundedJsonWithDeadline<ConfirmActionResponse>(finishRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
 }
 
 /**
@@ -1267,7 +1294,7 @@ async function confirmActionPlaintext(
     //   - "session_too_old_for_confirmation": session is OK but older than the
     //     step-up freshness window — re-typing the password cannot fix it.
     //   - everything else: the password was wrong.
-    const body = await readResponseJsonWithDeadline<Record<string, unknown>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const body = await readBoundedJsonWithDeadline<Record<string, unknown>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, unknown> => ({}));
     if (body.error === 'session_too_old_for_confirmation') {
       throw new SessionTooOldForConfirmationError(
@@ -1284,7 +1311,7 @@ async function confirmActionPlaintext(
     // 7) — this direct-fetch path had the two swapped.
     throw new ApiError(res.status, err.message ?? err.error ?? res.statusText);
   }
-  return readResponseJsonWithDeadline<ConfirmActionResponse>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
+  return readBoundedJsonWithDeadline<ConfirmActionResponse>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
 }
 
 export type DeviceOwnerConfirmationMethod = 'biometric' | 'device_passcode' | 'device_owner';
@@ -1704,7 +1731,7 @@ async function putBinaryBytes(url: string, token: string | null, bytes: Uint8Arr
   return {
     ok: res.ok,
     status: res.status,
-    error: async () => readResponseJsonWithDeadline<{ error?: string }>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    error: async () => readBoundedJsonWithDeadline<{ error?: string }>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch(() => ({ error: res.statusText })),
   };
 }
@@ -3174,13 +3201,13 @@ async function uploadFileChunked(
     }),
   }, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS);
   if (!initRes.ok) {
-    const err = await readResponseJsonWithDeadline<{ error?: string; message?: string }>(initRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
+    const err = await readBoundedJsonWithDeadline<{ error?: string; message?: string }>(initRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
       .catch(() => ({ error: initRes.statusText }));
     // Task 1594 round 2 (F5) / round 3 (T5): route account_mismatch the same
     // as request(), guarded against a session that has since moved on.
     await throwUploadError(initRes.status, err, initRes.statusText, authSnapshot);
   }
-  const { file_id } = await readResponseJsonWithDeadline<{ file_id: string; chunk_count: number }>(
+  const { file_id } = await readBoundedJsonWithDeadline<{ file_id: string; chunk_count: number }>(
     initRes,
     UPLOAD_CONTROL_REQUEST_TIMEOUT_MS,
   );
@@ -3197,7 +3224,7 @@ async function uploadFileChunked(
       body: chunk,
     }, TRANSFER_REQUEST_TIMEOUT_MS);
     if (!chunkRes.ok) {
-      const err = await readResponseJsonWithDeadline<{ error?: string; message?: string }>(chunkRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+      const err = await readBoundedJsonWithDeadline<{ error?: string; message?: string }>(chunkRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
         .catch(() => ({ error: chunkRes.statusText }));
       // Task 1594 round 2 (F5) / round 3 (T5): see the sibling chunk-upload
       // path above.
@@ -3225,13 +3252,13 @@ async function uploadFileChunked(
     body: JSON.stringify({}),
   }, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS);
   if (!completeRes.ok) {
-    const err = await readResponseJsonWithDeadline<{ error?: string; message?: string }>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
+    const err = await readBoundedJsonWithDeadline<{ error?: string; message?: string }>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
       .catch(() => ({ error: completeRes.statusText }));
     // Task 1594 round 2 (F5) / round 3 (T5): route account_mismatch the same
     // as request(), guarded against a session that has since moved on.
     await throwUploadError(completeRes.status, err, 'Failed to finalize upload', authSnapshot);
   }
-  return readResponseJsonWithDeadline<FileEntry>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS);
+  return readBoundedJsonWithDeadline<FileEntry>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS);
 }
 
 export type ThumbnailVariant = 'small' | 'medium' | 'large';
@@ -3837,14 +3864,14 @@ export async function verifySharePassphrase(token: string, passphrase: string): 
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.');
   }
   if (!res.ok) {
-    const err: Record<string, any> = await readResponseJsonWithDeadline<Record<string, any>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const err: Record<string, any> = await readBoundedJsonWithDeadline<Record<string, any>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, any> => ({ error: res.statusText }));
     // message-over-error precedence matches task 1540's convention (PR #108,
     // request()/downloadSharedFileBlob) — see the comment there.
     const raw = err.message ?? err.error ?? `Passphrase verification failed: ${res.status}`;
     throw new ApiError(res.status, shareAuthErrorMessage(res.status, raw));
   }
-  return readResponseJsonWithDeadline<ShareInfo>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
+  return readBoundedJsonWithDeadline<ShareInfo>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
 }
 
 /**
@@ -3880,7 +3907,7 @@ export async function downloadSharedFileBlob(
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.');
   }
   if (!res.ok) {
-    const err: Record<string, any> = await readResponseJsonWithDeadline<Record<string, any>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const err: Record<string, any> = await readBoundedJsonWithDeadline<Record<string, any>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, any> => ({ error: res.statusText }));
     // Task 1540 continuation (PR #108): prefer the server's human-readable
     // `message` over the machine `error` code, same as request() (finding
@@ -4478,8 +4505,8 @@ export async function fetchBreachRange(endpointTemplate: string, prefix: string)
     if (!res.ok) return null;
     const declared = Number(res.headers.get('content-length') ?? '0');
     if (declared > BREACH_MAX_BODY_BYTES) return null;
-    const text = await res.text();
-    return text.length > BREACH_MAX_BODY_BYTES ? null : text;
+    // Task ir-19: streamed with a byte count, never text() on an unbounded body.
+    return await readBoundedBodyText(res, BREACH_MAX_BODY_BYTES);
   } catch {
     return null;
   } finally {
