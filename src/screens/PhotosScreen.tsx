@@ -19,6 +19,7 @@ import {
   View,
 } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
+import { SHARE_ZIP_TOTAL_LIMIT_BYTES, isFileTooLargeError, readBoundedString, shareSelectionTooLarge } from '../lib/bounded-read';
 import { gatedPlaintextWrite } from '../lib/plaintext-gate';
 import { photosNoun } from '../lib/device-copy';
 import {
@@ -1463,11 +1464,11 @@ export default function PhotosScreen() {
       Alert.alert('Unlock required', 'Unlock your vault before sharing photos.');
       return;
     }
-    const selectedSizeBytes = selectedPhotos.reduce((sum, photo) => sum + (photo.size_bytes ?? 0), 0);
-    if (selectedPhotos.length > 50 || selectedSizeBytes > 250_000_000) {
+    // ir-16: 150 MB total keeps every base64 string well under the Hermes string limit.
+    if (shareSelectionTooLarge(selectedPhotos)) {
       Alert.alert(
         'Too many photos',
-        'ZIP sharing currently supports up to 50 photos or 250 MB at once. Select fewer photos for this export.',
+        'ZIP sharing currently supports up to 50 photos or 150 MB at once. Select fewer photos for this export.',
       );
       return;
     }
@@ -1515,7 +1516,9 @@ export default function PhotosScreen() {
           photo.chunk_count,
           getMasterKeyHandleId(),
         );
-        const base64 = await FileSystem.readAsStringAsync(decryptedUri, {
+        // ir-16: each file is size-checked before its base64 read (size_bytes can be wrong or missing).
+        const base64 = await readBoundedString(decryptedUri, {
+          limitBytes: SHARE_ZIP_TOTAL_LIMIT_BYTES,
           encoding: FileSystem.EncodingType.Base64,
         });
         zip.file(zipName, base64, { base64: true, binary: true, compression: 'STORE' });
@@ -1538,7 +1541,12 @@ export default function PhotosScreen() {
       await FileSystem.deleteAsync(zipUri, { idempotent: true }).catch(() => {});
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
-      Alert.alert('Share failed', friendlyError(err));
+      Alert.alert(
+        'Share failed',
+        isFileTooLargeError(err)
+          ? 'A photo is too large for ZIP sharing (150 MB at once). Select fewer photos for this export.'
+          : friendlyError(err),
+      );
     } finally {
       setBulkAction(null);
       setBulkStatus(null);

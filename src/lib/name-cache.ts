@@ -16,6 +16,7 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { gatedPlaintextWrite } from './plaintext-gate';
+import { readBoundedCacheFile } from './bounded-read';
 
 import { notePlaintextPathCreated } from './plaintext-storage';
 import { isCurrentAccountEpoch, StaleAccountError, type AccountEpoch } from './account-epoch';
@@ -42,9 +43,9 @@ let pending: { cache: NameCache; epoch: AccountEpoch } | null = null;
 export async function loadNameCache(): Promise<NameCache> {
   if (!FileSystem.documentDirectory) return {};
   try {
-    const info = await FileSystem.getInfoAsync(CACHE_FILE);
-    if (!info.exists) return {};
-    const raw = await FileSystem.readAsStringAsync(CACHE_FILE);
+    // ir-16: an over-limit cache file is deleted and read as empty.
+    const raw = await readBoundedCacheFile(CACHE_FILE);
+    if (raw === null) return {};
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object') return {};
     // Defensive shape validation — never trust on-disk JSON blindly.

@@ -52,6 +52,7 @@ import {
 } from './api';
 import { rateLimitedFetch } from './rate-limited-fetch';
 import { recordRuntimeTrace } from './runtime-trace';
+import { BASE64_READ_LIMIT_BYTES, readBoundedString } from './bounded-read';
 import { createInFlightShare } from './inflight-share';
 import { PLAINTEXT_DRAIN_TIMEOUT_MS, plaintextGate, withPlaintextLease, gatedPlaintextWrite, type PlaintextLease } from './plaintext-gate';
 import { offlineManager, offlineFilePath } from './offline-manager';
@@ -1422,8 +1423,12 @@ async function decryptLocalFileLeased(
     }
   }
 
-  // Read the local ENCRYPTED bytes (same blob the server stores).
-  const b64 = await FileSystem.readAsStringAsync(localEncryptedUri, {
+  // Read the local ENCRYPTED bytes (same blob the server stores). ir-16: the
+  // whole-file base64 string is bounded by the size already known above, so an
+  // oversized blob throws a normal Error instead of crashing the JS bridge.
+  const b64 = await readBoundedString(localEncryptedUri, {
+    limitBytes: BASE64_READ_LIMIT_BYTES,
+    knownSize: encryptedSize,
     encoding: FileSystem.EncodingType.Base64,
   });
   const encBytes = base64ToUint8Array(b64);
@@ -1492,23 +1497,6 @@ async function decryptLocalFileLeased(
   recordRuntimeTrace('offline.decrypt.success', { fileId, plaintextBytes: decrypted.length });
   return outputPath;
 }
-
-/**
- * Decrypt a file and return its content as a UTF-8 string.
- * Suitable for small text/code files that will be rendered as text.
- */
-export async function decryptToString(
-  fileId: string,
-  fileKey: Uint8Array,
-  sizeBytes?: number | null,
-  chunkCount?: number | null,
-): Promise<string> {
-  const path = await decryptToTempFile(fileId, fileKey, 'txt', sizeBytes, chunkCount);
-  return FileSystem.readAsStringAsync(path, {
-    encoding: FileSystem.EncodingType.UTF8,
-  });
-}
-
 
 /**
  * Clear all cached preview files — every decrypted plaintext copy under
