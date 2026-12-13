@@ -41,6 +41,7 @@ const nativeModule: any = {
   onboardingCeremonyBeginPhrase: rec('beginPhrase'),
   onboardingCeremonyPhrase: rec('phrase', 'one two three'),
   onboardingCeremonyAcknowledgePhrase: rec('acknowledge'),
+  onboardingCeremonyAcknowledgePhraseSaved: rec('acknowledgeSaved'),
   onboardingCeremonyChallengePositions: rec('positions', [2, 5, 11]),
   onboardingCeremonyConfirmPhrase: rec('confirm'),
   onboardingCeremonyStartRegistration: rec('start', new Uint8Array([1, 2, 3])),
@@ -100,6 +101,7 @@ describe('ceremony handle', () => {
     await c.beginPhrase();
     expect(await c.phrase()).toBe('one two three');
     await c.acknowledgePhrase();
+    await c.acknowledgePhraseSaved();
     expect(await c.challengePositions()).toEqual([2, 5, 11]);
     await c.confirmPhrase(['a', 'b', 'c']);
     expect(await c.step()).toBe('save_recovery_phrase');

@@ -228,6 +228,11 @@ final class OnboardingBridge {
     try run { try c.acknowledgePhrase() }
   }
 
+  func ceremonyAcknowledgePhraseSaved(_ id: Int) throws {
+    let c = try ceremony(id)
+    try run { try c.acknowledgePhraseSaved() }
+  }
+
   func ceremonyChallengePositions(_ id: Int) throws -> [Int] {
     let c = try ceremony(id)
     return try run { try c.challengePositions().map { Int($0) } }

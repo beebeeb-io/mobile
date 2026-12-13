@@ -49,7 +49,7 @@ open(os.path.join(os.environ['FL'],f'words-{n}.txt'),'w').write(' '.join(w[k] fo
 print(len(w),'words read')
 PY
 }
-phaseC() { # NAME -> positions
+phaseC() { # NAME: tick "I saved it" + Continue (the phrase-answer/confirm step is removed)
   cat > $FL/phaseC.yaml <<Y
 appId: io.beebeeb.app
 ---
@@ -57,42 +57,11 @@ appId: io.beebeeb.app
     id: "signup-phrase-saved-check"
 - tapOn:
     id: "signup-phrase-saved"
-- extendedWaitUntil:
-    visible:
-      text: "Confirm your master key"
-    timeout: 20000
 Y
   mae test $FL/phaseC.yaml | /usr/bin/grep -E "FAILED|Error" | head -2
-  hier $FL/hier-confirm-$1.json
-  python3 - $1 <<'PY'
-import json,os,re,sys
-n=sys.argv[1]; base=os.environ['FL']+'/'
-raw=open(base+f'hier-confirm-{n}.json').read(); d=json.loads(raw[raw.index('{'):])
-pos=[]
-def walk(x):
-    m=re.match(r'signup-phrase-answer-(\d+)',x.get('attributes',{}).get('resource-id',''))
-    if m: pos.append(int(m.group(1)))
-    for c in x.get('children',[]): walk(c)
-walk(d); words=open(base+f'words-{n}.txt').read().split()
-open(base+f'answers-{n}.txt','w').write('\n'.join(f"{p} {words[p-1]}" for p in pos)+'\n'); print(pos)
-PY
 }
-phaseD() { # NAME [nowait]
-  { echo 'appId: io.beebeeb.app'; echo '---'
-    while read p w; do printf -- '- tapOn:\n    id: "signup-phrase-answer-%s"\n- waitForAnimationToEnd\n- inputText: "%s"\n- waitForAnimationToEnd\n' $p $w; done < $FL/answers-$1.txt
-    echo '- tapOn: "Confirm your master key"'
-  } > $FL/phaseD-$1.yaml
-  mae test $FL/phaseD-$1.yaml | /usr/bin/grep -E "FAILED|Error" | head -2
-}
-confirmtap() {
-  cat > $FL/confirmtap.yaml <<Y
-appId: io.beebeeb.app
----
-- tapOn:
-    id: "signup-phrase-confirm"
-Y
-  mae test $FL/confirmtap.yaml | /usr/bin/grep -E "FAILED|Error" | head -2
-}
+phaseD() { :; }      # removed: no phrase-answer step any more (kept so full.sh still calls it)
+confirmtap() { :; }  # removed: no confirm control any more
 verifyEmailStep() { # NAME
   cat > $FL/verify-$1.yaml <<Y
 appId: io.beebeeb.app

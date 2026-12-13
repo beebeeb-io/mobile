@@ -146,7 +146,6 @@ import BackupGuidesScreen from './screens/BackupGuidesScreen';
 import PrivacyScreen from './screens/PrivacyScreen';
 import DeleteAccountScreen from './screens/DeleteAccountScreen';
 import StorageScreen from './screens/StorageScreen';
-import RecoveryPhraseVerifyScreen from './screens/RecoveryPhraseVerifyScreen';
 import RecoveryUnlockScreen from './screens/RecoveryUnlockScreen';
 import DevicePairingScreen from './screens/DevicePairingScreen';
 import { ConstellationScannerScreen as DevicePairingScanScreen } from './screens/ConstellationScannerScreen';
@@ -418,7 +417,6 @@ export type RootStackParamList = {
   SharedView: { token: string };
   BackupGuides: undefined;
   // Auth / onboarding upgrade screens
-  RecoveryPhraseVerify: { phrase: string[] };
   RecoveryUnlock: undefined;
   // Task 1445 (ruling 2) — cold relaunch mid-onboarding, phrase words gone.
   PhraseNotConfirmed: undefined;
@@ -928,10 +926,7 @@ function VaultRecoveryGate({ enabled, forceRecovery, onRecoveryRouted, navReady,
     if (!navReady || !navigationRef.isReady()) return;
 
     const currentRoute = navigationRef.getCurrentRoute()?.name;
-    if (
-      currentRoute === 'RecoveryUnlock' ||
-      currentRoute === 'RecoveryPhraseVerify'
-    ) {
+    if (currentRoute === 'RecoveryUnlock') {
       if (forceRecovery) onRecoveryRouted();
       return;
     }
@@ -963,7 +958,6 @@ function PhraseGate({ enabled, navReady, navReadyEpoch }: { enabled: boolean; na
     const currentRoute = navigationRef.getCurrentRoute()?.name;
     if (
       currentRoute === 'PhraseNotConfirmed' ||
-      currentRoute === 'RecoveryPhraseVerify' ||
       currentRoute === 'RecoveryUnlock' ||
       currentRoute === 'DeleteAccount'
     ) {
@@ -1870,7 +1864,7 @@ export default function App() {
     return () => sub.remove();
   }, []);
 
-  // Called from RecoveryPhraseVerifyScreen on successful word verification.
+  // Called when the phrase is confirmed (PhraseNotConfirmedScreen).
   const markPhraseVerified = useCallback(async () => {
     try {
       await SecureStore.setItemAsync(PHRASE_VERIFIED_KEY, 'verified');
@@ -2083,11 +2077,6 @@ export default function App() {
                   <Stack.Screen name="Privacy" component={PrivacyScreen} options={{ headerShown: false }} />
                   <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} options={{ headerShown: false }} />
                   <Stack.Screen name="Storage" component={StorageScreen} options={{ headerShown: false }} />
-                  <Stack.Screen
-                    name="RecoveryPhraseVerify"
-                    component={RecoveryPhraseVerifyScreen}
-                    options={{ gestureEnabled: false }}
-                  />
                   <Stack.Screen
                     name="PhraseNotConfirmed"
                     component={PhraseNotConfirmedScreen}
