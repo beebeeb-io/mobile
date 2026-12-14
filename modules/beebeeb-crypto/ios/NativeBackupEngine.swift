@@ -959,6 +959,18 @@ final class NativeBackupEngine: NSObject {
     set { engineStateLock.lock(); _manifestRebuildFailures = newValue; engineStateLock.unlock() }
   }
 
+  /// fixall C2 review: the rebuild gate's own backoff deadline, held for every
+  /// caller (scan, batch, drain, background task). See `ManifestRebuildHold`.
+  private var _manifestRebuildHold = ManifestRebuildHold()
+  private func manifestRebuildHoldRemaining() -> TimeInterval? {
+    engineStateLock.lock(); defer { engineStateLock.unlock() }
+    return _manifestRebuildHold.remaining(now: Date())
+  }
+  private func updateManifestRebuildHold(_ change: (inout ManifestRebuildHold) -> Void) {
+    engineStateLock.lock(); defer { engineStateLock.unlock() }
+    change(&_manifestRebuildHold)
+  }
+
   // Cached UIApplication state — read by `currentApplicationState()` from
   // background queues without blocking on main. The cache is seeded at init
   // and maintained via four lifecycle notification observers; the previous
@@ -1113,6 +1125,7 @@ final class NativeBackupEngine: NSObject {
     if serverCheckPauseCause == .noDeviceId {
       clearServerCheckPause()
       backoffUntil = nil
+      updateManifestRebuildHold { $0.release() }
       wakeDrainLoop(reason: "device-id")
     }
     return true
@@ -4128,6 +4141,9 @@ final class NativeBackupEngine: NSObject {
   /// are woken by `spawnScan` when the scan finishes.
   func triggerManualBackup(limit: Int = 50) async throws -> [String: Any] {
     fileLimitStopReason = nil
+    // fixall C2 review: the user asked, so the rebuild gate may try at once
+    // (the ladder's failure count is kept: a failing try waits longer next).
+    updateManifestRebuildHold { $0.release() }
     if !isRunning {
       start()
     } else {
@@ -6790,6 +6806,16 @@ final class NativeBackupEngine: NSObject {
     accountId: String, authToken: String, baseURL: String, ticket: ManifestWriteFence.Ticket
   ) async -> Bool {
     guard !accountId.isEmpty, ticket.accountId == accountId else { return false }
+    // fixall C2 review: the ladder holds for every caller, decided here. No
+    // request, no claim write and no failure count while the wait runs; the
+    // drain loop is pointed at the deadline so it sleeps instead of asking
+    // again. An explicit user action releases the hold first
+    // (`triggerManualBackup`).
+    if let remaining = manifestRebuildHoldRemaining() {
+      backoffUntil = ManifestRebuildGate.backoffDeadline(existing: backoffUntil, now: Date(), wait: remaining)
+      perfLog("manifest_rebuild.held", ["remainingSeconds": Int(remaining)])
+      return false
+    }
     let steps = ManifestRebuildGate.Steps(
       needsRebuild: { [weak self] in
         guard let self else { return nil }
@@ -6911,6 +6937,7 @@ final class NativeBackupEngine: NSObject {
     let outcome = await ManifestRebuildGate.run(alreadyReady: manifestReadyForAccount == accountId, steps: steps)
     switch outcome {
     case let .ready(rebuilt, promoted, keptApplied):
+      updateManifestRebuildHold { $0.release() }
       manifestReadyForAccount = accountId
       manifestRebuildFailures = 0
       // Round 15 (review item 6): ANY successful pass clears the pause (round
@@ -6931,6 +6958,7 @@ final class NativeBackupEngine: NSObject {
       if let wait {
         backoffUntil = ManifestRebuildGate.backoffDeadline(existing: backoffUntil, now: Date(), wait: wait)
       }
+      updateManifestRebuildHold { $0.deferred(wait: wait, now: Date()) }
       // Round 12 (review item 6): say why (fetch failed, server without
       // backed_up, no device id). Round 15: not for a local resolution failure.
       recordGatePause(outcome)
@@ -7550,6 +7578,7 @@ final class NativeBackupEngine: NSObject {
     parentFolderId = nil
     manifestReadyForAccount = nil
     manifestRebuildFailures = 0
+    updateManifestRebuildHold { $0.release() }
     clearManifestAvailability()
     // Round 10: the batch check's server state belongs to the outgoing account.
     // Round 11: the bulk coverage (the file-index and identifier-map caches

@@ -864,6 +864,34 @@ describe('round 11 (review of mobile#182 at de23774e)', () => {
     expect(photos).toMatch(/\{deviceBannerHint\(backupProgress, serverCheckPausedReason\)\}/);
   });
 
+  test('fixall C2 review: the rebuild ladder is held by the gate itself, for every caller, until a ready pass or a user action', () => {
+    const ready = body(engine, READY_SIG);
+    // The ONE place that decides: the first statement after the argument guard,
+    // before any step (claim, device id, GET) can run.
+    const [guard, hold, steps, deferHold] = order(
+      ready,
+      'guard !accountId.isEmpty, ticket.accountId == accountId else { return false }',
+      'if let remaining = manifestRebuildHoldRemaining() {',
+      'let steps = ManifestRebuildGate.Steps(',
+      'updateManifestRebuildHold { $0.deferred(wait: wait, now: Date()) }',
+    );
+    expect(guard).toBeGreaterThan(-1);
+    expect(hold).toBeGreaterThan(guard);
+    expect(steps).toBeGreaterThan(hold);
+    expect(deferHold).toBeGreaterThan(steps);
+    expect(ready).toMatch(/if let remaining = manifestRebuildHoldRemaining\(\) \{[\s\S]*?return false\s*\}/);
+    // Scan and batch both go through the gate; neither checks the hold itself.
+    expect(engine.match(/ensureManifestReadyForUploads\(accountId:/g)?.length).toBe(2);
+    expect(engine.match(/manifestRebuildHoldRemaining\(\)/g)?.length).toBe(2); // definition + the gate
+    // Released by: a completed rebuild, the sign-out reset, the device id arriving, a manual run.
+    expect(ready).toMatch(/updateManifestRebuildHold \{ \$0\.release\(\) \}\s*manifestReadyForAccount = accountId/);
+    expect(engine).toMatch(/manifestReadyForAccount = nil\s*manifestRebuildFailures = 0\s*updateManifestRebuildHold \{ \$0\.release\(\) \}/);
+    expect(engine).toMatch(/if serverCheckPauseCause == \.noDeviceId \{\s*clearServerCheckPause\(\)\s*backoffUntil = nil\s*updateManifestRebuildHold \{ \$0\.release\(\) \}/);
+    expect(body(engine, 'func triggerManualBackup(limit: Int = 50) async throws -> [String: Any] {')).toMatch(/updateManifestRebuildHold \{ \$0\.release\(\) \}/);
+    // start() (JS start on every foreground) does NOT release it.
+    expect(body(engine, 'func start() {')).not.toMatch(/updateManifestRebuildHold/);
+  });
+
   test('finding 9: the bulk pass runs before the drain selects a batch, and is requested by drain starts, the BG task and inserts', () => {
     const [ready, bulk, select, check] = order(
       batch,
