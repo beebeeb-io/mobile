@@ -909,12 +909,16 @@ export default function PhotosScreen() {
         }
       }
 
+      const libraryStartedAt = Date.now();
       const library = await waitForRefresh(getPhotoLibrary(cachedIndex, { force }));
+      const viewStartedAt = Date.now();
       const view = await waitForRefresh(visibleForSources(library, activeSources));
+      const prepareStartedAt = Date.now();
       setPhotosFolderId(null);
       // Server usually returns image/media rows sorted newest first, but defend
       // against future changes by re-applying both invariants here.
       const images = preparePhotoEntries(view.photos);
+      const preparedAt = Date.now();
       // Sources decide what is SHOWN; the local caches are pruned against every
       // media row the vault has, so a source that is switched off and on again
       // does not lose its thumbnails.
@@ -958,6 +962,12 @@ export default function PhotosScreen() {
         count: images.length,
         renderedCachedIndex,
         prunedLocalMediaCache: shouldPruneLocalMediaCache,
+        // Where the time went: the listing, the source filter, the sort.
+        libraryMs: viewStartedAt - libraryStartedAt,
+        viewMs: prepareStartedAt - viewStartedAt,
+        prepareMs: preparedAt - prepareStartedAt,
+        listingComplete: listingIsWhole,
+        foldersKnown: library.folders !== null,
       });
 
       // Build local repair maps for camera roll thumbnails and original capture dates.

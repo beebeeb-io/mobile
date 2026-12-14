@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import { VaultMirror, VaultMirrorError } from './vault-mirror';
-import { mediaPage, mediaRow, mirrorNode, openTestMirror, snapshotPage, type TestMirror } from './vault-mirror.testing';
+import { allMedia, mediaPage, mediaRow, mirrorNode, openTestMirror, snapshotPage, type TestMirror } from './vault-mirror.testing';
 
 let open: TestMirror[] = [];
 function fresh(owner?: string): TestMirror {
@@ -256,15 +256,20 @@ describe('media listing', () => {
     await m.ingestMediaPage(mediaPage([mediaRow('p1', '2026-01-01T00:00:00+00:00')], null, 42));
     expect(m.finishMediaWalk(99)).toBe(3);
     expect(m.mediaState()).toEqual({ complete: true, rows: 3, fetchedAt: 99, version: 41, walk: null });
-    expect(m.mediaRowsPage(10).map((r) => r.id)).toEqual(['p3', 'p2', 'p1']);
-    const firstTwo = m.mediaRowsPage(2);
-    expect(firstTwo.map((r) => r.id)).toEqual(['p3', 'p2']);
-    const rest = m.mediaRowsPage(2, { createdAt: firstTwo[1].created_at, id: firstTwo[1].id });
-    expect(rest.map((r) => r.id)).toEqual(['p1']);
-    expect(m.mediaRowsPage(10)[0]).toMatchObject({ is_media: true, thumbnail_bytes: 4000, parent_id: 'camera-roll' });
+    expect(allMedia(m).map((r) => r.id)).toEqual(['p3', 'p2', 'p1']);
+    // Slices: storage order, a rowid to continue from, empty at the end.
+    const one = m.mediaRowsSlice(2, 0);
+    expect(one.rows).toHaveLength(2);
+    const two = m.mediaRowsSlice(2, one.lastRowid);
+    expect(two.rows).toHaveLength(1);
+    expect(m.mediaRowsSlice(2, two.lastRowid)).toEqual({ rows: [], lastRowid: two.lastRowid });
+    expect(new Set([...one.rows, ...two.rows].map((r) => r.id))).toEqual(new Set(['p1', 'p2', 'p3']));
+    expect(allMedia(m)[0]).toMatchObject({ is_media: true, thumbnail_bytes: 4000, parent_id: 'camera-roll' });
+    // The first screen: the newest rows, newest first.
+    expect(m.mediaNewest(2).map((r) => r.id)).toEqual(['p3', 'p2']);
   });
 
-  test('rows with the same date are paged by id, none skipped or repeated', async () => {
+  test('slices cover every row once, whatever their dates', async () => {
     const t = fresh();
     const m = t.mirror;
     m.beginMediaWalk(1);
@@ -272,14 +277,15 @@ describe('media listing', () => {
     await m.ingestMediaPage(mediaPage(['a', 'b', 'c', 'd', 'e'].map((id) => mediaRow(id, same)), null));
     m.finishMediaWalk(2);
     const seen: string[] = [];
-    let after: { createdAt: string; id: string } | undefined;
+    let after = 0;
     for (;;) {
-      const page = m.mediaRowsPage(2, after);
-      if (page.length === 0) break;
-      for (const r of page) seen.push(r.id);
-      after = { createdAt: page[page.length - 1].created_at, id: page[page.length - 1].id };
+      const slice = m.mediaRowsSlice(2, after);
+      for (const r of slice.rows) seen.push(r.id);
+      if (slice.rows.length < 2) break;
+      after = slice.lastRowid;
     }
-    expect(seen).toEqual(['e', 'd', 'c', 'b', 'a']);
+    expect(seen.sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(m.mediaNewest(10).map((r) => r.id)).toEqual(['e', 'd', 'c', 'b', 'a']);
   });
 
   test('a second walk keeps the rows on screen and removes what the server no longer lists', async () => {
@@ -300,8 +306,8 @@ describe('media listing', () => {
     );
     expect(m.mediaCount()).toBe(3);
     expect(m.finishMediaWalk(4)).toBe(2);
-    expect(m.mediaRowsPage(10).map((r) => r.id)).toEqual(['new', 'keep']);
-    expect(m.mediaRowsPage(10)[1].size_bytes).toBe(7);
+    expect(allMedia(m).map((r) => r.id)).toEqual(['new', 'keep']);
+    expect(allMedia(m)[1].size_bytes).toBe(7);
   });
 
   test('an abandoned walk removes nothing and does not mark the listing complete', async () => {
@@ -336,7 +342,7 @@ describe('media listing', () => {
     m.patchMediaRow('unknown', { has_thumbnail: false });
     expect(m.mediaChangeCount).toBe(before + 2);
     expect(m.hasMedia('mine')).toBe(true);
-    expect(m.mediaRowsPage(10).map((r) => [r.id, r.has_thumbnail])).toEqual([
+    expect(allMedia(m).map((r) => [r.id, r.has_thumbnail])).toEqual([
       ['mine', true],
       ['p1', false],
     ]);
@@ -359,7 +365,7 @@ describe('media listing', () => {
     );
     m.finishMediaWalk(2);
     // Before the tree knows the files: the rows as the listing sent them.
-    expect(m.mediaRowsPage(10)[0].file_request_id).toBeUndefined();
+    expect(allMedia(m)[0].file_request_id).toBeUndefined();
     m.beginTreeWalk(1);
     await m.ingestTreePage(
       snapshotPage(
@@ -371,12 +377,13 @@ describe('media listing', () => {
       ),
     );
     m.finishTreeWalk();
-    const [requested, plain] = m.mediaRowsPage(10);
+    const [requested, plain] = allMedia(m);
     expect(requested).toMatchObject({ id: 'requested', file_request_id: 'req-1', sender_ephemeral_pubkey: 'pub', wrapped_content_key: 'wrapped', version_number: 4, storage_pool_id: 'pool-1', is_media: true });
     expect(plain).toMatchObject({ id: 'plain', version_number: 2 });
     expect(plain.file_request_id).toBeUndefined();
-    // Paging through the join keeps the order.
-    expect(m.mediaRowsPage(1, { createdAt: requested.created_at, id: requested.id }).map((r) => r.id)).toEqual(['plain']);
+    // A node written by an op (not by a page) carries the same columns.
+    m.putNode(mirrorNode('plain', { version_number: 9, storage_pool_id: 'pool-9' }));
+    expect(allMedia(m)[1]).toMatchObject({ id: 'plain', version_number: 9, storage_pool_id: 'pool-9' });
   });
 
   test('stale and touched', async () => {

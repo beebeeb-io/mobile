@@ -23,6 +23,16 @@ afterEach(() => {
 
 const apiError = (status: number, extra: Record<string, unknown> = {}) => Object.assign(new Error(`http ${status}`), { status, ...extra });
 
+/** The whole listing as the screen ends up with it: a large stored one arrives in two steps. */
+async function whole(library) {
+  // Start (or join) the walk and let it end; then the read of the whole listing from disk.
+  await library.load();
+  await library.settled();
+  await library.load();
+  await library.settled();
+  return library.load();
+}
+
 function listingRows(total: number) {
   // Newest first: p-0000 is the newest.
   return Array.from({ length: total }, (_, i) =>
@@ -114,7 +124,7 @@ describe('first load', () => {
     expect(first.rows.length).toBeGreaterThanOrEqual(MEDIA_FIRST_PAGE_ROWS);
     expect(first.rows[0].id).toBe('p-00000');
     await h.library.settled();
-    const all = await h.library.load();
+    const all = await whole(h.library);
     expect(all).toMatchObject({ complete: true, loading: false, error: null });
     expect(all.rows).toHaveLength(12_500);
     expect(all.rows[12_499].id).toBe('p-12499');
@@ -154,6 +164,71 @@ describe('first load', () => {
   });
 });
 
+describe('a large stored listing (a relaunch)', () => {
+  test('its newest rows at once, the whole listing when it is off the disk; nothing is asked of the server', async () => {
+    const rows = listingRows(9_000);
+    const t = openTestMirror();
+    open.push(t);
+    t.mirror.beginMediaWalk(900_000);
+    await t.mirror.ingestMediaRows(JSON.stringify(rows));
+    t.mirror.finishMediaWalk(999_000);
+    const again = t.reopen();
+    const server = fakeListing(rows);
+    const changes: string[] = [];
+    const traced: Array<{ name: string; rows: number }> = [];
+    const library = createMediaLibrary({
+      mirror: () => again,
+      readListing: server.readListing,
+      classifyOwn: async () => new Map(),
+      fetchFile: async () => {
+        throw apiError(404);
+      },
+      now: () => 1_000_000,
+      sleep: async () => {},
+      trace: (name, fields) => traced.push({ name, rows: fields.rows }),
+    });
+    library.subscribe((c) => changes.push(c));
+    const first = await library.load();
+    // The first step: the newest 2,000, marked as not the whole listing (nothing is pruned against it).
+    expect(first.rows).toHaveLength(2_000);
+    expect(first.rows[0].id).toBe('p-00000');
+    expect(first.rows[1_999].id).toBe('p-01999');
+    expect(first.complete).toBe(false);
+    expect(first.loading).toBe(false);
+    await library.settled();
+    // The screen is told once that all rows can be read now.
+    expect(changes).toEqual(['rows']);
+    const all = await library.load();
+    expect(all.rows).toHaveLength(9_000);
+    expect(all.complete).toBe(true);
+    expect(all.rows[8_999].id).toBe('p-08999');
+    expect(server.calls).toEqual([]);
+    expect(traced).toEqual([{ name: 'media.read', rows: 9_000 }]);
+  });
+
+  test('a small stored listing is read in one step', async () => {
+    const rows = listingRows(500);
+    const t = openTestMirror();
+    open.push(t);
+    t.mirror.beginMediaWalk(900_000);
+    await t.mirror.ingestMediaRows(JSON.stringify(rows));
+    t.mirror.finishMediaWalk(999_000);
+    const library = createMediaLibrary({
+      mirror: () => t.mirror,
+      readListing: fakeListing(rows).readListing,
+      classifyOwn: async () => new Map(),
+      fetchFile: async () => {
+        throw apiError(404);
+      },
+      now: () => 1_000_000,
+      sleep: async () => {},
+    });
+    const all = await library.load();
+    expect(all.rows).toHaveLength(500);
+    expect(all.complete).toBe(true);
+  });
+});
+
 describe('how often the screen is told to re-read', () => {
   test('a 40,000-row walk asks for a handful of re-reads, not one per page', async () => {
     const server = fakeListing(listingRows(40_000));
@@ -185,7 +260,7 @@ describe('how often the screen is told to re-read', () => {
     expect(rows).toBe(4);
     // The count line still moves in between.
     expect(changes.filter((c) => c === 'status').length).toBeGreaterThan(5);
-    expect((await library.load()).rows).toHaveLength(40_000);
+    expect((await whole(library)).rows).toHaveLength(40_000);
   });
 
   test('changes from sync ops are reported at once, then at most once per quiet interval', async () => {
@@ -206,16 +281,35 @@ describe('how often the screen is told to re-read', () => {
 describe('failures', () => {
   test('a page that fails is asked again alone; earlier pages are not read again', async () => {
     const server = fakeListing(listingRows(7_000));
-    const h = harness(server);
-    await h.library.load();
-    // The second request (cursor 1000) fails twice, then works.
-    server.failNext(async () => apiError(0), async () => apiError(503));
-    await h.library.settled();
-    const all = await h.library.load();
+    const t = openTestMirror();
+    open.push(t);
+    const sleeps: number[] = [];
+    // The request for the second page (cursor 1000) fails twice, then works.
+    let secondPageFailures = [apiError(0), apiError(503)];
+    const library = createMediaLibrary({
+      mirror: () => t.mirror,
+      readListing: async (cursor, limit, onRows) => {
+        if (cursor === '1000' && secondPageFailures.length > 0) {
+          server.calls.push({ cursor, limit });
+          throw secondPageFailures.shift();
+        }
+        return server.readListing(cursor, limit, onRows);
+      },
+      classifyOwn: async () => new Map(),
+      fetchFile: async () => {
+        throw apiError(404);
+      },
+      now: () => 1_000_000,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+      },
+      random: () => 0.5,
+    });
+    const all = await whole(library);
     expect(all.rows).toHaveLength(7_000);
     expect(all.error).toBeNull();
     expect(server.calls.map((c) => c.cursor)).toEqual([null, '1000', '1000', '1000', '6000']);
-    expect(h.sleeps).toEqual([SNAPSHOT_PAGE_RETRY_MS[0], SNAPSHOT_PAGE_RETRY_MS[1]]);
+    expect(sleeps).toEqual([SNAPSHOT_PAGE_RETRY_MS[0], SNAPSHOT_PAGE_RETRY_MS[1]]);
   });
 
   test('a 429 waits the server\'s Retry-After', async () => {
@@ -285,13 +379,14 @@ describe('failures', () => {
       now: () => 1_000_000,
       sleep: async () => {},
     });
-    // The rows from before the kill are there at once, with no request needed for them.
+    // Rows from before the kill are there at once (the newest of them), with no request needed for them.
     const first = await library.load();
-    expect(first.rows.length).toBeGreaterThanOrEqual(6_000);
+    expect(first.rows.length).toBeGreaterThanOrEqual(2_000);
+    expect(first.rows[0].id).toBe('p-00000');
     await library.settled();
     // Only the pages after the stored cursor were asked for.
     expect(server.calls.map((c) => c.cursor)).toEqual(['6000']);
-    const all = await library.load();
+    const all = await whole(library);
     expect(all).toMatchObject({ complete: true });
     expect(all.rows).toHaveLength(9_000);
   });

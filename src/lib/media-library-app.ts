@@ -6,6 +6,7 @@
 import { getFile, readMediaListing } from './api';
 import { setKnownVaultRowsProbe } from './file-index-loader';
 import { createMediaLibrary, installMediaLibrary } from './media-library';
+import { recordRuntimeTrace } from './runtime-trace';
 import { classifyOwnUploads } from './upload-classification';
 import { currentVaultMirror } from './vault-mirror-native';
 
@@ -16,6 +17,9 @@ export const mediaLibrary = createMediaLibrary({
   fetchFile: getFile,
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  trace: (name, fields) => {
+    recordRuntimeTrace(name, fields);
+  },
 });
 
 installMediaLibrary(mediaLibrary);

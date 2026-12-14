@@ -65,10 +65,20 @@ export const MEDIA_CLASSIFY_FETCH_LIMIT = 25;
 /** After a walk failed for good: wait this long (doubling, up to the cap) before an unforced load tries again. */
 const WALK_FAILURE_BACKOFF = { baseMs: 30_000, maxMs: 5 * 60_000 };
 const ROWS_PER_READ = 4_000;
+/**
+ * A stored listing larger than this is handed to the screen in two steps: its
+ * newest rows at once (the first screens of the grid), the whole of it when it
+ * has been read from disk.
+ */
+export const MEDIA_FIRST_SCREEN_ROWS = 2_000;
 
 export interface MediaLibrarySnapshot {
   rows: FileEntry[];
-  /** True when the listing is whole (some walk reached its end). */
+  /**
+   * True when `rows` is the whole listing (some walk reached its end and all of
+   * it was read). False while a walk is still filling it, and for the first
+   * step of a large stored listing (its newest rows only).
+   */
   complete: boolean;
   /** True while a walk is running. */
   loading: boolean;
@@ -97,6 +107,8 @@ export interface MediaLibraryDeps {
   now: () => number;
   sleep: (ms: number) => Promise<void>;
   random?: () => number;
+  /** Timings for the app's runtime trace (a walk, a read from disk). */
+  trace?: (name: string, fields: Record<string, string | number | boolean>) => void;
 }
 
 /** A folder of the tree, as far as source membership needs it. */
@@ -123,6 +135,8 @@ interface Session {
   opsTimer: ReturnType<typeof setTimeout> | null;
   firstRows: { promise: Promise<void>; resolve: () => void } | null;
   cache: { revision: number; rows: FileEntry[] } | null;
+  /** The read of the whole listing from disk that is running, if any. */
+  reading: Promise<FileEntry[]> | null;
   pendingCreates: Set<string>;
   classifyTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -193,6 +207,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       opsTimer: null,
       firstRows: null,
       cache: null,
+      reading: null,
       pendingCreates: new Set(),
       classifyTimer: null,
     };
@@ -272,6 +287,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     let first = !resumable;
     let failures = 0;
     let busyWaits = 0;
+    const walkStartedAt = deps.now();
     for (;;) {
       if (mirror.isClosed) return;
       try {
@@ -314,7 +330,8 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       }
     }
     if (mirror.isClosed) return;
-    mirror.finishMediaWalk(deps.now());
+    const listed = mirror.finishMediaWalk(deps.now());
+    deps.trace?.('media.walk', { rows: listed, resumed: resumable, ms: deps.now() - walkStartedAt });
     if (s.staleDuringWalk) {
       // A file of unknown kind arrived while pages were being read: it may sit
       // behind the cursor. One more walk, later.
@@ -353,26 +370,43 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     return walk;
   }
 
-  async function readRows(s: Session): Promise<FileEntry[]> {
+  function newestFirst(rows: FileEntry[]): FileEntry[] {
+    // One date parse per row, then a numeric sort (ties by id, like the server).
+    const keyed = rows.map((row) => ({ row, at: Date.parse(row.created_at ?? '') || 0 }));
+    keyed.sort((a, b) => b.at - a.at || (a.row.id < b.row.id ? 1 : a.row.id > b.row.id ? -1 : 0));
+    return keyed.map((k) => k.row);
+  }
+
+  /** Every row of the listing, newest first, read from disk in slices that let a frame through. */
+  function readRows(s: Session): Promise<FileEntry[]> {
     const mirror = s.mirror;
     const revision = mirror.mediaChangeCount;
-    if (s.cache && s.cache.revision === revision) return s.cache.rows;
-    const rows: FileEntry[] = [];
-    let after: { createdAt: string; id: string } | undefined;
-    for (;;) {
-      const page = mirror.mediaRowsPage(ROWS_PER_READ, after);
-      for (const row of page) rows.push(row);
-      if (page.length < ROWS_PER_READ) break;
-      const last = page[page.length - 1];
-      after = { createdAt: last.created_at ?? '', id: last.id };
-      // Let a tap or a frame through between slices of a large listing.
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-      if (mirror.isClosed) return rows;
-    }
-    // Rows that arrived while this read ran make it out of date at once; only a
-    // read that saw a settled listing is kept.
-    if (mirror.mediaChangeCount === revision) s.cache = { revision, rows };
-    return rows;
+    if (s.cache && s.cache.revision === revision) return Promise.resolve(s.cache.rows);
+    if (s.reading) return s.reading;
+    const startedAt = deps.now();
+    const reading = (async () => {
+      const byId = new Map<string, FileEntry>();
+      let after = 0;
+      for (;;) {
+        const slice = mirror.mediaRowsSlice(ROWS_PER_READ, after);
+        // A row rewritten while this read ran can come by twice: the later copy wins.
+        for (const row of slice.rows) byId.set(row.id, row);
+        if (slice.rows.length < ROWS_PER_READ) break;
+        after = slice.lastRowid;
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (mirror.isClosed) break;
+      }
+      const rows = newestFirst([...byId.values()]);
+      // Rows that arrived while this read ran make it out of date at once; only a
+      // read that saw a settled listing is kept.
+      if (!mirror.isClosed && mirror.mediaChangeCount === revision) s.cache = { revision, rows };
+      deps.trace?.('media.read', { rows: rows.length, ms: deps.now() - startedAt });
+      return rows;
+    })().finally(() => {
+      if (s.reading === reading) s.reading = null;
+    });
+    s.reading = reading;
+    return reading;
   }
 
   /**
@@ -393,6 +427,17 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       else if (state.rows === 0 && s.firstRows) await s.firstRows.promise;
     }
     if (s.mirror.isClosed) return null;
+    // A large stored listing with nothing read yet: its newest rows now (the
+    // first screens), the whole of it when it is off the disk.
+    const unread = !(s.cache && s.cache.revision === s.mirror.mediaChangeCount);
+    if (!options.force && unread && state.rows > MEDIA_FIRST_SCREEN_ROWS * 2) {
+      const first = s.mirror.mediaNewest(MEDIA_FIRST_SCREEN_ROWS);
+      void readRows(s).then(
+        () => notify('rows'),
+        () => {},
+      );
+      return { rows: first, complete: false, loading: s.walk !== null, error: s.error };
+    }
     const rows = await readRows(s);
     if (rows.length === 0 && s.error && !s.walk) throw s.error;
     const after = s.mirror.isClosed ? state : s.mirror.mediaState();
@@ -594,6 +639,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     const s = session;
     if (!s) return;
     if (s.walk) await s.walk;
+    if (s.reading) await s.reading.catch(() => {});
     if (s.classifyTimer) {
       clearTimeout(s.classifyTimer);
       s.classifyTimer = null;

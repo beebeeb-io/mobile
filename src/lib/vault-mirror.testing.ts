@@ -154,3 +154,16 @@ export function mediaPage(rows: unknown[], nextCursor: string | null | undefined
   const cursor = nextCursor === undefined ? '' : `,"next_cursor":${JSON.stringify(nextCursor)}`;
   return `{${head}"files":${JSON.stringify(rows)}${cursor}}`;
 }
+
+/** Every listing row, newest first (ties by id), read the way the app reads: in slices. */
+export function allMedia(mirror: VaultMirror, sliceRows = 3): any[] {
+  const byId = new Map<string, any>();
+  let after = 0;
+  for (;;) {
+    const slice = mirror.mediaRowsSlice(sliceRows, after);
+    for (const row of slice.rows) byId.set(row.id, row);
+    if (slice.rows.length < sliceRows) break;
+    after = slice.lastRowid;
+  }
+  return [...byId.values()].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1));
+}

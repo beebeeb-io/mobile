@@ -50,7 +50,7 @@ export interface MirrorConnections {
 }
 
 /** Bump when a table or a stored shape changes: an older file is dropped, not migrated. */
-export const VAULT_MIRROR_SCHEMA = 1;
+export const VAULT_MIRROR_SCHEMA = 2;
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -59,6 +59,12 @@ CREATE TABLE IF NOT EXISTS nodes (
   parent_id TEXT,
   is_folder INTEGER NOT NULL DEFAULT 0,
   is_trashed INTEGER NOT NULL DEFAULT 0,
+  -- Three facts the media listing lacks and a photo needs when it is opened,
+  -- kept as columns so joining them costs no JSON parse: the version, the pool,
+  -- and whether the file came through a file request (its key path differs).
+  version_number INTEGER,
+  storage_pool_id TEXT,
+  req INTEGER NOT NULL DEFAULT 0,
   data TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS nodes_parent ON nodes(parent_id);
@@ -185,15 +191,6 @@ export class VaultMirrorError extends Error {
     super(message);
     this.name = 'VaultMirrorError';
   }
-}
-
-interface MediaJoinedRow {
-  data: string;
-  file_request_id: string | null;
-  sender_ephemeral_pubkey: string | null;
-  wrapped_content_key: string | null;
-  version_number: number | null;
-  storage_pool_id: string | null;
 }
 
 interface NodeRow {
@@ -542,8 +539,18 @@ export class VaultMirror {
   putNode(node: SyncNode): void {
     this.live();
     this.main.runSync(
-      'INSERT OR REPLACE INTO nodes (id, parent_id, is_folder, is_trashed, data) VALUES (?, ?, ?, ?, ?)',
-      [node.id, node.parent_id ?? null, node.is_folder ? 1 : 0, node.is_trashed ? 1 : 0, JSON.stringify(node)],
+      `INSERT OR REPLACE INTO nodes (id, parent_id, is_folder, is_trashed, version_number, storage_pool_id, req, data)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        node.id,
+        node.parent_id ?? null,
+        node.is_folder ? 1 : 0,
+        node.is_trashed ? 1 : 0,
+        typeof node.version_number === 'number' ? node.version_number : null,
+        node.storage_pool_id ?? null,
+        typeof node.file_request_id === 'string' && node.file_request_id !== '' ? 1 : 0,
+        JSON.stringify(node),
+      ],
     );
   }
 
@@ -639,10 +646,12 @@ export class VaultMirror {
           throw new VaultMirrorError('not a snapshot page');
         }
         const written = await this.bulk.runAsync(
-          `INSERT OR REPLACE INTO nodes (id, parent_id, is_folder, is_trashed, data)
+          `INSERT OR REPLACE INTO nodes (id, parent_id, is_folder, is_trashed, version_number, storage_pool_id, req, data)
            SELECT json_extract(j.value, '$.id'), json_extract(j.value, '$.parent_id'),
                   COALESCE(json_extract(j.value, '$.is_folder'), 0),
-                  COALESCE(json_extract(j.value, '$.is_trashed'), 0), j.value
+                  COALESCE(json_extract(j.value, '$.is_trashed'), 0),
+                  json_extract(j.value, '$.version_number'), json_extract(j.value, '$.storage_pool_id'),
+                  json_type(j.value, '$.file_request_id') = 'text', j.value
              FROM temp.mirror_page p, json_each(p.body, '$.nodes') j
             WHERE j.type = 'object' AND json_type(j.value, '$.id') = 'text'`,
           [],
@@ -829,49 +838,100 @@ export class VaultMirror {
   }
 
   /**
-   * Listing rows newest first, `limit` at a time. `after` is the last row of
-   * the previous call.
+   * One slice of the listing, in storage order (NOT date order: the caller
+   * sorts). `afterRowid` is the `lastRowid` of the previous slice, 0 to start;
+   * `rows` is empty at the end.
    *
-   * The media listing does not carry the fields that say HOW a file is
-   * decrypted or which version it is (the file-request key material, the
-   * version number, the pool). The tree does: when the same file is in the
-   * tree, those fields are filled in from it, so a photo that arrived through
-   * a file request opens from the Photos tab as it does from Files.
+   * Built to be cheap for 40,000 rows: SQLite strings the rows together into
+   * one JSON array text per slice (the rows are JSON already, so that is a
+   * concatenation, not a parse) and JS parses that text once, instead of one
+   * bridged row and one `JSON.parse` per photo.
+   *
+   * The media listing does not carry the fields that say which version a file
+   * is at, where it is stored, or that it came through a file request (its key
+   * path then differs). The tree does: when the same file is in the tree those
+   * are filled in from it, so a photo opens from the Photos tab as from Files.
    */
-  mediaRowsPage(limit: number, after?: { createdAt: string; id: string }): FileEntry[] {
+  mediaRowsSlice(limit: number, afterRowid: number): { rows: FileEntry[]; lastRowid: number } {
     this.live();
-    const select = `SELECT m.data AS data,
-        json_extract(n.data, '$.file_request_id') AS file_request_id,
-        json_extract(n.data, '$.sender_ephemeral_pubkey') AS sender_ephemeral_pubkey,
-        json_extract(n.data, '$.wrapped_content_key') AS wrapped_content_key,
-        json_extract(n.data, '$.version_number') AS version_number,
-        json_extract(n.data, '$.storage_pool_id') AS storage_pool_id
-      FROM media m LEFT JOIN nodes n ON n.id = m.id`;
-    const rows = after
-      ? this.main.getAllSync<MediaJoinedRow>(
-          `${select} WHERE (m.created_at, m.id) < (?, ?) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
-          [after.createdAt, after.id, limit],
-        )
-      : this.main.getAllSync<MediaJoinedRow>(`${select} ORDER BY m.created_at DESC, m.id DESC LIMIT ?`, [limit]);
-    const out: FileEntry[] = [];
-    for (const row of rows) {
+    const slice = this.main.getFirstSync<{
+      rows: string | null;
+      extras: string | null;
+      last: number | null;
+    }>(
+      `SELECT '[' || group_concat(x.data, ',') || ']' AS rows,
+              '[' || group_concat(json_array(x.version_number, x.storage_pool_id, x.req), ',') || ']' AS extras,
+              MAX(x.r) AS last
+         FROM (SELECT m.rowid AS r, m.data AS data, n.version_number AS version_number,
+                      n.storage_pool_id AS storage_pool_id, COALESCE(n.req, 0) AS req
+                 FROM media m LEFT JOIN nodes n ON n.id = m.id
+                WHERE m.rowid > ?1 ORDER BY m.rowid LIMIT ?2) x`,
+      [afterRowid, limit],
+    );
+    if (!slice || slice.rows === null || slice.last === null) return { rows: [], lastRowid: afterRowid };
+    let rows: FileEntry[];
+    let extras: Array<[number | null, string | null, number]>;
+    try {
+      rows = JSON.parse(slice.rows) as FileEntry[];
+      extras = JSON.parse(slice.extras ?? '[]') as Array<[number | null, string | null, number]>;
+    } catch {
+      // One stored row is not JSON: fall back to row-by-row so only that row is lost.
+      return this.mediaRowsSliceSlow(limit, afterRowid);
+    }
+    const requested: FileEntry[] = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      const extra = extras[i];
+      if (!extra) continue;
+      if (typeof extra[0] === 'number' && row.version_number == null) row.version_number = extra[0];
+      if (extra[1] != null && row.storage_pool_id == null) row.storage_pool_id = extra[1];
+      if (extra[2] === 1 && row.file_request_id == null) requested.push(row);
+    }
+    // Rare: files that arrived through a file request take their key material from the tree row.
+    for (const row of requested) {
+      const node = this.getNode(row.id);
+      if (!node) continue;
+      row.file_request_id = node.file_request_id;
+      row.sender_ephemeral_pubkey = node.sender_ephemeral_pubkey;
+      row.wrapped_content_key = node.wrapped_content_key;
+    }
+    return { rows, lastRowid: slice.last };
+  }
+
+  private mediaRowsSliceSlow(limit: number, afterRowid: number): { rows: FileEntry[]; lastRowid: number } {
+    const stored = this.main.getAllSync<{ r: number; data: string }>(
+      'SELECT rowid AS r, data FROM media WHERE rowid > ? ORDER BY rowid LIMIT ?',
+      [afterRowid, limit],
+    );
+    const rows: FileEntry[] = [];
+    let lastRowid = afterRowid;
+    for (const item of stored) {
+      lastRowid = item.r;
       try {
-        const entry = JSON.parse(row.data) as FileEntry;
-        if (row.file_request_id != null && entry.file_request_id == null) entry.file_request_id = row.file_request_id;
-        if (row.sender_ephemeral_pubkey != null && entry.sender_ephemeral_pubkey == null) {
-          entry.sender_ephemeral_pubkey = row.sender_ephemeral_pubkey;
-        }
-        if (row.wrapped_content_key != null && entry.wrapped_content_key == null) {
-          entry.wrapped_content_key = row.wrapped_content_key;
-        }
-        if (typeof row.version_number === 'number' && entry.version_number == null) entry.version_number = row.version_number;
-        if (row.storage_pool_id != null && entry.storage_pool_id == null) entry.storage_pool_id = row.storage_pool_id;
-        out.push(entry);
+        rows.push(JSON.parse(item.data) as FileEntry);
       } catch {
-        // A row that does not parse is skipped; the next walk rewrites it.
+        // skipped; the next walk rewrites it
       }
     }
-    return out;
+    return { rows, lastRowid };
+  }
+
+  /** The newest `limit` rows of the listing, newest first (a first screen; no tree fields). */
+  mediaNewest(limit: number): FileEntry[] {
+    this.live();
+    const stored = this.main.getAllSync<{ data: string }>(
+      'SELECT data FROM media ORDER BY created_at DESC, id DESC LIMIT ?',
+      [limit],
+    );
+    const rows: FileEntry[] = [];
+    for (const item of stored) {
+      try {
+        rows.push(JSON.parse(item.data) as FileEntry);
+      } catch {
+        // skipped
+      }
+    }
+    return rows;
   }
 
   mediaCount(): number {
