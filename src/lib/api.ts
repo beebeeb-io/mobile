@@ -16,7 +16,7 @@ import { advanceAccountEpoch, onAccountEpochAdvance } from './account-epoch';
 import { rememberUploadClassification } from './upload-classification';
 import { clearCachedBilling } from './billing-cache';
 import { collectPaged, findInPages } from './paginate';
-import { rateLimitedFetch } from './rate-limited-fetch';
+import { rateLimitedFetch as pacedFetch } from './rate-limited-fetch';
 import { withServerBusyRetry } from './server-busy-retry';
 import { isNativeUploadAvailable, planUploadChunksNative, uploadChunksNative } from '../../modules/beebeeb-crypto';
 import { assertNativeUploadEncryptedUnderSessionId, nativeProgressToUploadProgress, parseNativeUploadError, resumeStateMatchesNativePlan, uploadChunksNativeTracked } from './native-upload-bridge';
@@ -718,6 +718,27 @@ function mobileClientHeaders(): Record<string, string> | undefined {
   if (Platform.OS === 'ios') return { 'X-Beebeeb-Client': 'mobile-ios', 'X-Beebeeb-Client-Version': MOBILE_CLIENT_VERSION };
   if (Platform.OS === 'android') return { 'X-Beebeeb-Client': 'mobile-android', 'X-Beebeeb-Client-Version': MOBILE_CLIENT_VERSION };
   return undefined;
+}
+
+/**
+ * The one fetch every request in this file goes out through (prod sweep C3):
+ * the paced fetch plus the client headers, so the server can name the client
+ * on every call — not only the auth-bootstrap and upload-init ones, which left
+ * the rest logged as `client=-`. A header the caller sets itself wins.
+ */
+function rateLimitedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const client = mobileClientHeaders();
+  if (!client) return pacedFetch(input, init);
+  const own = init?.headers;
+  let merged: HeadersInit;
+  if (own instanceof Headers || Array.isArray(own)) {
+    const h = new Headers(own);
+    for (const [name, value] of Object.entries(client)) if (!h.has(name)) h.set(name, value);
+    merged = h;
+  } else {
+    merged = { ...client, ...own };
+  }
+  return pacedFetch(input, { ...init, headers: merged });
 }
 
 async function request<T>(
