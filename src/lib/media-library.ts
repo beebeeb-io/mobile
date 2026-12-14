@@ -47,12 +47,11 @@ export const MEDIA_SYNC_CURRENT_MS = 3 * 60_000;
 /** A stored walk is continued when it is younger than this. */
 export const MEDIA_WALK_RESUME_MS = 6 * 60 * 60_000;
 /**
- * During a walk subscribers are told to re-read the rows when the listing has
- * grown by this factor since they last were (first rows, x4, x16, ..., the
- * end): re-reading and re-rendering a 40,000-row grid on every page would cost
- * more than the walk itself. In between they only hear that the count moved.
+ * While a walk runs the screen shows the newest rows (they arrive first) and a
+ * count that moves; the whole listing is read from disk once, when the walk
+ * ends. Re-reading and re-rendering a 40,000-row grid on every page would cost
+ * more than the walk itself.
  */
-export const MEDIA_ROWS_NOTIFY_GROWTH = 4;
 /** How often the count alone is reported during a walk. */
 export const MEDIA_STATUS_NOTIFY_MS = 1_500;
 /** Row changes that come from sync ops (a delete, an upload) are reported at most this often. */
@@ -237,7 +236,8 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       s.firstRows = null;
     }
     const now = deps.now();
-    if (s.rowsNotified === 0 || rows >= s.rowsNotified * MEDIA_ROWS_NOTIFY_GROWTH) {
+    if (s.rowsNotified === 0) {
+      // The first rows of this walk are stored: the first screen can be drawn.
       s.rowsNotified = rows;
       s.lastStatusAt = now;
       notify('rows');
@@ -377,29 +377,41 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     return keyed.map((k) => k.row);
   }
 
-  /** Every row of the listing, newest first, read from disk in slices that let a frame through. */
+  /**
+   * Every row of the listing, newest first, read from disk in slices that let
+   * a frame through. The result is kept (`s.cache`) and from then on edited in
+   * place as ops arrive (`editCache`), so the disk is read again only after a
+   * walk or when the two have drifted apart.
+   */
   function readRows(s: Session): Promise<FileEntry[]> {
     const mirror = s.mirror;
-    const revision = mirror.mediaChangeCount;
-    if (s.cache && s.cache.revision === revision) return Promise.resolve(s.cache.rows);
+    if (s.cache && s.cache.revision === mirror.mediaChangeCount) return Promise.resolve(s.cache.rows);
     if (s.reading) return s.reading;
     const startedAt = deps.now();
     const reading = (async () => {
-      const byId = new Map<string, FileEntry>();
-      let after = 0;
-      for (;;) {
-        const slice = mirror.mediaRowsSlice(ROWS_PER_READ, after);
-        // A row rewritten while this read ran can come by twice: the later copy wins.
-        for (const row of slice.rows) byId.set(row.id, row);
-        if (slice.rows.length < ROWS_PER_READ) break;
-        after = slice.lastRowid;
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      let rows: FileEntry[] = [];
+      // A write that lands while the slices are read makes that read out of date: read again (it is rare
+      // outside a walk, and a walk does not read at all).
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const revision = mirror.mediaChangeCount;
+        const byId = new Map<string, FileEntry>();
+        let after = 0;
+        for (;;) {
+          const slice = mirror.mediaRowsSlice(ROWS_PER_READ, after);
+          // A row rewritten while this read ran can come by twice: the later copy wins.
+          for (const row of slice.rows) byId.set(row.id, row);
+          if (slice.rows.length < ROWS_PER_READ) break;
+          after = slice.lastRowid;
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (mirror.isClosed) break;
+        }
+        rows = newestFirst([...byId.values()]);
         if (mirror.isClosed) break;
+        if (mirror.mediaChangeCount === revision) {
+          s.cache = { revision, rows };
+          break;
+        }
       }
-      const rows = newestFirst([...byId.values()]);
-      // Rows that arrived while this read ran make it out of date at once; only a
-      // read that saw a settled listing is kept.
-      if (!mirror.isClosed && mirror.mediaChangeCount === revision) s.cache = { revision, rows };
       deps.trace?.('media.read', { rows: rows.length, ms: deps.now() - startedAt });
       return rows;
     })().finally(() => {
@@ -407,6 +419,19 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     });
     s.reading = reading;
     return reading;
+  }
+
+  /**
+   * Apply to the rows in memory what was just written to the mirror, so a
+   * single delete, upload or rename costs no read of the whole listing.
+   * `before` is the mirror's change count from before that write; when the
+   * rows in memory were not at it, they are left alone and the next load reads.
+   */
+  function editCache(s: Session, before: number, edit: (rows: FileEntry[]) => FileEntry[]): void {
+    if (!s.cache || s.cache.revision !== before) return;
+    const after = s.mirror.mediaChangeCount;
+    if (after === before) return;
+    s.cache = { revision: after, rows: edit(s.cache.rows) };
   }
 
   /**
@@ -427,16 +452,21 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       else if (state.rows === 0 && s.firstRows) await s.firstRows.promise;
     }
     if (s.mirror.isClosed) return null;
-    // A large stored listing with nothing read yet: its newest rows now (the
-    // first screens), the whole of it when it is off the disk.
-    const unread = !(s.cache && s.cache.revision === s.mirror.mediaChangeCount);
-    if (!options.force && unread && state.rows > MEDIA_FIRST_SCREEN_ROWS * 2) {
+    const warm = s.cache !== null && s.cache.revision === s.mirror.mediaChangeCount;
+    if (!warm && s.walk) {
+      // Pages are still arriving, newest first: show the newest rows now. The
+      // whole listing is read once, when the walk has ended.
+      return { rows: s.mirror.mediaNewest(MEDIA_FIRST_SCREEN_ROWS), complete: false, loading: true, error: s.error };
+    }
+    if (!warm && !options.force && state.rows > MEDIA_FIRST_SCREEN_ROWS * 2) {
+      // A large stored listing, nothing read yet (a relaunch, or a walk just
+      // ended): its newest rows now, all of it when it is off the disk.
       const first = s.mirror.mediaNewest(MEDIA_FIRST_SCREEN_ROWS);
       void readRows(s).then(
         () => notify('rows'),
         () => {},
       );
-      return { rows: first, complete: false, loading: s.walk !== null, error: s.error };
+      return { rows: first, complete: false, loading: false, error: s.error };
     }
     const rows = await readRows(s);
     if (rows.length === 0 && s.error && !s.walk) throw s.error;
@@ -529,7 +559,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       if (!isMedia) continue;
       const node = s.mirror.getNode(id);
       if (node && !node.is_folder && !node.is_trashed) {
-        added = s.mirror.putMediaRowIfAbsent(listingRowFromNode(node, nowIso)) || added;
+        added = addRow(s, listingRowFromNode(node, nowIso), false) || added;
       }
     }
     if (unknown.length > MEDIA_CLASSIFY_FETCH_LIMIT) {
@@ -541,7 +571,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
           const row = await deps.fetchFile(id);
           if (s.mirror.isClosed) return;
           if (row.is_media === true && !row.is_folder) {
-            s.mirror.putMediaRow(row);
+            addRow(s, row, true);
             added = true;
           }
         } catch (err) {
@@ -557,7 +587,21 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
   function patch(s: Session, id: string, fields: Partial<FileEntry>): void {
     const before = s.mirror.mediaChangeCount;
     s.mirror.patchMediaRow(id, fields);
-    if (s.mirror.mediaChangeCount !== before) opsChangedRows(s);
+    if (s.mirror.mediaChangeCount === before) return;
+    editCache(s, before, (rows) => rows.map((row) => (row.id === id ? { ...row, ...fields, id } : row)));
+    opsChangedRows(s);
+  }
+
+  /**
+   * List one more row. `replace`: the server's own row for that id (it wins
+   * over whatever is listed); otherwise only when the id is not listed yet.
+   */
+  function addRow(s: Session, row: FileEntry, replace: boolean): boolean {
+    const before = s.mirror.mediaChangeCount;
+    if (replace) s.mirror.putMediaRow(row);
+    else if (!s.mirror.putMediaRowIfAbsent(row)) return false;
+    editCache(s, before, (rows) => newestFirst([row, ...rows.filter((r) => r.id !== row.id)]));
+    return true;
   }
 
   /** Every remote sync op the client applied, in order. Cheap and never throws. */
@@ -617,7 +661,10 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     try {
       const before = s.mirror.mediaChangeCount;
       s.mirror.removeMedia(ids);
-      if (s.mirror.mediaChangeCount !== before) opsChangedRows(s);
+      if (s.mirror.mediaChangeCount === before) return;
+      const gone = new Set(ids);
+      editCache(s, before, (rows) => rows.filter((row) => !gone.has(row.id)));
+      opsChangedRows(s);
     } catch {
       // closed
     }
@@ -628,7 +675,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     const s = current();
     if (!s) return;
     try {
-      if (s.mirror.putMediaRowIfAbsent({ ...row, is_media: true })) opsChangedRows(s);
+      if (addRow(s, { ...row, is_media: true }, false)) opsChangedRows(s);
     } catch {
       // closed
     }

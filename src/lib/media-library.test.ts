@@ -230,7 +230,7 @@ describe('a large stored listing (a relaunch)', () => {
 });
 
 describe('how often the screen is told to re-read', () => {
-  test('a 40,000-row walk asks for a handful of re-reads, not one per page', async () => {
+  test('a 40,000-row walk asks the screen to read twice, not once per page', async () => {
     const server = fakeListing(listingRows(40_000));
     const t = openTestMirror();
     open.push(t);
@@ -253,14 +253,27 @@ describe('how often the screen is told to re-read', () => {
       sleep: async () => {},
     });
     library.subscribe((change) => changes.push(change));
-    await library.load();
+    const first = await library.load();
+    // While pages arrive the screen has the newest rows, marked as not the whole listing.
+    expect(first.rows.length).toBeLessThanOrEqual(2_000);
+    expect(first.rows[0].id).toBe('p-00000');
+    expect(first).toMatchObject({ complete: false, loading: true });
     await library.settled();
-    const rows = changes.filter((c) => c === 'rows').length;
-    // First rows, x4, x16 (1,000 -> 4,000 -> 16,000) and the end.
-    expect(rows).toBe(4);
+    // During the walk: the first rows, and its end. Nothing per page.
+    expect(changes.filter((c) => c === 'rows')).toHaveLength(2);
     // The count line still moves in between.
     expect(changes.filter((c) => c === 'status').length).toBeGreaterThan(5);
-    expect((await whole(library)).rows).toHaveLength(40_000);
+    // After the walk: the newest rows at once, then one read of the whole listing from disk.
+    const afterWalk = await library.load();
+    expect(afterWalk.rows).toHaveLength(2_000);
+    await library.settled();
+    expect(changes.filter((c) => c === 'rows')).toHaveLength(3);
+    const all = await library.load();
+    expect(all.rows).toHaveLength(40_000);
+    expect(all).toMatchObject({ complete: true, loading: false });
+    // And from then on nothing is read again: the same array comes back.
+    expect((await library.load()).rows).toBe(all.rows);
+    expect(changes.filter((c) => c === 'rows')).toHaveLength(3);
   });
 
   test('changes from sync ops are reported at once, then at most once per quiet interval', async () => {
@@ -275,6 +288,48 @@ describe('how often the screen is told to re-read', () => {
     // One at once; the rest are folded into a later one.
     expect(h.notifications()).toBe(before + 1);
     expect((await h.library.load()).rows).toHaveLength(7);
+  });
+
+  test('a delete, an upload and a rename edit the rows in memory: the listing is not read from disk again', async () => {
+    const rows = listingRows(6_000);
+    const t = openTestMirror();
+    open.push(t);
+    const reads: number[] = [];
+    const own = new Map([['mine', true]]);
+    const library = createMediaLibrary({
+      mirror: () => t.mirror,
+      readListing: fakeListing(rows).readListing,
+      classifyOwn: async (ids) => new Map(ids.filter((id) => own.has(id)).map((id) => [id, true])),
+      fetchFile: async () => {
+        throw apiError(404);
+      },
+      now: () => 1_000_000,
+      sleep: async () => {},
+      trace: (name, fields) => {
+        if (name === 'media.read') reads.push(fields.rows);
+      },
+    });
+    const all = await whole(library);
+    expect(all.rows).toHaveLength(6_000);
+    expect(reads).toEqual([6_000]);
+
+    library.noteFilesDeleted(['p-00003']);
+    library.noteRemoteOp({ seq_id: 1, op_type: 'file_rename', payload: { id: 'p-00001', new_name_encrypted: 'renamed' }, created_at: '' });
+    t.mirror.putNode(mirrorNode('mine', { parent_id: 'camera-roll', created_at: '2027-01-01T00:00:00+00:00' }));
+    library.noteRemoteOp({ seq_id: 2, op_type: 'file_create', payload: { id: 'mine' }, created_at: '' });
+    await library.settled();
+
+    const after = await library.load();
+    expect(after.rows).toHaveLength(6_000);
+    expect(after.rows[0].id).toBe('mine');
+    expect(after.rows.find((r) => r.id === 'p-00001')?.name_encrypted).toBe('renamed');
+    expect(after.rows.some((r) => r.id === 'p-00003')).toBe(false);
+    expect(after.complete).toBe(true);
+    // Still the one read from the start.
+    expect(reads).toEqual([6_000]);
+    // And the rows in memory match what is on disk.
+    const fromDisk = t.mirror.mediaNewest(10_000).map((r) => r.id);
+    expect(after.rows.map((r) => r.id)).toEqual(fromDisk);
   });
 });
 

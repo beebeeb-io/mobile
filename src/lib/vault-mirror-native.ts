@@ -30,7 +30,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 
 import { plaintextGate } from './plaintext-gate';
-import { VaultMirror, type MirrorConnection, type MirrorConnections } from './vault-mirror';
+import { VAULT_MIRROR_SCHEMA, VaultMirror, type MirrorConnection, type MirrorConnections } from './vault-mirror';
 
 /** Registered in caches-plaintext-registry.ts. */
 const MIRROR_DIRECTORY = `${FileSystem.cacheDirectory}beebeeb-vault-mirror/`;
@@ -82,6 +82,15 @@ function storedOwner(connection: MirrorConnection): string | null | undefined {
   }
 }
 
+/** The schema number the file was written with; 0 for a new file, undefined when it cannot be read. */
+function storedSchema(connection: MirrorConnection): number | undefined {
+  try {
+    return connection.getFirstSync<{ user_version: number }>('PRAGMA user_version', [])?.user_version ?? 0;
+  } catch {
+    return undefined;
+  }
+}
+
 function openConnections(module: SqliteModule, directory: string): MirrorConnections {
   const main = module.openDatabaseSync(MIRROR_DB_NAME, { useNewConnection: true }, directory);
   try {
@@ -118,8 +127,13 @@ function open(accountId: string): VaultMirror | null {
     try {
       connections = openConnections(module, directory);
       const found = storedOwner(connections.main);
-      if (attempt === 0 && typeof found === 'string' && found !== accountId) {
-        // Another account's mirror: give its disk space back instead of emptying it in place.
+      const schema = storedSchema(connections.main);
+      const foreign = typeof found === 'string' && found !== accountId;
+      const outdated = schema !== undefined && schema !== 0 && schema !== VAULT_MIRROR_SCHEMA;
+      if (attempt === 0 && (foreign || outdated)) {
+        // Another account's mirror, or one written by another version of this
+        // code: delete the file (immediate, and it gives the disk space back)
+        // instead of emptying several hundred MB in place on the JS thread.
         closeConnections(connections);
         connections = null;
         deleteFiles(module, directory);
