@@ -6822,8 +6822,35 @@ final class NativeBackupEngine: NSObject {
               _ = try await probeSteps.check([PendingUploadServerCheck.capabilityProbeIdentifier])
             },
             fetch: {
-              try await self.fetchServerIdentifierMap(
-                authToken: authToken, baseURL: baseURL, accountId: accountId, deviceId: deviceId
+              // fixall M1: when the identifiers GET fails (production: the
+              // proxy cut the one big response on every try, so the gate
+              // deferred every 30 s for good), the same map comes from
+              // `/photo-backup/check`, 500 local identifiers at a time. A
+              // failed chunk still throws: no map, no upload.
+              try await PendingUploadServerCheck.identifierMapOrCheck(
+                identifiers: {
+                  try await self.fetchServerIdentifierMap(
+                    authToken: authToken, baseURL: baseURL, accountId: accountId, deviceId: deviceId
+                  )
+                },
+                fallsBack: { error in
+                  if case BackupError.accountMismatchConfirmed = error { return false }
+                  return !(error is CancellationError)
+                },
+                localIdentifiers: {
+                  self.dbQueue.sync { () -> [String]? in
+                    guard let db = self.db else { return nil }
+                    return BackupManifestStore.rebuildCandidateIds(db)
+                  }
+                },
+                check: probeSteps.check,
+                isStillCurrent: { self.currentAccountId == accountId },
+                onFallback: { error, candidates in
+                  RuntimeTrace.event("backup.native.manifest_rebuild.check_fallback", [
+                    "candidates": candidates,
+                    "error": String(describing: error).prefix(160).description,
+                  ])
+                }
               )
             }
           )
