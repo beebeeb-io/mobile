@@ -16,14 +16,8 @@ export const mediaLibrary = createMediaLibrary({
   classifyOwn: (fileIds) => classifyOwnUploads(fileIds),
   ownTakenAt: async (fileIds) => {
     // Lazy: BackupDatabase opens SQLite; only a load with own uploads pays for it.
-    const { getRemoteCreatedAtMap } = await import('../services/BackupDatabase');
-    const all = await getRemoteCreatedAtMap();
-    const wanted = new Map<string, string>();
-    for (const id of fileIds) {
-      const at = all.get(id);
-      if (at) wanted.set(id, at);
-    }
-    return wanted;
+    const { getBackupCaptureDates } = await import('../services/BackupDatabase');
+    return getBackupCaptureDates(fileIds);
   },
   fetchFile: getFile,
   now: () => Date.now(),

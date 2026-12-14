@@ -5,6 +5,7 @@ import {
   PHOTO_REFRESH_TIMEOUT_MS,
   PhotoRefreshTimeoutError,
   backupCompletedAdvanced,
+  createPhotoFetchGate,
   createPhotoRefreshDeadline,
   createRefreshScheduler,
 } from './photo-refresh';
@@ -114,5 +115,68 @@ describe('pull-to-refresh deadline', () => {
     expect(delays).toEqual([10_000, 2_500]);
     callbacks.at(-1)?.();
     await expect(waiting).rejects.toBeInstanceOf(PhotoRefreshTimeoutError);
+  });
+});
+
+describe('createPhotoFetchGate (one read of the Photos list at a time)', () => {
+  const background = { forced: false, rereadSources: false };
+
+  test('the first read starts; nothing follows when nothing arrived meanwhile', () => {
+    const gate = createPhotoFetchGate();
+    expect(gate.enter(background)).toBe(true);
+    expect(gate.running).toBe(1);
+    expect(gate.leave()).toBeNull();
+    expect(gate.running).toBe(0);
+  });
+
+  test('300 triggers during a read start nothing, and one read follows it', () => {
+    const gate = createPhotoFetchGate();
+    expect(gate.enter(background)).toBe(true);
+    let started = 0;
+    for (let i = 0; i < 300; i += 1) if (gate.enter(background)) started += 1;
+    expect(started).toBe(0);
+    expect(gate.running).toBe(1);
+    expect(gate.leave()).toEqual({ rereadSources: false });
+    // The follow-up runs; nothing is waiting after it.
+    expect(gate.enter(background)).toBe(true);
+    expect(gate.leave()).toBeNull();
+  });
+
+  test('a waiting trigger that needs the sources re-read is not lost among ones that do not', () => {
+    const gate = createPhotoFetchGate();
+    gate.enter(background);
+    gate.enter(background);
+    gate.enter({ forced: false, rereadSources: true });
+    gate.enter(background);
+    expect(gate.leave()).toEqual({ rereadSources: true });
+  });
+
+  test('a forced read starts beside a running one and covers what was waiting', () => {
+    const gate = createPhotoFetchGate();
+    gate.enter(background);
+    gate.enter(background);
+    expect(gate.enter({ forced: true, rereadSources: true })).toBe(true);
+    expect(gate.running).toBe(2);
+    // The background read ends first: the forced one is still running, nothing starts.
+    expect(gate.leave()).toBeNull();
+    expect(gate.running).toBe(1);
+    // The forced read read everything after the waiting trigger arrived.
+    expect(gate.leave()).toBeNull();
+  });
+
+  test('a forced read that does not re-read the sources leaves a waiting sources re-read in place', () => {
+    const gate = createPhotoFetchGate();
+    gate.enter(background);
+    gate.enter({ forced: false, rereadSources: true });
+    expect(gate.enter({ forced: true, rereadSources: false })).toBe(true);
+    expect(gate.leave()).toBeNull();
+    expect(gate.leave()).toEqual({ rereadSources: true });
+  });
+
+  test('a trigger that arrives after a forced read started waits for it', () => {
+    const gate = createPhotoFetchGate();
+    gate.enter({ forced: true, rereadSources: true });
+    expect(gate.enter(background)).toBe(false);
+    expect(gate.leave()).toEqual({ rereadSources: false });
   });
 });

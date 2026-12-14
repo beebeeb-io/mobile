@@ -55,6 +55,7 @@ import {
   BACKUP_REFRESH_INTERVAL_MS,
   PhotoRefreshTimeoutError,
   backupCompletedAdvanced,
+  createPhotoFetchGate,
   createPhotoRefreshDeadline,
   createRefreshScheduler,
 } from '../lib/photo-refresh';
@@ -641,6 +642,7 @@ export default function PhotosScreen() {
   const [photos, setPhotos] = useState<FileEntry[]>([]);
   const photosCacheRef = useRef<FileEntry[]>([]);
   const photosCountRef = useRef(0);
+  const photoFetchGateRef = useRef(createPhotoFetchGate());
   const [photosFolderId, setPhotosFolderId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -862,6 +864,8 @@ export default function PhotosScreen() {
   // sources preference does not change when an upload lands, so it is read on
   // focus, foreground and pull-to-refresh only (it is a network GET).
   const fetchPhotos = useCallback(async (isRefresh = false, force = isRefresh, rereadSources = true, silent = false) => {
+    // fix-all: one read at a time; triggers during a read get one follow-up between them.
+    if (!photoFetchGateRef.current.enter({ forced: isRefresh || force, rereadSources })) return;
     const hasVisiblePhotos = photosCountRef.current > 0;
     recordRuntimeTrace('photos.fetch.request', {
       refresh: isRefresh,
@@ -1005,8 +1009,13 @@ export default function PhotosScreen() {
           : friendlyError(err));
       }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      const followUp = photoFetchGateRef.current.leave();
+      // A read that is still running (a forced one beside a background one) owns the spinners.
+      if (photoFetchGateRef.current.running === 0) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+      if (followUp) void fetchPhotosRef.current(false, false, followUp.rereadSources, true);
     }
   }, [readPhotoSources, visibleForSources]);
 

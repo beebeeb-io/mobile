@@ -55,7 +55,7 @@ export const MEDIA_WALK_RESUME_MS = 6 * 60 * 60_000;
 /** How often the count alone is reported during a walk. */
 export const MEDIA_STATUS_NOTIFY_MS = 1_500;
 /** Row changes that come from sync ops (a delete, an upload) are reported at most this often. */
-export const MEDIA_OPS_NOTIFY_MS = 4_000;
+export const MEDIA_OPS_NOTIFY_MS = 10_000;
 
 /** `rows`: the listing's rows changed, read them again. `status`: only its state or count did. */
 export type MediaLibraryChange = 'rows' | 'status';
@@ -125,6 +125,71 @@ export interface MediaFolderRow {
   is_folder: true;
 }
 
+/** One change to the listing that a sync op made, as data: it can be applied to rows read before or after it. */
+type RowEdit =
+  | { kind: 'add'; row: FileEntry; replace: boolean }
+  | { kind: 'remove'; ids: string[] }
+  | { kind: 'patch'; id: string; fields: Partial<FileEntry> };
+
+function rowTime(row: FileEntry): number {
+  return Date.parse(row.created_at ?? '') || 0;
+}
+
+/** Where `row` goes in rows sorted newest first (ties by id, descending): a binary search, no re-sort. */
+function insertionIndex(rows: FileEntry[], row: FileEntry): number {
+  const at = rowTime(row);
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const other = rows[mid];
+    const otherAt = rowTime(other);
+    if (otherAt > at || (otherAt === at && other.id > row.id)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * Apply edits to rows sorted newest first; returns a new array (or the same
+ * one when nothing changed). Safe to apply to rows that already contain an
+ * edit's effect: an add of a row that is there is skipped (or replaces it), a
+ * remove of a row that is gone does nothing.
+ */
+export function applyRowEdits(rows: FileEntry[], edits: RowEdit[]): FileEntry[] {
+  let out = rows;
+  let copied = false;
+  const own = () => {
+    if (!copied) {
+      out = out.slice();
+      copied = true;
+    }
+    return out;
+  };
+  for (const edit of edits) {
+    if (edit.kind === 'remove') {
+      const gone = new Set(edit.ids);
+      const kept = out.filter((row) => !gone.has(row.id));
+      if (kept.length !== out.length) {
+        out = kept;
+        copied = true;
+      }
+    } else if (edit.kind === 'patch') {
+      const index = out.findIndex((row) => row.id === edit.id);
+      if (index >= 0) own()[index] = { ...out[index], ...edit.fields, id: edit.id };
+    } else {
+      const existing = out.findIndex((row) => row.id === edit.row.id);
+      if (existing >= 0) {
+        if (!edit.replace) continue;
+        own().splice(existing, 1);
+      }
+      const target = own();
+      target.splice(insertionIndex(target, edit.row), 0, edit.row);
+    }
+  }
+  return out;
+}
+
 interface Session {
   mirror: VaultMirror;
   folders: { seq: number; rows: MediaFolderRow[] } | null;
@@ -143,6 +208,14 @@ interface Session {
   cache: { revision: number; rows: FileEntry[] } | null;
   /** The read of the whole listing from disk that is running, if any. */
   reading: Promise<FileEntry[]> | null;
+  /** Edits made while that read runs: replayed on its result (non-null only during a read). */
+  journal: RowEdit[] | null;
+  /** Bumped when a walk starts or ends: a read that spans one is not kept. */
+  walkSerial: number;
+  /** The screen was handed the newest rows only and is owed ONE 'rows' when the read in flight ends. */
+  readOwesRows: boolean;
+  /** The newest rows as last read from disk, for loads that arrive while nothing changed. */
+  newest: { revision: number; rows: FileEntry[] } | null;
   pendingCreates: Set<string>;
   classifyTimer: ReturnType<typeof setTimeout> | null;
 }
@@ -214,6 +287,10 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       firstRows: null,
       cache: null,
       reading: null,
+      journal: null,
+      walkSerial: 0,
+      readOwesRows: false,
+      newest: null,
       pendingCreates: new Set(),
       classifyTimer: null,
     };
@@ -353,6 +430,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     const firstRows = { promise: new Promise<void>((resolve) => { resolveFirst = resolve; }), resolve: () => resolveFirst() };
     s.firstRows = firstRows;
     s.rowsNotified = 0;
+    s.walkSerial += 1;
     const walk = runWalk(s)
       .then(
         () => {
@@ -368,6 +446,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       )
       .finally(() => {
         if (s.walk === walk) s.walk = null;
+        s.walkSerial += 1;
         firstRows.resolve();
         if (s.firstRows === firstRows) s.firstRows = null;
         // The walk is over (whole, or stopped early): one last full read.
@@ -387,58 +466,85 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
   /**
    * Every row of the listing, newest first, read from disk in slices that let
    * a frame through. The result is kept (`s.cache`) and from then on edited in
-   * place as ops arrive (`editCache`), so the disk is read again only after a
-   * walk or when the two have drifted apart.
+   * place as ops arrive, so the disk is read again only after a walk.
+   *
+   * Ops keep arriving while the slices are read (during a backup, several a
+   * second). Their edits are journaled and replayed on what was read, so one
+   * read is enough however busy the listing is. (Waiting for a quiet listing
+   * instead read 43,000 rows over and over for as long as the backup ran.)
    */
   function readRows(s: Session): Promise<FileEntry[]> {
     const mirror = s.mirror;
     if (s.cache && s.cache.revision === mirror.mediaChangeCount) return Promise.resolve(s.cache.rows);
     if (s.reading) return s.reading;
     const startedAt = deps.now();
+    const walkSerial = s.walkSerial;
+    const journal: RowEdit[] = [];
+    s.journal = journal;
     const reading = (async () => {
-      let rows: FileEntry[] = [];
-      // A write that lands while the slices are read makes that read out of date: read again (it is rare
-      // outside a walk, and a walk does not read at all).
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const revision = mirror.mediaChangeCount;
-        const byId = new Map<string, FileEntry>();
-        let after = 0;
-        for (;;) {
-          const slice = mirror.mediaRowsSlice(ROWS_PER_READ, after);
-          // A row rewritten while this read ran can come by twice: the later copy wins.
-          for (const row of slice.rows) byId.set(row.id, row);
-          if (slice.rows.length < ROWS_PER_READ) break;
-          after = slice.lastRowid;
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-          if (mirror.isClosed) break;
-        }
-        rows = newestFirst([...byId.values()]);
+      const byId = new Map<string, FileEntry>();
+      let after = 0;
+      for (;;) {
+        const slice = mirror.mediaRowsSlice(ROWS_PER_READ, after);
+        // A row rewritten while this read ran can come by twice: the later copy wins.
+        for (const row of slice.rows) byId.set(row.id, row);
+        if (slice.rows.length < ROWS_PER_READ) break;
+        after = slice.lastRowid;
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
         if (mirror.isClosed) break;
-        if (mirror.mediaChangeCount === revision) {
-          s.cache = { revision, rows };
-          break;
-        }
+      }
+      const rows = applyRowEdits(newestFirst([...byId.values()]), journal);
+      // A walk that started or ended meanwhile rewrote rows wholesale: this
+      // read is shown, but the next load reads again.
+      if (!mirror.isClosed && s.walkSerial === walkSerial && s.walk === null) {
+        s.cache = { revision: mirror.mediaChangeCount, rows };
+        s.newest = null;
       }
       deps.trace?.('media.read', { rows: rows.length, ms: deps.now() - startedAt });
       return rows;
     })().finally(() => {
       if (s.reading === reading) s.reading = null;
+      if (s.journal === journal) s.journal = null;
     });
     s.reading = reading;
+    // One 'rows' for the read, however many loads were answered with the
+    // newest rows while it ran. (One per load made every read end in as many
+    // re-reads as there had been loads, and the number only grew.)
+    void reading.then(
+      () => {
+        if (!s.readOwesRows) return;
+        s.readOwesRows = false;
+        if (!mirror.isClosed) notify('rows');
+      },
+      () => {
+        s.readOwesRows = false;
+      },
+    );
     return reading;
+  }
+
+  /** The newest rows (a first screen), read from disk once per state of the listing. */
+  function newestRows(s: Session): FileEntry[] {
+    const revision = s.mirror.mediaChangeCount;
+    if (s.newest && s.newest.revision === revision) return s.newest.rows;
+    const rows = s.mirror.mediaNewest(MEDIA_FIRST_SCREEN_ROWS);
+    s.newest = { revision, rows };
+    return rows;
   }
 
   /**
    * Apply to the rows in memory what was just written to the mirror, so a
    * single delete, upload or rename costs no read of the whole listing.
-   * `before` is the mirror's change count from before that write; when the
-   * rows in memory were not at it, they are left alone and the next load reads.
+   * `before` is the mirror's change count from before that write; rows in
+   * memory that were not at it are left alone (the next load reads). A read in
+   * flight gets the edit through its journal.
    */
-  function editCache(s: Session, before: number, edit: (rows: FileEntry[]) => FileEntry[]): void {
-    if (!s.cache || s.cache.revision !== before) return;
+  function editCache(s: Session, before: number, edit: RowEdit): void {
     const after = s.mirror.mediaChangeCount;
     if (after === before) return;
-    s.cache = { revision: after, rows: edit(s.cache.rows) };
+    if (s.journal) s.journal.push(edit);
+    if (!s.cache || s.cache.revision !== before) return;
+    s.cache = { revision: after, rows: applyRowEdits(s.cache.rows, [edit]) };
   }
 
   /**
@@ -463,16 +569,14 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     if (!warm && s.walk) {
       // Pages are still arriving, newest first: show the newest rows now. The
       // whole listing is read once, when the walk has ended.
-      return { rows: s.mirror.mediaNewest(MEDIA_FIRST_SCREEN_ROWS), complete: false, loading: true, error: s.error };
+      return { rows: newestRows(s), complete: false, loading: true, error: s.error };
     }
     if (!warm && !options.force && state.rows > MEDIA_FIRST_SCREEN_ROWS * 2) {
       // A large stored listing, nothing read yet (a relaunch, or a walk just
       // ended): its newest rows now, all of it when it is off the disk.
-      const first = s.mirror.mediaNewest(MEDIA_FIRST_SCREEN_ROWS);
-      void readRows(s).then(
-        () => notify('rows'),
-        () => {},
-      );
+      const first = newestRows(s);
+      s.readOwesRows = true;
+      void readRows(s).catch(() => {});
       return { rows: first, complete: false, loading: false, error: s.error };
     }
     const rows = await readRows(s);
@@ -609,7 +713,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     const before = s.mirror.mediaChangeCount;
     s.mirror.patchMediaRow(id, fields);
     if (s.mirror.mediaChangeCount === before) return;
-    editCache(s, before, (rows) => rows.map((row) => (row.id === id ? { ...row, ...fields, id } : row)));
+    editCache(s, before, { kind: 'patch', id, fields });
     opsChangedRows(s);
   }
 
@@ -621,7 +725,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     const before = s.mirror.mediaChangeCount;
     if (replace) s.mirror.putMediaRow(row);
     else if (!s.mirror.putMediaRowIfAbsent(row)) return false;
-    editCache(s, before, (rows) => newestFirst([row, ...rows.filter((r) => r.id !== row.id)]));
+    editCache(s, before, { kind: 'add', row, replace });
     return true;
   }
 
@@ -683,8 +787,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       const before = s.mirror.mediaChangeCount;
       s.mirror.removeMedia(ids);
       if (s.mirror.mediaChangeCount === before) return;
-      const gone = new Set(ids);
-      editCache(s, before, (rows) => rows.filter((row) => !gone.has(row.id)));
+      editCache(s, before, { kind: 'remove', ids });
       opsChangedRows(s);
     } catch {
       // closed

@@ -613,6 +613,119 @@ describe('staying current without downloading again', () => {
   });
 });
 
+describe('a backup in progress (ops arrive several times a second)', () => {
+  test('the listing is read from disk once, however many ops land while it is read', async () => {
+    const rows = listingRows(13_000);
+    const t = openTestMirror();
+    open.push(t);
+    t.mirror.beginMediaWalk(900_000);
+    await t.mirror.ingestMediaRows(JSON.stringify(rows));
+    t.mirror.finishMediaWalk(999_000);
+    const reads: number[] = [];
+    const library = createMediaLibrary({
+      mirror: () => t.mirror,
+      readListing: fakeListing(rows).readListing,
+      classifyOwn: async (ids) => new Map(ids.map((id) => [id, true])),
+      ownTakenAt: async (ids) => new Map(ids.map((id) => [id, '2027-03-01T00:00:00Z'])),
+      fetchFile: async () => {
+        throw apiError(404);
+      },
+      now: () => 1_000_000,
+      sleep: async () => {},
+      trace: (name, fields) => {
+        if (name === 'media.read') reads.push(fields.rows);
+      },
+    });
+    // Ops keep landing while the read's slices are fetched (it yields between slices).
+    let n = 0;
+    const pump = setInterval(() => {
+      n += 1;
+      t.mirror.putNode(mirrorNode(`up-${n}`, { parent_id: 'camera-roll' }));
+      library.noteRemoteOp({ seq_id: n, op_type: 'file_create', payload: { id: `up-${n}` }, created_at: '' });
+      library.noteRemoteOp({ seq_id: n, op_type: 'file_update', payload: { id: `p-${String(n).padStart(5, '0')}`, has_thumbnail: false }, created_at: '' });
+      if (n % 3 === 0) library.noteFilesDeleted([`p-${String(5_000 + n).padStart(5, '0')}`]);
+    }, 0);
+    const first = await library.load();
+    expect(first.rows).toHaveLength(2_000);
+    for (let i = 0; i < 6; i += 1) {
+      await library.settled();
+      await library.load();
+    }
+    clearInterval(pump);
+    await library.settled();
+    const all = await library.load();
+    // One read of the whole listing, although the listing never stopped changing.
+    expect(reads).toHaveLength(1);
+    expect(all.complete).toBe(true);
+    // What is in memory is exactly what is on disk.
+    const onDisk = new Map(t.mirror.mediaNewest(50_000).map((r) => [r.id, r]));
+    expect(all.rows.length).toBe(onDisk.size);
+    for (const row of all.rows) {
+      const stored = onDisk.get(row.id);
+      expect(stored).toBeDefined();
+      expect(row.has_thumbnail).toBe(stored.has_thumbnail);
+    }
+    // Sorted newest first, the uploads (2027) on top.
+    expect(all.rows[0].id.startsWith('up-')).toBe(true);
+    const times = all.rows.map((r) => Date.parse(r.created_at));
+    expect(times.every((time, i) => i === 0 || times[i - 1] >= time)).toBe(true);
+    // Ops did land while the read ran (it yields between its slices).
+    expect(n).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('triggers that arrive faster than a read takes', () => {
+  test('loads answered while the listing is read are owed one "rows" between them, not one each', async () => {
+    const rows = listingRows(13_000);
+    const t = openTestMirror();
+    open.push(t);
+    t.mirror.beginMediaWalk(900_000);
+    await t.mirror.ingestMediaRows(JSON.stringify(rows));
+    t.mirror.finishMediaWalk(999_000);
+    const reads: number[] = [];
+    const library = createMediaLibrary({
+      mirror: () => t.mirror,
+      readListing: fakeListing(rows).readListing,
+      classifyOwn: async () => new Map(),
+      fetchFile: async () => {
+        throw apiError(404);
+      },
+      now: () => 1_000_000,
+      sleep: async () => {},
+      trace: (name, fields) => {
+        if (name === 'media.read') reads.push(fields.rows);
+      },
+    });
+    let rowsEvents = 0;
+    const reloaded: Array<Promise<unknown>> = [];
+    library.subscribe((change) => {
+      if (change !== 'rows') return;
+      rowsEvents += 1;
+      // The screen: every 'rows' is one more load.
+      reloaded.push(library.load());
+    });
+    // Six triggers land before the read is done (focus, the backup timer, sync ops).
+    const answers = await Promise.all(Array.from({ length: 6 }, () => library.load()));
+    for (const answer of answers) {
+      expect(answer.rows).toHaveLength(2_000);
+      expect(answer.complete).toBe(false);
+    }
+    // The newest rows were read from disk once for the six of them.
+    expect(new Set(answers.map((answer) => answer.rows)).size).toBe(1);
+    await library.settled();
+    await Promise.all(reloaded);
+    await library.settled();
+    // One read of the whole listing, and ONE 'rows' for it: six would each have
+    // become a load, and every read after that would have ended in more.
+    expect(reads).toEqual([13_000]);
+    expect(rowsEvents).toBe(1);
+    const all = await library.load();
+    expect(all.rows).toHaveLength(13_000);
+    expect(all.complete).toBe(true);
+    expect(reads).toEqual([13_000]);
+  });
+});
+
 describe('folders for source membership', () => {
   test('null until the tree is whole, then the live folders', async () => {
     const h = harness(fakeListing([]));
