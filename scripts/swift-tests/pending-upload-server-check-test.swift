@@ -104,11 +104,15 @@ final class FakeServer {
   var task2036 = true
   /// Injected failures per path.
   var failing: [String: Reply] = [:]
+  /// fixall M1: path -> a 200 whose body is CUT after these bytes: the
+  /// transport fails mid-body (NSURLErrorNetworkConnectionLost), as the proxy
+  /// did on production's GET /photo-backup/identifiers.
+  var cutAfter: [String: Data] = [:]
   var log: [LoggedRequest] = []
 
   func reset() {
     lock.lock(); defer { lock.unlock() }
-    map = [:]; files = [:]; failing = [:]; log = []; task2036 = true
+    map = [:]; files = [:]; failing = [:]; cutAfter = [:]; log = []; task2036 = true
   }
 
   func with<T>(_ body: (FakeServer) -> T) -> T { lock.lock(); defer { lock.unlock() }; return body(self) }
@@ -179,6 +183,14 @@ final class FakeServerProtocol: URLProtocol {
       stream.close()
       body = data
     }
+    if let partial = FakeServer.shared.with({ $0.cutAfter[request.url!.path] }) {
+      _ = FakeServer.shared.answer(request, body: body)
+      let head = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+      client?.urlProtocol(self, didReceive: head, cacheStoragePolicy: .notAllowed)
+      client?.urlProtocol(self, didLoad: partial)
+      client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+      return
+    }
     let r = FakeServer.shared.answer(request, body: body)
     let response = HTTPURLResponse(url: request.url!, statusCode: r.status, httpVersion: "HTTP/1.1", headerFields: r.headers)!
     client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -197,6 +209,19 @@ let session: URLSession = {
 
 func client(device: String = deviceId) -> PhotoBackupServerClient {
   PhotoBackupServerClient(session: session, baseURL: "https://api.invalid", authToken: "t", deviceId: device)
+}
+
+/// Stands in for the engine's `BackupError.accountMismatchConfirmed` (the
+/// engine's `inspect` throws it on a confirmed 409).
+struct TestAccountMismatch: Error {}
+
+/// The engine's client for the rebuild: a 409 with a mismatch body throws.
+func rebuildClient() -> PhotoBackupServerClient {
+  PhotoBackupServerClient(
+    session: session, baseURL: "https://api.invalid", authToken: "t", deviceId: deviceId,
+    decorate: { _ in },
+    inspect: { status, _ in if status == 409 { throw TestAccountMismatch() } }
+  )
 }
 
 // MARK: - Manifest harness
@@ -387,7 +412,7 @@ func bulkPass(_ handle: BackupManifestHandle, ticket: ManifestWriteFence.Ticket,
 /// map at all once the server was seen without `backed_up`.
 func runRebuildGate(_ handle: BackupManifestHandle, ticket: ManifestWriteFence.Ticket, alreadyReady: Bool,
                     state: EngineState = EngineState()) -> ManifestRebuildGate.Outcome? {
-  let c = client()
+  let c = rebuildClient()
   // Named `gateSteps`, not `steps`: a local `steps` shadows the global
   // `steps(...)` helper called inside `fetchMap`, which Swift 6.3 rejects
   // ("cannot call value of non-function type"); 6.4 resolved it silently.
@@ -401,11 +426,21 @@ func runRebuildGate(_ handle: BackupManifestHandle, ticket: ManifestWriteFence.T
       // Round 12 (review item 2): the engine's fetch, through the REAL
       // `rebuildFetch`, with its capability probe (one /check per period).
       let probeSteps = steps(handle, ticket: ticket, state: state)
-      return try await PendingUploadServerCheck.rebuildFetch(
+      // fixall M1: the engine's fetch, through the REAL
+      // `PendingUploadServerCheck.rebuildMap` (the function
+      // `NativeBackupEngine.ensureManifestReadyForUploads` calls: probe, the
+      // identifiers GET, the /check fallback and its policy). Only the
+      // closures are the harness's own: the engine's read the manifest under
+      // `dbQueue` and compare `currentAccountId`.
+      return try await PendingUploadServerCheck.rebuildMap(
         backedUpSupported: { state.support.supported },
         takeProbeSlot: { state.support.takeProbeSlot(now: probeClock) },
         probe: { _ = try await probeSteps.check([PendingUploadServerCheck.capabilityProbeIdentifier]) },
-        fetch: { try await c.identifierMap() }
+        identifiers: { try await c.identifierMap() },
+        isAccountMismatch: { $0 is TestAccountMismatch },
+        localIdentifiers: { BackupManifestStore.rebuildCandidateIds(handle.db!) },
+        check: probeSteps.check,
+        isStillCurrent: { true }
       )
     },
     isStillCurrent: { true },
@@ -1074,6 +1109,174 @@ do {
   _ = checkBatch(handle, ticket: ticket, candidates: [Candidate(id: "w1", staged: false)], state: state, device: "")
   expect(state.pause.stopReason == ServerCheckPause.noDeviceIdMessage, "n11: no device id pauses with its reason")
   expect(PendingUploadServerCheck.backoff(for: .noDeviceId, consecutiveFailures: 1) == 30, "n11: and backs off 30 s (was nil: a 5 s spin)")
+}
+
+// MARK: - (o) fixall M1: the identifiers GET fails, /check answers
+
+// Production, 2026-12-14: the identifiers GET of a phone with 1,798 backed-up
+// photos was cut by the proxy on every try, the gate deferred every 30 s for
+// good and no upload ever started, while `POST /photo-backup/check` answered
+// 200. The rebuild now takes the same map from /check, 500 local identifiers
+// at a time. Fail closed as before: no map, no upload.
+do {
+  resetServer()
+  let (handle, db) = manifest("o-fallback")
+  let ticket = handle.writeFence.issue(for: accountA)!
+  let ids = (0..<1_203).map { "o\($0)" }
+  expect(insert(db, ids), "o0: the scan inserted 1,203 rows")
+  for i in 0..<700 { onServer("o\(i)", "f-o\(i)") }
+  onServer("o700", "f-o700", trashed: true)
+  exec(db, "UPDATE backup_assets SET status = 'failed' WHERE local_asset_id = 'o1'")
+  exec(db, "UPDATE backup_assets SET staged_file_id = 'staged-1' WHERE local_asset_id = 'o2'")
+  let cut = Reply(status: 502, headers: [:], body: Data())
+  server.with { $0.failing = [idsPath: cut] }
+  let state = EngineState()
+  let gate = runRebuildGate(handle, ticket: ticket, alreadyReady: false, state: state)
+  // o2 is staged: not asked about, not promoted (it resumes its own upload).
+  expect(gate == .ready(rebuilt: true, promoted: 699, keptApplied: 0), "o1: the gate rebuilds from /check when the identifiers GET fails (got \(String(describing: gate)))")
+  expect(status(db, "o0") == "uploaded" && remote(db, "o0") == "f-o0" && marked(db, "o0"), "o2: a hit is uploaded with the server's file id")
+  expect(status(db, "o1") == "uploaded", "o3: a failed row the server has is promoted too")
+  expect(status(db, "o2") == "pending_upload", "o4: a staged row is left alone")
+  expect(status(db, "o700") == "pending_upload", "o5: a file in the Trash is not a backup")
+  expect(status(db, "o1202") == "pending_upload", "o6: a photo the server lacks stays queued")
+  let checks = server.requests(checkPath)
+  // 1 capability probe, then 1,202 candidates in chunks of 500.
+  expect(checks.map(\.checkCount) == [1, 500, 500, 202], "o7: 500 identifiers per /check (got \(checks.map(\.checkCount)))")
+  expect(server.requests(idsPath).count == 1, "o8: one identifiers GET, not a retry loop")
+  expect(state.pause.stopReason == nil, "o9: no pause")
+
+  // Fail closed: the GET fails and one /check chunk fails -> deferred, nothing promoted.
+  resetServer()
+  let (h2, db2) = manifest("o-fallback-fails")
+  let t2 = h2.writeFence.issue(for: accountA)!
+  expect(insert(db2, ["q1", "q2"]), "o10: rows")
+  onServer("q1", "f-q1")
+  let st2 = EngineState()
+  st2.support.note(supported: true)
+  server.with { $0.failing = [idsPath: cut, checkPath: cut] }
+  let g2 = runRebuildGate(h2, ticket: t2, alreadyReady: false, state: st2)
+  expect(g2 == .deferred(.fetchFailed), "o11: both routes failing still defers (got \(String(describing: g2)))")
+  expect(status(db2, "q1") == "pending_upload", "o12: nothing promoted")
+  expect(st2.pause.stopReason == ServerCheckPause.checkFailedMessage, "o13: and the pause says why")
+
+  // A server without backed_up answers the fallback: still fail closed.
+  server.with { $0.failing = [idsPath: cut]; $0.task2036 = false }
+  let g3 = runRebuildGate(h2, ticket: t2, alreadyReady: false, state: st2)
+  expect(g3 == .deferred(.fetchFailed) && status(db2, "q1") == "pending_upload", "o14: /check without backed_up builds no map (got \(String(describing: g3)))")
+
+  // The pure function: what does not fall back.
+  struct Boom: Error {}
+  func viaFallback(
+    fallsBack: @escaping (Error) -> Bool = { _ in true }, local: [String]?, current: Bool = true,
+    asked: Box<Int> = Box<Int>()
+  ) -> Result<[String: String], Error>? {
+    runBounded {
+      do {
+        return .success(try await PendingUploadServerCheck.identifierMapOrCheck(
+          identifiers: { throw Boom() },
+          fallsBack: fallsBack,
+          localIdentifiers: { local },
+          check: { chunk in
+            asked.set((asked.get() ?? 0) + 1)
+            return Dictionary(uniqueKeysWithValues: chunk.map { ($0, "f-" + $0) })
+          },
+          isStillCurrent: { current }
+        ))
+      } catch {
+        return .failure(error)
+      }
+    }
+  }
+  func threwBoom(_ r: Result<[String: String], Error>?) -> Bool {
+    if case let .failure(error)? = r { return error is Boom }
+    return false
+  }
+  let asked = Box<Int>()
+  if case let .success(map)? = viaFallback(local: ["x", "y", "x", ""], asked: asked) {
+    expect(map == ["x": "f-x", "y": "f-y"] && asked.get() == 1, "o15: the map from /check, identifiers deduplicated")
+  } else {
+    expect(false, "o15: the map from /check")
+  }
+  expect(threwBoom(viaFallback(fallsBack: { _ in false }, local: ["x"])), "o16: an error that must not fall back (account mismatch) is rethrown")
+  expect(threwBoom(viaFallback(local: nil)), "o17: an unreadable manifest rethrows the fetch error")
+  if case let .success(map)? = viaFallback(local: []) {
+    expect(map.isEmpty, "o18: no candidate row: the rebuild is complete with an empty map (nothing to promote), not an endless defer")
+  } else {
+    expect(false, "o18: no candidate row ends the defer")
+  }
+  let askedGone = Box<Int>()
+  expect(threwBoom(viaFallback(local: ["x"], current: false, asked: askedGone)) && askedGone.get() == nil, "o19: no /check once the account changed")
+  // The GET answering is the only request.
+  resetServer()
+  let (h4, db4) = manifest("o-get-ok")
+  let t4 = h4.writeFence.issue(for: accountA)!
+  expect(insert(db4, ["r1"]), "o20: row")
+  onServer("r1", "f-r1")
+  let st4 = EngineState()
+  st4.support.note(supported: true)
+  let g4 = runRebuildGate(h4, ticket: t4, alreadyReady: false, state: st4)
+  expect(g4 == .ready(rebuilt: true, promoted: 1, keptApplied: 0) && server.requests(checkPath).isEmpty, "o21: a GET that answers sends no /check")
+
+  // Production's failure shape: the GET answers 200 and the body is CUT.
+  // (1) the transport dies mid-body, (2) the JSON is truncated but complete
+  // as far as HTTP goes. Both rebuild from /check through the real gate.
+  for (n, shape) in ["cut transport", "truncated json"].enumerated() {
+    resetServer()
+    let (h5, db5) = manifest("o-cut-\(n)")
+    let t5 = h5.writeFence.issue(for: accountA)!
+    expect(insert(db5, ["c1", "c2", "c3"]), "o22.\(n): rows (\(shape))")
+    onServer("c1", "f-c1")
+    onServer("c2", "f-c2")
+    let partial = Data(#"{"identifiers":{"f-c1":"c1","f-c"#.utf8)
+    if n == 0 {
+      server.with { $0.cutAfter = [idsPath: partial] }
+    } else {
+      server.with { $0.failing = [idsPath: Reply(status: 200, headers: ["Content-Type": "application/json"], body: partial)] }
+    }
+    let st5 = EngineState()
+    let g5 = runRebuildGate(h5, ticket: t5, alreadyReady: false, state: st5)
+    expect(g5 == .ready(rebuilt: true, promoted: 2, keptApplied: 0), "o23.\(n): a cut identifiers body rebuilds from /check (\(shape); got \(String(describing: g5)))")
+    expect(status(db5, "c1") == "uploaded" && status(db5, "c2") == "uploaded" && status(db5, "c3") == "pending_upload", "o24.\(n): hits promoted, the rest stays queued (\(shape))")
+    expect(server.requests(idsPath).count == 1 && !server.requests(checkPath).isEmpty, "o25.\(n): one GET, then /check (\(shape))")
+  }
+
+  // A confirmed account mismatch on the GET never falls back: no /check chunk.
+  resetServer()
+  let (h6, db6) = manifest("o-mismatch")
+  let t6 = h6.writeFence.issue(for: accountA)!
+  expect(insert(db6, ["m1"]), "o26: row")
+  onServer("m1", "f-m1")
+  let st6 = EngineState()
+  st6.support.note(supported: true)
+  server.with { $0.failing = [idsPath: Reply(status: 409, headers: [:], body: Data(#"{"error":"mismatch"}"#.utf8))] }
+  let g6 = runRebuildGate(h6, ticket: t6, alreadyReady: false, state: st6)
+  expect(g6 == .deferred(.fetchFailed) && server.requests(checkPath).isEmpty && status(db6, "m1") == "pending_upload", "o27: a confirmed account mismatch is not worked around through /check (got \(String(describing: g6)))")
+
+  // The residual endless defer: the GET fails and no row is a candidate
+  // (every row staged / in flight, and an empty library). The rebuild ends,
+  // nothing is promoted, and nothing uploads because of it.
+  resetServer()
+  let (h7, db7) = manifest("o-no-candidates")
+  let t7 = h7.writeFence.issue(for: accountA)!
+  expect(insert(db7, ["s1"]), "o28: row")
+  exec(db7, "UPDATE backup_assets SET staged_file_id = 'staged-s1' WHERE local_asset_id = 's1'")
+  onServer("s1", "f-s1")
+  let st7 = EngineState()
+  st7.support.note(supported: true)
+  server.with { $0.failing = [idsPath: cut] }
+  let g7 = runRebuildGate(h7, ticket: t7, alreadyReady: false, state: st7)
+  expect(g7 == .ready(rebuilt: true, promoted: 0, keptApplied: 0), "o29: no rebuild candidate ends the rebuild (got \(String(describing: g7)))")
+  expect(status(db7, "s1") == "pending_upload" && server.requests(checkPath).isEmpty, "o30: the staged row is untouched and nothing was claimed from a failed read")
+  let (h8, _) = manifest("o-empty-library")
+  let t8 = h8.writeFence.issue(for: accountA)!
+  let g8 = runRebuildGate(h8, ticket: t8, alreadyReady: false, state: st7)
+  expect(g8 == .ready(rebuilt: true, promoted: 0, keptApplied: 0), "o31: an empty library ends the rebuild too (got \(String(describing: g8)))")
+  // The dedupe still holds for a row inserted afterwards: /check is asked, the
+  // server has it, nothing uploads.
+  expect(insert(h8.db!, ["late1"]), "o32: a photo arrives after the empty rebuild")
+  onServer("late1", "f-late1")
+  let late = checkBatch(h8, ticket: t8, candidates: [Candidate(id: "late1", staged: false)], state: st7)
+  expect(late == [] , "o33: the per-batch /check still catches it: not uploaded (got \(String(describing: late)))")
 }
 
 // MARK: - (k) round 11 finding 2: no request ever reached GET /files/index

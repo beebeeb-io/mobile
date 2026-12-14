@@ -1808,6 +1808,24 @@ enum BackupManifestStore {
        AND COALESCE(retry_count, 0) < 10
      ORDER BY created_at DESC
     """
+    return identifiers(db, sql)
+  }
+
+  /// fixall M1: every row `applyServerMap` could promote (the same WHERE as
+  /// `promoteServerBackedUp`'s rebuild form). When the identifiers GET fails,
+  /// the rebuild asks `/photo-backup/check` about exactly these
+  /// (`PendingUploadServerCheck.identifierMapOrCheck`). nil on any read error
+  /// (never a partial list).
+  static func rebuildCandidateIds(_ db: OpaquePointer) -> [String]? {
+    identifiers(db, """
+    SELECT local_asset_id FROM backup_assets
+     WHERE staged_file_id IS NULL
+       AND status IN (\(rebuildableStatuses))
+     ORDER BY created_at DESC
+    """)
+  }
+
+  private static func identifiers(_ db: OpaquePointer, _ sql: String) -> [String]? {
     var stmt: OpaquePointer?
     guard exsqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
     defer { exsqlite3_finalize(stmt) }
