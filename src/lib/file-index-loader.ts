@@ -70,6 +70,17 @@ import { ingestTree } from './shared-folder-tree';
  *   - A row the server confirms it does not list (hash unchanged) is
  *     remembered as acknowledged, so it cannot make every focus ask again.
  *
+ * Failure backoff (fixall M2, 2026-12-14): a failed request used to leave
+ * nothing behind, so the next focus of the Photos tab started the whole
+ * download again. On a 341,379-row vault whose body failed on its last read
+ * that was 3 full downloads in 94 s. Now a failed request is remembered for
+ * its epoch: an unforced caller inside the backoff gets the same error and
+ * no request is made. The wait starts at `FILE_INDEX_FAILURE_BACKOFF_MS`,
+ * doubles per consecutive failure and is capped at the revalidation window.
+ * `force: true` (Retry, pull-to-refresh) still asks; a success, a sign-out
+ * and an account switch end the backoff. The window is untouched: a cache
+ * that is still fresh keeps answering.
+ *
  * `file-index-loader.guard.test.ts` keeps `getFileIndex` from being called
  * anywhere else.
  */
@@ -95,6 +106,9 @@ import { classifyOwnUploads } from './upload-classification';
 
 /** At most one /files/index request starts per window, unless forced. */
 export const FILE_INDEX_REVALIDATE_MS = 5 * 60_000;
+/** After a failed request, unforced callers wait this long (doubling per
+ *  consecutive failure, capped at the revalidation window) before one asks again. */
+export const FILE_INDEX_FAILURE_BACKOFF_MS = 60_000;
 
 export interface FileIndexLoadOptions {
   /** Ask the server even inside the revalidation window (explicit refresh). */
@@ -140,6 +154,8 @@ interface LoaderDeps {
   classifyLocally?: (fileIds: string[]) => Promise<Map<string, boolean>>;
   now: () => number;
   revalidateMs: number;
+  /** First wait after a failed request (default `FILE_INDEX_FAILURE_BACKOFF_MS`). */
+  failureBackoffMs?: number;
   /** Cache persistence is an optimization. A stuck filesystem bridge must
    *  not hold a screen open forever before or after the network request. */
   cacheOperationDeadlineMs?: number;
@@ -162,6 +178,15 @@ interface LastCheck {
    *  unchanged) confirmed it does not list: not "new", never revalidated
    *  for again. */
   acknowledged: Set<string>;
+}
+
+/** The last request failed: unforced callers of `epoch` get `error` until `until`. */
+interface LastFailure {
+  until: number;
+  epoch: Epoch;
+  error: unknown;
+  /** Consecutive failures, for the doubling. */
+  count: number;
 }
 
 interface InFlight {
@@ -234,6 +259,8 @@ function isUnclassifiedFile(row: FileEntry): boolean {
 export function createFileIndexLoader(deps: LoaderDeps) {
   let inFlight: InFlight | null = null;
   let last: LastCheck | null = null;
+  let lastFailure: LastFailure | null = null;
+  const failureBackoffMs = deps.failureBackoffMs ?? FILE_INDEX_FAILURE_BACKOFF_MS;
   const cacheOperationDeadlineMs = deps.cacheOperationDeadlineMs ?? DEFAULT_CACHE_OPERATION_DEADLINE_MS;
 
   async function loadCacheBestEffort(): Promise<CachedFileIndex | null> {
@@ -267,6 +294,29 @@ export function createFileIndexLoader(deps: LoaderDeps) {
   /** Forget another epoch's window (its server rows). */
   function dropOtherEpochWindow(epoch: Epoch): void {
     if (last && !sameEpoch(last.epoch, epoch)) last = null;
+    if (lastFailure && !sameEpoch(lastFailure.epoch, epoch)) lastFailure = null;
+  }
+
+  /** Remember a failed request of `epoch`. A stale-account rejection is not
+   *  a failure of the server or the connection and is never remembered. */
+  function noteFailure(epoch: Epoch, error: unknown): void {
+    if (error instanceof StaleAccountError || !sameEpoch(epoch, epochNow())) return;
+    const count = lastFailure && sameEpoch(lastFailure.epoch, epoch) ? lastFailure.count + 1 : 1;
+    const wait = Math.min(failureBackoffMs * 2 ** (count - 1), deps.revalidateMs);
+    lastFailure = { until: deps.now() + wait, epoch, error, count };
+  }
+
+  /** An unforced request: not while the last failure's backoff runs. */
+  function startUnlessBackingOff(
+    epoch: Epoch,
+    preloaded: CachedFileIndex | null | undefined,
+  ): Promise<FileIndexLoadResult> {
+    const joined = joinable(epoch);
+    if (joined) return joined;
+    if (lastFailure && sameEpoch(lastFailure.epoch, epoch) && deps.now() < lastFailure.until) {
+      return Promise.reject(lastFailure.error);
+    }
+    return start(epoch, preloaded);
   }
 
   /** The in-flight request a caller of `epoch` may share: only one that
@@ -398,10 +448,10 @@ export function createFileIndexLoader(deps: LoaderDeps) {
         const { rows, unknown } = await classifyRows(epoch, files);
         // Round 4: a new file row nobody here can classify. The caller needs
         // the server's answer for it; ask once (joining any request in flight).
-        if (options.revalidateUnclassified && newSince(check, unknown)) return start(epoch, cached);
+        if (options.revalidateUnclassified && newSince(check, unknown)) return startUnlessBackingOff(epoch, cached);
         return { files: rows, hash: cached.hash, source: 'cache' };
       }
-      return start(epoch, cached);
+      return startUnlessBackingOff(epoch, cached);
     }
     return start(epoch, preloaded);
   }
@@ -409,9 +459,20 @@ export function createFileIndexLoader(deps: LoaderDeps) {
   function start(epoch: Epoch, preloaded: CachedFileIndex | null | undefined): Promise<FileIndexLoadResult> {
     const joined = joinable(epoch);
     if (joined) return joined;
-    const promise = revalidate(epoch, preloaded).finally(() => {
-      if (inFlight?.promise === promise) inFlight = null;
-    });
+    const promise = revalidate(epoch, preloaded)
+      .then(
+        (result) => {
+          if (lastFailure && sameEpoch(lastFailure.epoch, epoch)) lastFailure = null;
+          return result;
+        },
+        (error) => {
+          noteFailure(epoch, error);
+          throw error;
+        },
+      )
+      .finally(() => {
+        if (inFlight?.promise === promise) inFlight = null;
+      });
     inFlight = { epoch, promise };
     return promise;
   }
@@ -421,6 +482,7 @@ export function createFileIndexLoader(deps: LoaderDeps) {
   function reset(): void {
     inFlight = null;
     last = null;
+    lastFailure = null;
   }
 
   /** Test hook: what the loader holds in memory right now. */

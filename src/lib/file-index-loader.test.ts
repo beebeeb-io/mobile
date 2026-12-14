@@ -16,6 +16,7 @@ mock.module('./file-index-cache', () => ({
 const { createFileIndexLoader, mergeWithServerRows } = await import('./file-index-loader');
 
 const WINDOW = 300_000;
+const BACKOFF = 60_000;
 
 function row(id: string, extra: Record<string, unknown> = {}) {
   return {
@@ -53,6 +54,7 @@ function makeLoader() {
     cacheGeneration: () => generation,
     now: () => clock,
     revalidateMs: WINDOW,
+    failureBackoffMs: BACKOFF,
   });
 }
 
@@ -106,9 +108,10 @@ describe('createFileIndexLoader', () => {
     expect(calls.length).toBe(3);
   });
 
-  test('a failed request is not remembered: the next call asks again', async () => {
+  test('a failed request leaves no window: once the backoff has passed, the next call asks again', async () => {
     failNext = new Error('offline');
     await expect(loader.load()).rejects.toThrow('offline');
+    clock += BACKOFF;
     await loader.load();
     expect(calls.length).toBe(2);
   });
@@ -611,5 +614,83 @@ describe('new rows inside the window (task 1959 round 4)', () => {
     releaseLookup();
     await expect(p).rejects.toMatchObject({ name: 'StaleAccountError' });
     expect(calls.length).toBe(1);
+  });
+});
+
+// Cause M2 (2026-12-14): a 341,379-row vault's /files/index body failed on the
+// last read; nothing was remembered, so every focus of the Photos tab started
+// the whole download again (3 full downloads in 94 s).
+describe('failure backoff (fixall M2)', () => {
+  test('a failed load is not re-downloaded on the next focus: same error, no request', async () => {
+    const dropped = new Error('connection lost');
+    failNext = dropped;
+    await expect(loader.load()).rejects.toBe(dropped);
+    expect(calls.length).toBe(1);
+
+    clock += 27_000;
+    await expect(loader.load({ revalidateUnclassified: true })).rejects.toBe(dropped);
+    clock += BACKOFF - 27_000 - 1;
+    await expect(loader.load()).rejects.toBe(dropped);
+    expect(calls.length).toBe(1);
+
+    clock += 1;
+    const out = await loader.load();
+    expect(out.source).toBe('network');
+    expect(calls.length).toBe(2);
+  });
+
+  test('an explicit refresh (Retry, pull-to-refresh) asks during the backoff', async () => {
+    failNext = new Error('connection lost');
+    await expect(loader.load()).rejects.toThrow('connection lost');
+    const out = await loader.load({ force: true });
+    expect(out.source).toBe('network');
+    expect(calls.length).toBe(2);
+    // The success ends the backoff: the window answers from the cache.
+    expect((await loader.load()).source).toBe('cache');
+    expect(calls.length).toBe(2);
+  });
+
+  test('consecutive failures double the wait, capped at the revalidation window', async () => {
+    const waits = [];
+    failNext = new Error('down');
+    await expect(loader.load()).rejects.toThrow('down');
+    for (let i = 0; i < 5; i += 1) {
+      const failedAt = clock;
+      const before = calls.length;
+      while (calls.length === before) {
+        clock += 30_000;
+        failNext = new Error('down');
+        await expect(loader.load()).rejects.toThrow('down');
+      }
+      waits.push(clock - failedAt);
+    }
+    expect(waits).toEqual([60_000, 120_000, 240_000, 300_000, 300_000]);
+  });
+
+  test('a failed forced refresh inside the window still leaves the window answering from the cache', async () => {
+    await loader.load();
+    failNext = new Error('connection lost');
+    await expect(loader.load({ force: true })).rejects.toThrow('connection lost');
+    const out = await loader.load();
+    expect(out.source).toBe('cache');
+    expect(out.files.map((f) => f.id)).toEqual(['a', 'b']);
+    expect(calls.length).toBe(2);
+  });
+
+  test('the backoff belongs to its account: a cleared cache generation asks at once', async () => {
+    failNext = new Error('connection lost');
+    await expect(loader.load()).rejects.toThrow('connection lost');
+    generation += 1;
+    const out = await loader.load();
+    expect(out.source).toBe('network');
+    expect(calls.length).toBe(2);
+  });
+
+  test('reset() (sign-out hook) drops the backoff', async () => {
+    failNext = new Error('connection lost');
+    await expect(loader.load()).rejects.toThrow('connection lost');
+    loader.reset();
+    await loader.load();
+    expect(calls.length).toBe(2);
   });
 });
