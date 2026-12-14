@@ -695,8 +695,23 @@ async function boundedResponseJson<T>(
     if (error instanceof RequestTimeoutError) {
       throw new ApiError(0, 'The server took too long to finish its response. Please try again.');
     }
-    throw error;
+    throw bodyReadFailure(error);
   }
+}
+
+/**
+ * Fixall M2: a response body that fails while it is read (the connection
+ * dropped after the headers arrived) rejects with the native transport error,
+ * a plain `Error` whose text reads like a sentence, so `friendlyError` showed
+ * it as it was. It is the same failure as a fetch that never connected:
+ * `ApiError(0)`. A body that arrived but is not JSON, an abort and an error
+ * that is already typed pass through unchanged.
+ */
+export function bodyReadFailure(error: unknown): unknown {
+  if (error instanceof ApiError || error instanceof SyntaxError) return error;
+  const name = error instanceof Error ? error.name : '';
+  if (name === 'AbortError' || name === 'JsonStreamError') return error;
+  return new ApiError(0, 'Could not reach the server. Check your connection and try again.');
 }
 
 // Writer-provenance (task 1436, the mobile half of 1392): the app version the
