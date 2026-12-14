@@ -34,6 +34,7 @@ import { accountEpoch, isCurrentAccountEpoch } from './account-epoch';
 import { syncDecryptedEntriesToFileProvider } from './file-provider-mount';
 import { getDeviceId } from './device-identity';
 import { settleWithDeadline } from './fetch-deadline';
+import { failureLadderMs, retryAfterMsOf } from './failure-backoff';
 
 const LAST_SEQ_KEY = 'bb_sync_last_seq';
 const PENDING_OPS_KEY = 'bb_sync_pending_ops';
@@ -47,6 +48,24 @@ export const RECONNECT_MAX_DELAY_MS = 30_000;
 // keeping every delay within [curve × 0.8, curve × 1.2] — never below 80% of
 // the honest backoff, and the cap is asserted against the top of the band.
 const RECONNECT_JITTER = 0.2;
+
+// fixall C2 (2026-12-14) — GET /sync/snapshot is the one startup request whose
+// cost grows with the vault. iOS 262, on a 341k-row vault whose snapshot was
+// cut off mid-body every time, asked again 1.5 s later (a 429 from the
+// server's heavy-route gate) and then kept asking inside the 1.5-30 s ladder
+// above. A failed snapshot now also waits at least this floor: 5 s, doubling
+// per consecutive snapshot failure, capped at 5 minutes. A snapshot that
+// succeeds resets it.
+export const SNAPSHOT_RETRY_DELAY_MS = 5_000;
+export const SNAPSHOT_RETRY_MAX_DELAY_MS = 5 * 60_000;
+
+/** The least wait before the next snapshot after `consecutiveFailures` failed ones in a row. */
+export function snapshotRetryFloorMs(consecutiveFailures: number): number {
+  return failureLadderMs(consecutiveFailures, {
+    baseMs: SNAPSHOT_RETRY_DELAY_MS,
+    maxMs: SNAPSHOT_RETRY_MAX_DELAY_MS,
+  });
+}
 
 // Debounce window for persisting the live tree to the on-disk index cache (and
 // the iOS File Provider cache) after remote ops. A burst of ops (e.g. catch-up
@@ -359,6 +378,11 @@ export class SyncClient {
   private eventSource: ESLike | null = null;
   private status: ConnectionStatus = 'idle';
   private reconnectAttempts = 0;
+  // fixall C2 — consecutive failed snapshots, the error of the last one, and
+  // the time before which a floored reconnect must not run (0: no floor).
+  private snapshotFailures = 0;
+  private lastSnapshotError: unknown = undefined;
+  private reconnectNotBefore = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private resyncTimer: ReturnType<typeof setTimeout> | null = null;
   private catchUpInFlight: Promise<boolean> | null = null;
@@ -535,10 +559,12 @@ export class SyncClient {
         if (next === 'active' && (this.reconnectDeferredWhileBackgrounded || (returned && this.startupComplete))) {
           this.reconnectDeferredWhileBackgrounded = false;
           if (!this.reconnectTimer) {
+            // fixall C2: a wait owed after a failed snapshot or a 429's
+            // Retry-After still holds; a foreground does not jump it.
             this.reconnectTimer = setTimeout(() => {
               this.reconnectTimer = null;
               void this.reconnect();
-            }, 0);
+            }, Math.max(0, this.reconnectNotBefore - Date.now()));
           }
         }
       });
@@ -556,7 +582,7 @@ export class SyncClient {
 
       if (this.lastSeq === 0) {
         // Fresh device — load full snapshot.
-        const snap = await getSnapshot();
+        const snap = await this.loadSnapshot();
         this.applySnapshot(snap);
       } else {
         // Returning device — catch up on missed ops.
@@ -613,7 +639,7 @@ export class SyncClient {
           }
 
           if (needsSnapshot) {
-            const snap = await getSnapshot();
+            const snap = await this.loadSnapshot();
             this.tree.clear();
             this.applySnapshot(snap);
           }
@@ -633,7 +659,10 @@ export class SyncClient {
       }
     } catch (err) {
       this.started = false;
-      this.scheduleReconnect();
+      // fixall C2: a failed snapshot waits at least its own floor, and any
+      // failure at least the server's Retry-After.
+      const snapshotFloor = err === this.lastSnapshotError ? snapshotRetryFloorMs(this.snapshotFailures) : 0;
+      this.scheduleReconnect(Math.max(snapshotFloor, retryAfterMsOf(err)));
       this.setStatus('disconnected');
       this.emit({ type: 'error', error: err instanceof Error ? err : new Error(String(err)) });
       throw err;
@@ -680,6 +709,20 @@ export class SyncClient {
     }
     this.setStatus('idle');
     this.listeners.clear();
+  }
+
+  /** GET /sync/snapshot, counting consecutive failures for the retry floor. */
+  private async loadSnapshot(): Promise<Awaited<ReturnType<typeof getSnapshot>>> {
+    try {
+      const snap = await getSnapshot();
+      this.snapshotFailures = 0;
+      this.lastSnapshotError = undefined;
+      return snap;
+    } catch (err) {
+      this.snapshotFailures += 1;
+      this.lastSnapshotError = err;
+      throw err;
+    }
   }
 
   private applySnapshot(snap: SyncSnapshotLike): void {
@@ -848,7 +891,8 @@ export class SyncClient {
     }
   }
 
-  private scheduleReconnect(): void {
+  /** `minDelayMs`: a floor under the ladder (a failed snapshot, a Retry-After). */
+  private scheduleReconnect(minDelayMs = 0): void {
     if (this.destroyed) return;
     if (this.reconnectTimer) return;
 
@@ -856,7 +900,10 @@ export class SyncClient {
     // successful stream open resets it; failing before a token is still a retry.
     this.reconnectAttempts += 1;
 
-    const delay = reconnectDelayMs(this.reconnectAttempts - 1);
+    const delay = Math.max(reconnectDelayMs(this.reconnectAttempts - 1), minDelayMs);
+    // Only a floored wait outlives a background/foreground round trip; the
+    // plain ladder keeps its "one reconnect per foreground" replay (1686).
+    this.reconnectNotBefore = minDelayMs > 0 ? Date.now() + delay : 0;
 
     // Task 1686 — pause the whole loop while the app is backgrounded/locked.
     // RN timers keep (intermittently) firing in the background, so without

@@ -340,6 +340,12 @@ do {
   expect(ManifestRebuildGate.databaseFailureBackoff(consecutiveFailures: 0) == 2, "never zero")
   expect(ManifestRebuildGate.databaseFailureBackoff(consecutiveFailures: Int.max) == 30, "never above 30 s")
   expect(ManifestRebuildGate.backoff(for: .fetchFailed, consecutiveFailures: 1) == 30, "fetch failure keeps its 30 s")
+  // fixall C2 (2026-12-14): iOS 262 asked GET /photo-backup/identifiers every
+  // 30 s for as long as the answer was cut off. A fetch that keeps failing now
+  // doubles its wait, up to 5 minutes.
+  let fetchWaits = [1, 2, 3, 4, 5, 6, 50].map { ManifestRebuildGate.backoff(for: .fetchFailed, consecutiveFailures: $0) }
+  expect(fetchWaits == [30, 60, 120, 240, 300, 300, 300], "fetch failure: 30, 60, 120, 240, then 300 s (got \(fetchWaits))")
+  expect(ManifestRebuildGate.backoff(for: .fetchFailed, consecutiveFailures: 0) == 30, "fetch failure: never below 30 s")
   expect(ManifestRebuildGate.backoff(for: .applyMapFailed, consecutiveFailures: 1) == 2, "a failed apply retries after 2 s")
   // Task 1667 round 12 (review item 7): was nil (a 5 s spin with no upload
   // until JS ran); now the fetch backoff, ended early when JS hands the id over.
