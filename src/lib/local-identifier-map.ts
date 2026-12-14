@@ -19,6 +19,7 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
+import { accountEpoch, isCurrentAccountEpoch, type AccountEpoch } from './account-epoch';
 import { fetchPhotoBackupIdentifierMap, photoBackupClearAssociation } from './api';
 import { notePlaintextPathCreated } from './plaintext-storage';
 import { readBoundedCacheFile } from './bounded-read';
@@ -126,6 +127,7 @@ export async function initLocalIdentifierMap(): Promise<void> {
 export async function refreshLocalIdentifierMap(): Promise<void> {
   if (inflightFetch) return inflightFetch;
   inflightFetch = (async () => {
+    const epoch = accountEpoch();
     try {
       const next = await fetchPhotoBackupIdentifierMap();
       // Files that are NEWLY PhotoKit-backed (weren't in the map before, are
@@ -153,15 +155,58 @@ export async function refreshLocalIdentifierMap(): Promise<void> {
         });
       }
     } catch (err) {
-      // Network failure — leave the disk cache (or empty map) in place. The
-      // photo grid will fall through to the encrypted-blob path for any
-      // unknown file_id, which is the correct behaviour.
+      // Network failure or a response cut mid-body — keep the disk cache and
+      // add what this device's own backup database knows, so the PhotoKit
+      // shortcut does not depend on this one request. A file_id neither
+      // source knows falls through to the encrypted-blob path.
       console.warn('[local-identifier-map] refresh failed', err);
+      await seedFromLocalBackupDatabase(epoch);
     } finally {
       inflightFetch = null;
     }
   })();
   return inflightFetch;
+}
+
+/**
+ * One delayed retry of the local fallback (fixall M4 review): at cold launch
+ * the backup database cannot be opened until the manifest open gate is
+ * registered, so `getRemoteToLocalMap` can throw while the identifiers GET
+ * fails at the same moment, and nothing else would ask again until the next
+ * unlock or launch. Exactly one timer at a time, and the retry itself never
+ * schedules another: no loop. A later failed refresh may arm it again.
+ */
+export const LOCAL_FALLBACK_RETRY_MS = 20_000;
+let localFallbackRetry: ReturnType<typeof setTimeout> | null = null;
+
+function cancelLocalFallbackRetry(): void {
+  if (localFallbackRetry !== null) {
+    clearTimeout(localFallbackRetry);
+    localFallbackRetry = null;
+  }
+}
+
+/**
+ * The fallback for a failed server fetch: `backup_assets` holds file id →
+ * PHAsset identifier for everything this device backed up. Nothing is written
+ * if the account changed while the database was read. An unreadable database
+ * arms the single delayed retry above (`mayRetry`).
+ */
+async function seedFromLocalBackupDatabase(epoch: AccountEpoch, mayRetry = true): Promise<void> {
+  try {
+    const { getRemoteToLocalMap } = await import('../services/BackupDatabase');
+    const local = await getRemoteToLocalMap();
+    if (local.size === 0 || !isCurrentAccountEpoch(epoch)) return;
+    await seedLocalIdentifierMap(Object.fromEntries(local));
+  } catch (err) {
+    console.warn('[local-identifier-map] local fallback failed', err);
+    if (mayRetry && localFallbackRetry === null && isCurrentAccountEpoch(epoch)) {
+      localFallbackRetry = setTimeout(() => {
+        localFallbackRetry = null;
+        if (isCurrentAccountEpoch(epoch)) void seedFromLocalBackupDatabase(epoch, false);
+      }, LOCAL_FALLBACK_RETRY_MS);
+    }
+  }
 }
 
 /**
@@ -239,6 +284,7 @@ export async function removeLocalIdentifier(fileId: string): Promise<void> {
  * Clear the map (sign-out hygiene).
  */
 export async function clearLocalIdentifierMap(): Promise<void> {
+  cancelLocalFallbackRetry();
   inMemoryMap = {};
   isReady = false;
   try {
