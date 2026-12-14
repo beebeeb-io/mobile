@@ -162,3 +162,51 @@ describe('writer-provenance headers on upload-init calls (1436 — the actual ga
     expect(headerValue(initCall!.init, 'X-Beebeeb-Client-Version')).toBe('1.0.1');
   });
 });
+
+// Prod sweep C3: only the auth-bootstrap and upload-init calls named the
+// client, so the server logged every other iOS request (GET /files,
+// /files/usage, /sync/snapshot, ...) as client=- and the per-client error
+// tables undercounted iOS. Every request api.ts sends must carry both headers.
+describe('client headers on every api.ts request (prod sweep C3)', () => {
+  test('an ordinary authenticated request() call (GET /files/usage) carries both headers', async () => {
+    store.set('beebeeb_session_token', 'test-token');
+    fetchQueue.push(async () => jsonResponse({ used_bytes: 0, plan_limit_bytes: 1, plan_name: 'Free' }));
+
+    const { getStorageUsage } = await loadFreshApi();
+    await getStorageUsage();
+
+    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls[0].url).toContain('/api/v1/files/usage');
+    expect(headerValue(fetchCalls[0].init, 'X-Beebeeb-Client')).toBe('mobile-ios');
+    expect(headerValue(fetchCalls[0].init, 'X-Beebeeb-Client-Version')).toBe('1.0.1');
+    expect(headerValue(fetchCalls[0].init, 'Authorization')).toBe('Bearer test-token');
+  });
+
+  test('a direct fetch site that builds its own headers (downloadFile) carries both headers', async () => {
+    store.set('beebeeb_session_token', 'test-token');
+    fetchQueue.push(async () => new Response('cipher', { status: 200 }));
+
+    const { downloadFile } = await loadFreshApi();
+    await downloadFile('file-1');
+
+    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls[0].url).toContain('/api/v1/files/file-1/download');
+    expect(headerValue(fetchCalls[0].init, 'X-Beebeeb-Client')).toBe('mobile-ios');
+    expect(headerValue(fetchCalls[0].init, 'X-Beebeeb-Client-Version')).toBe('1.0.1');
+    expect(headerValue(fetchCalls[0].init, 'Authorization')).toBe('Bearer test-token');
+  });
+
+  test('a header the caller sets itself wins over the default', async () => {
+    store.set('beebeeb_session_token', 'test-token');
+    store.set('beebeeb_device_confirmation_secret', 'secret');
+    fetchQueue.push(async () => jsonResponse({ confirmation_token: 'c', expires_in: 60 }));
+
+    const { confirmDeviceOwnerAction } = await loadFreshApi();
+    await confirmDeviceOwnerAction({ platform: 'android', method: 'biometric' });
+
+    const call = fetchCalls.find((c) => c.url.includes('/api/v1/auth/confirm-device-owner'));
+    expect(call).toBeDefined();
+    expect(headerValue(call!.init, 'X-Beebeeb-Client')).toBe('mobile-android');
+    expect(headerValue(call!.init, 'X-Beebeeb-Client-Version')).toBe('1.0.1');
+  });
+});
