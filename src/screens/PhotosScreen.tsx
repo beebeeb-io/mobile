@@ -111,6 +111,9 @@ import {
   syncDecryptedEntriesToFileProvider,
 } from '../lib/file-provider-mount';
 import { loadCachedFileIndex } from '../lib/file-index-cache';
+import { activeMediaLibrary, type MediaLibraryStatus } from '../lib/media-library';
+import { mediaLibrary } from '../lib/media-library-app';
+import { photoListingNotice } from '../lib/photo-listing-notice';
 import { getRemoteCreatedAtMap, getRemoteToLocalMap, markUploadComplete } from '../services/BackupDatabase';
 import { backupWriteTicket } from '../lib/backup-write-ticket';
 import { encryptedMetadataPayloadToBytes } from '../lib/encrypted-metadata';
@@ -642,6 +645,8 @@ export default function PhotosScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // fix-all M2: the state of the on-disk media listing (null without a mirror).
+  const [listingStatus, setListingStatus] = useState<MediaLibraryStatus | null>(() => mediaLibrary.status());
   const [columns, setColumns] = useState(DEFAULT_COLS);
   const [isPinching, setIsPinching] = useState(false);
   const cellSize = useMemo(() => cellSizeForCols(columns), [columns]);
@@ -876,7 +881,9 @@ export default function PhotosScreen() {
     const waitForRefresh = <T,>(operation: Promise<T>): Promise<T> => refreshDeadline.wait(operation);
 
     try {
-      const cachedIndex = await waitForRefresh(loadCachedFileIndex());
+      // fix-all M2: with the on-disk media listing the whole-account index
+      // cache is never read here (it was every row of the vault, on every focus).
+      const cachedIndex = activeMediaLibrary() ? null : await waitForRefresh(loadCachedFileIndex());
       const activeSources = rereadSources
         ? await waitForRefresh(readPhotoSources())
         : sourcesRef.current;
@@ -911,7 +918,11 @@ export default function PhotosScreen() {
       // Sources decide what is SHOWN; the local caches are pruned against every
       // media row the vault has, so a source that is switched off and on again
       // does not lose its thumbnails.
-      const shouldPruneLocalMediaCache = library.candidates.length > 0 || photosCacheRef.current.length === 0;
+      // A listing that is still loading (or stopped early) does not name every
+      // media file: pruning against it would delete thumbnails that are fine.
+      const listingIsWhole = library.listing ? library.listing.complete : true;
+      const shouldPruneLocalMediaCache =
+        listingIsWhole && (library.candidates.length > 0 || photosCacheRef.current.length === 0);
       const remotePhotoIds = new Set(library.candidates.map((entry) => entry.id));
       setSourceById(view.sourceById);
       if (images.length > 0) {
@@ -976,7 +987,9 @@ export default function PhotosScreen() {
         timedOut: err instanceof PhotoRefreshTimeoutError,
         error: err instanceof Error ? err.message : String(err),
       });
-      if (!renderedCachedIndex && !silent) {
+      // A grid that already shows photos is never replaced by an error screen:
+      // the listing line under the header says what happened and offers Retry.
+      if (!renderedCachedIndex && !silent && photosCountRef.current === 0) {
         setError(err instanceof PhotoRefreshTimeoutError
           ? 'Photos could not refresh in time. Try again.'
           : friendlyError(err));
@@ -1070,6 +1083,18 @@ export default function PhotosScreen() {
   useEffect(() => {
     fetchPhotosRef.current = fetchPhotos;
   }, [fetchPhotos]);
+
+  // fix-all M2: rows keep arriving after the first screen (the listing is read
+  // in pages), a failed walk ends, a file is deleted elsewhere, the folder tree
+  // becomes known. Each of those re-reads the listing from disk, quietly.
+  useEffect(() => {
+    const refresh = () => {
+      setListingStatus(mediaLibrary.status());
+      if (isPhotosFocusedRef.current) void fetchPhotosRef.current(false, false, false, true);
+    };
+    refresh();
+    return mediaLibrary.subscribe(refresh);
+  }, []);
 
   useEffect(() => {
     const completed = liveBackupProgress.completed;
@@ -2178,6 +2203,8 @@ export default function PhotosScreen() {
     );
   };
 
+  const listingNotice = photoListingNotice(listingStatus);
+
   const renderError = () => (
     <View style={styles.errorContainer}>
       <Ionicons name="cloud-offline-outline" size={48} color={c.ink3} />
@@ -2273,6 +2300,33 @@ export default function PhotosScreen() {
         </View>
 
         <DevicePhotosBanner />
+
+        {listingNotice ? (
+          <View
+            style={[styles.listingNotice, { backgroundColor: c.paper2, borderColor: c.line }]}
+            testID="photos-listing-notice"
+          >
+            {listingNotice.retry ? (
+              <Ionicons name="cloud-offline-outline" size={14} color={c.ink3} />
+            ) : (
+              <ActivityIndicator size="small" color={c.ink3} />
+            )}
+            <Text style={[styles.deviceBannerText, { color: c.ink2 }]} numberOfLines={2}>
+              {listingNotice.text}
+            </Text>
+            {listingNotice.retry ? (
+              <TouchableOpacity
+                onPress={() => fetchPhotos(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading your library"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                testID="photos-listing-retry"
+              >
+                <Text style={[styles.deviceBannerHint, { color: c.amber }]}>Retry</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
 
         {sourceChips.length > 0 && !selectMode ? (
           <ScrollView
@@ -2607,6 +2661,17 @@ const styles = StyleSheet.create({
 
   // Device photos banner (top of screen, only when backup is enabled)
   deviceBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: spacing.lg,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    gap: 8,
+  },
+  listingNotice: {
     flexDirection: 'row',
     alignItems: 'center',
     marginHorizontal: spacing.lg,

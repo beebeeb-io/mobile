@@ -350,6 +350,35 @@ describe('media listing', () => {
     expect(m.finishMediaWalk(4)).toBe(0);
   });
 
+  test('a listing row takes its key path and version from the tree when the file is there', async () => {
+    const t = fresh();
+    const m = t.mirror;
+    m.beginMediaWalk(1);
+    await m.ingestMediaPage(
+      mediaPage([mediaRow('requested', '2026-02-01T00:00:00+00:00'), mediaRow('plain', '2026-01-01T00:00:00+00:00')], null),
+    );
+    m.finishMediaWalk(2);
+    // Before the tree knows the files: the rows as the listing sent them.
+    expect(m.mediaRowsPage(10)[0].file_request_id).toBeUndefined();
+    m.beginTreeWalk(1);
+    await m.ingestTreePage(
+      snapshotPage(
+        [
+          mirrorNode('requested', { file_request_id: 'req-1', sender_ephemeral_pubkey: 'pub', wrapped_content_key: 'wrapped', version_number: 4, storage_pool_id: 'pool-1' }),
+          mirrorNode('plain', { version_number: 2 }),
+        ],
+        null,
+      ),
+    );
+    m.finishTreeWalk();
+    const [requested, plain] = m.mediaRowsPage(10);
+    expect(requested).toMatchObject({ id: 'requested', file_request_id: 'req-1', sender_ephemeral_pubkey: 'pub', wrapped_content_key: 'wrapped', version_number: 4, storage_pool_id: 'pool-1', is_media: true });
+    expect(plain).toMatchObject({ id: 'plain', version_number: 2 });
+    expect(plain.file_request_id).toBeUndefined();
+    // Paging through the join keeps the order.
+    expect(m.mediaRowsPage(1, { createdAt: requested.created_at, id: requested.id }).map((r) => r.id)).toEqual(['plain']);
+  });
+
   test('stale and touched', async () => {
     const t = fresh();
     const m = t.mirror;

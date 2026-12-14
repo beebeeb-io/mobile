@@ -92,6 +92,9 @@ const defaultDeps: RunnerDeps = {
   // Loaded lazily: both pull in native storage this module should not load early.
   localIds: async () => (await import('../services/BackupDatabase')).getRemoteToLocalMap(),
   refreshIndex: async () => {
+    // fix-all 2026-12-14: the media listing when there is one (media rows only).
+    const library = (await import('./media-library')).activeMediaLibrary();
+    if (library && (await library.load({ force: true }))) return;
     await (await import('./file-index-loader')).loadFileIndex({ force: true });
   },
   vaultUnlocked: () => {

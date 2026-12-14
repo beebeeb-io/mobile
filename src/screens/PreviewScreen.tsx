@@ -56,6 +56,7 @@ import { useCrypto } from '../lib/crypto-context';
 import { generateFileId } from '../lib/encrypted-upload';
 import { encryptedMetadataToJson, encryptedMetadataPayloadToBytes, fileMetadataPlaintext } from '../lib/encrypted-metadata';
 import { loadFileIndex } from '../lib/file-index-loader';
+import { mediaLibrary } from '../lib/media-library-app';
 import { mapInBatches } from '../lib/async-batch';
 import { collectAllFolders, folderNodesFromIndex, MOVE_PICKER_MAX_FOLDERS, movePickerFolderFallbackName, type MovePickerFolderNode } from '../lib/move-picker-folders';
 import FolderPickerModal, { type PickerFolder } from '../components/FolderPickerModal';
@@ -4990,6 +4991,10 @@ export default function PreviewScreen() {
   // so it is the same whichever screen opened the viewer and never depends on
   // walking the Backups tree. The folder-by-folder walk is the fallback.
   const loadMovePickerFolderNodes = useCallback(async (): Promise<MovePickerFolderNode[]> => {
+    // fix-all 2026-12-14: the folder skeleton from the on-disk tree when it is
+    // whole (no whole-account index, no folder-by-folder walk of a large vault).
+    const mirrored = mediaLibrary.folderRows();
+    if (mirrored) return folderNodesFromIndex(mirrored, MOVE_PICKER_MAX_FOLDERS);
     try {
       const { files } = await loadFileIndex();
       if (files) return folderNodesFromIndex(files, MOVE_PICKER_MAX_FOLDERS);

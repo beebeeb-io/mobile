@@ -17,6 +17,7 @@ import type { RootStackParamList } from '../App';
 import type { FileEntry } from '../lib/api';
 import { friendlyError } from '../lib/api';
 import { loadFileIndex } from '../lib/file-index-loader';
+import { mediaLibrary } from '../lib/media-library-app';
 import { useCrypto } from '../lib/crypto-context';
 import { useTheme } from '../lib/theme-context';
 import { NativeSwitch } from '../components/NativeSwitch';
@@ -72,8 +73,14 @@ export default function PhotoSourcesScreen() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [loaded, index] = await Promise.all([loadPhotoSources(), loadFileIndex()]);
-      const rows = index.files ?? [];
+      // fix-all 2026-12-14: this screen needs the folders, not every file. With
+      // the on-disk tree they are a query; the whole-account index is the
+      // fallback (it refuses to load on a very large vault).
+      const mirrored = mediaLibrary.folderRows() as unknown as FileEntry[] | null;
+      const [loaded, rows] = await Promise.all([
+        loadPhotoSources(),
+        mirrored ? Promise.resolve(mirrored) : loadFileIndex().then((index) => index.files ?? []),
+      ]);
       const rootId = getProtectedBackupsRootId() ?? (await resolveProtectedBackupsRoot());
       const found = await resolveCameraRollDevices({ rows, backupsRootId: rootId, decryptName });
       // Names for every folder source and each of its ancestors, for the path line.

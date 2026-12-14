@@ -43,6 +43,7 @@ import {
 } from './fetch-deadline';
 // Task ir-17: response bodies are streamed and bounded, never one native string.
 import { JsonStreamError, readBoundedBodyText, readJsonRowBatches, readJsonRowsBody, type JsonRowBatchesResult } from './json-stream';
+import { LARGE_VAULT_ROWS, VAULT_TOO_LARGE, VAULT_TOO_LARGE_MESSAGE } from './vault-size';
 // Task 1594 fix 4: the unlocked key's owner, sent on authenticated mutations.
 import { expectedUserHeaders, isMutatingMethod } from './expected-user';
 // Task 1589 — recognizing a swept v2 upload session + the typed error for a
@@ -528,6 +529,8 @@ export function friendlyError(err: unknown): string {
       }
       return 'This account has reached its storage limit. Free up space to keep uploading.';
     }
+    // Not a connection problem: the whole-index view does not run on a vault this large.
+    if (err.code === VAULT_TOO_LARGE) return VAULT_TOO_LARGE_MESSAGE;
     if (err.status === 0) return 'Could not reach the server. Check your connection and try again.';
     if (err.status === 401) {
       // The message is set by the caller's path: login/signup => "Wrong email or password",
@@ -1683,7 +1686,19 @@ export async function getFileIndex(hash?: string): Promise<FileIndexResponse> {
     ? `/api/v1/files/index?hash=${encodeURIComponent(hash)}`
     : '/api/v1/files/index';
 
-  return request<FileIndexResponse>('GET', path, undefined, true, undefined, undefined, rowListingBody<FileIndexResponse>('files'));
+  // The answer names its row count before its rows. Above the line the body is
+  // refused there (and cancelled), so a 341,379-row index costs one response
+  // head, not 400 MB of JSON and a heap of the same size.
+  const refuseLarge = (fields: Record<string, unknown>) => {
+    if (typeof fields.count === 'number' && fields.count > LARGE_VAULT_ROWS) {
+      throw new ApiError(0, VAULT_TOO_LARGE_MESSAGE, VAULT_TOO_LARGE);
+    }
+  };
+  return request<FileIndexResponse>('GET', path, undefined, true, undefined, undefined, (response) =>
+    readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
+      readJsonRowsBody<FileIndexResponse>(response, 'files', register, refuseLarge),
+    ),
+  );
 }
 
 /**

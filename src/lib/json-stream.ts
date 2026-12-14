@@ -205,6 +205,12 @@ export interface JsonRowStreamOptions {
   /** Largest row / member value accepted, in characters. */
   maxValueChars?: number;
   /**
+   * Called once, when the row array opens, with the members that came before
+   * it. Throw from it to refuse the body before a single row is read (the
+   * caller then cancels the response).
+   */
+  onArrayStart?: (fieldsSoFar: Record<string, unknown>) => void;
+  /**
    * Hand each row to `onRow` as its JSON text instead of a parsed value (the
    * caller passes it on, e.g. into SQLite, and never needs the object).
    */
@@ -348,6 +354,7 @@ export class JsonRowStreamParser {
         if (c === 0x5b /* [ */ && this.currentKey === this.options.arrayKey) {
           this.sawArray = true;
           this.state = S_ARRAY_FIRST;
+          this.options.onArrayStart?.(this.fields);
           return i + 1;
         }
         this.beginValue(T_FIELD, c);
@@ -590,8 +597,15 @@ export async function forEachBodyChunk(
         throw tooLarge();
       }
       if (bytes.length > 0) {
-        onBytes(bytes);
-        if (options.afterChunk) await options.afterChunk();
+        try {
+          onBytes(bytes);
+          if (options.afterChunk) await options.afterChunk();
+        } catch (error) {
+          // The consumer refused the body (malformed, too large, not wanted):
+          // stop the download instead of leaving it to run on unread.
+          cancelQuietly(reader, response);
+          throw error;
+        }
       }
     }
     return total;
@@ -632,9 +646,11 @@ export async function readJsonRowsBody<T>(
   response: Response,
   arrayKey: string,
   register?: (cancel: () => void) => void,
+  /** Throw from it to refuse the body before its rows (see `onArrayStart`). */
+  onArrayStart?: (fieldsSoFar: Record<string, unknown>) => void,
 ): Promise<T> {
   const rows: unknown[] = [];
-  const parser = new JsonRowStreamParser({ arrayKey, onRow: (row) => rows.push(row) });
+  const parser = new JsonRowStreamParser({ arrayKey, onRow: (row) => rows.push(row), onArrayStart });
   await readToDocumentEnd(response, parser, { register });
   const { fields, sawArray } = parser.finish();
   return (sawArray ? { ...fields, [arrayKey]: rows } : fields) as T;

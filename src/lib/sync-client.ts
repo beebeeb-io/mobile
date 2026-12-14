@@ -372,6 +372,12 @@ export interface SyncClientOptions {
   mirror?: SyncMirror | null;
   /** Test seam: the wait between tries of a snapshot page. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Called for every remote op the client applied (stream, catch-up or
+   * replay), in order, after the tree holds its result. Other stores that are
+   * kept current from ops hang here (the Photos listing). Must not throw.
+   */
+  onRemoteOp?: (op: SyncOp) => void;
 }
 
 export class SyncClient {
@@ -429,9 +435,11 @@ export class SyncClient {
   private walkRows = 0;
 
   private readonly walkSleep: (ms: number) => Promise<void>;
+  private readonly onRemoteOp: ((op: SyncOp) => void) | null;
 
   constructor(options: SyncClientOptions = {}) {
     this.walkSleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.onRemoteOp = options.onRemoteOp ?? null;
     this.mirror = options.mirror ?? null;
     if (this.mirror) {
       this.memoryTree = null;
@@ -1326,6 +1334,7 @@ export class SyncClient {
         if (suppressEcho) {
           // Tree already reflects the change locally — only update seq.
           this.lastSeq = op.seq_id;
+          this.observeRemoteOp(op);
           if (persistCursor) await this.persistSeq();
           for (const parent of this.affectedParentsForOp(op.op_type, op.payload) ?? [null]) this.dirtyParents.add(parent);
           this.scheduleCachePersist();
@@ -1352,6 +1361,7 @@ export class SyncClient {
 
     this.applyOpToTree(op.op_type, op.payload);
     this.lastSeq = op.seq_id;
+    this.observeRemoteOp(op);
     if (persistCursor) await this.persistSeq();
     if (publish) this.emit({ type: 'op', op, deletedIds: deletedIds.length > 0 ? deletedIds : undefined });
     if (restoresUnknown) this.noteRestoreOfUnknownNode(op.payload.id as string, op.payload.cascade === true);
@@ -1359,6 +1369,15 @@ export class SyncClient {
     for (const parent of affectedParents ?? [null]) this.dirtyParents.add(parent);
     this.scheduleCachePersist();
     return deletedIds;
+  }
+
+  private observeRemoteOp(op: SyncOp): void {
+    if (!this.onRemoteOp) return;
+    try {
+      this.onRemoteOp(op);
+    } catch (err) {
+      console.error('[SyncClient] remote-op observer error:', err);
+    }
   }
 
   /**

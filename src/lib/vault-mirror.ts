@@ -187,6 +187,15 @@ export class VaultMirrorError extends Error {
   }
 }
 
+interface MediaJoinedRow {
+  data: string;
+  file_request_id: string | null;
+  sender_ephemeral_pubkey: string | null;
+  wrapped_content_key: string | null;
+  version_number: number | null;
+  storage_pool_id: string | null;
+}
+
 interface NodeRow {
   id: string;
   parent_id: string | null;
@@ -471,6 +480,24 @@ export class VaultMirror {
     return out;
   }
 
+  /**
+   * Every folder that is not trashed, as the three fields a folder tree needs.
+   * The name is cut out by SQLite, so JS parses no row.
+   */
+  folderRows(): Array<{ id: string; parent_id: string | null; name_encrypted: string; is_folder: true }> {
+    this.live();
+    const rows = this.main.getAllSync<{ id: string; parent_id: string | null; name_encrypted: string | null }>(
+      "SELECT id, parent_id, json_extract(data, '$.name_encrypted') AS name_encrypted FROM nodes WHERE is_folder = 1 AND is_trashed = 0",
+      [],
+    );
+    return rows.map((row) => ({
+      id: row.id,
+      parent_id: row.parent_id ?? null,
+      name_encrypted: row.name_encrypted ?? '',
+      is_folder: true as const,
+    }));
+  }
+
   /** `id -> parent_id` of every folder that is not trashed (no names, no other fields). */
   folderParents(): Map<string, string | null> {
     this.live();
@@ -750,6 +777,19 @@ export class VaultMirror {
   }
 
   /**
+   * A paged body ended: store where the walk continues (`null`: it was the
+   * last page) and, from the first page, the index version it answered.
+   */
+  setMediaWalkCursor(cursor: string | null, version: number | null): MediaWalkState {
+    this.live();
+    const walk = readMeta<MediaWalkState>(this.main, 'media.walk');
+    if (!walk) throw new VaultMirrorError('no media walk in progress');
+    const next: MediaWalkState = { ...walk, cursor, version: walk.version ?? version };
+    writeMeta(this.main, 'media.walk', next);
+    return next;
+  }
+
+  /**
    * The walk saw the whole listing: rows it did not see are gone from the
    * server and are removed here. Returns how many rows the listing now has.
    */
@@ -788,22 +828,45 @@ export class VaultMirror {
     writeMeta(this.main, 'media', { fetchedAt: 0, version: null });
   }
 
-  /** Listing rows newest first, `limit` at a time. `after` is the last row of the previous call. */
+  /**
+   * Listing rows newest first, `limit` at a time. `after` is the last row of
+   * the previous call.
+   *
+   * The media listing does not carry the fields that say HOW a file is
+   * decrypted or which version it is (the file-request key material, the
+   * version number, the pool). The tree does: when the same file is in the
+   * tree, those fields are filled in from it, so a photo that arrived through
+   * a file request opens from the Photos tab as it does from Files.
+   */
   mediaRowsPage(limit: number, after?: { createdAt: string; id: string }): FileEntry[] {
     this.live();
+    const select = `SELECT m.data AS data,
+        json_extract(n.data, '$.file_request_id') AS file_request_id,
+        json_extract(n.data, '$.sender_ephemeral_pubkey') AS sender_ephemeral_pubkey,
+        json_extract(n.data, '$.wrapped_content_key') AS wrapped_content_key,
+        json_extract(n.data, '$.version_number') AS version_number,
+        json_extract(n.data, '$.storage_pool_id') AS storage_pool_id
+      FROM media m LEFT JOIN nodes n ON n.id = m.id`;
     const rows = after
-      ? this.main.getAllSync<{ data: string }>(
-          'SELECT data FROM media WHERE (created_at, id) < (?, ?) ORDER BY created_at DESC, id DESC LIMIT ?',
+      ? this.main.getAllSync<MediaJoinedRow>(
+          `${select} WHERE (m.created_at, m.id) < (?, ?) ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
           [after.createdAt, after.id, limit],
         )
-      : this.main.getAllSync<{ data: string }>(
-          'SELECT data FROM media ORDER BY created_at DESC, id DESC LIMIT ?',
-          [limit],
-        );
+      : this.main.getAllSync<MediaJoinedRow>(`${select} ORDER BY m.created_at DESC, m.id DESC LIMIT ?`, [limit]);
     const out: FileEntry[] = [];
     for (const row of rows) {
       try {
-        out.push(JSON.parse(row.data) as FileEntry);
+        const entry = JSON.parse(row.data) as FileEntry;
+        if (row.file_request_id != null && entry.file_request_id == null) entry.file_request_id = row.file_request_id;
+        if (row.sender_ephemeral_pubkey != null && entry.sender_ephemeral_pubkey == null) {
+          entry.sender_ephemeral_pubkey = row.sender_ephemeral_pubkey;
+        }
+        if (row.wrapped_content_key != null && entry.wrapped_content_key == null) {
+          entry.wrapped_content_key = row.wrapped_content_key;
+        }
+        if (typeof row.version_number === 'number' && entry.version_number == null) entry.version_number = row.version_number;
+        if (row.storage_pool_id != null && entry.storage_pool_id == null) entry.storage_pool_id = row.storage_pool_id;
+        out.push(entry);
       } catch {
         // A row that does not parse is skipped; the next walk rewrites it.
       }
@@ -832,6 +895,25 @@ export class VaultMirror {
       JSON.stringify(row),
     ]);
     this.mediaRevision += 1;
+  }
+
+  /**
+   * Add a listing row only when the listing has none for that id (a row built
+   * from a sync op must never replace the server's own, fuller row).
+   * Returns true when it was added.
+   */
+  putMediaRowIfAbsent(row: FileEntry): boolean {
+    this.live();
+    const gen = readMeta<number>(this.main, 'media.gen') ?? 0;
+    const added =
+      this.main.runSync('INSERT OR IGNORE INTO media (id, created_at, gen, data) VALUES (?, ?, ?, ?)', [
+        row.id,
+        row.created_at ?? '',
+        gen,
+        JSON.stringify(row),
+      ]).changes > 0;
+    if (added) this.mediaRevision += 1;
+    return added;
   }
 
   removeMedia(ids: string[]): void {
