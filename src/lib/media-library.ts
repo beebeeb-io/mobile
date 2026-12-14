@@ -101,6 +101,13 @@ export interface MediaLibraryDeps {
   ) => Promise<MediaListingRead>;
   /** `is_media` for ids this device uploaded itself; ids it does not know are absent. */
   classifyOwn: (fileIds: string[]) => Promise<Map<string, boolean>>;
+  /**
+   * When this device's own uploads were taken (file id -> ISO date), from its
+   * backup record. A sync op carries no date, and the grid is ordered by it:
+   * without this a photo from 2019 backed up today would sit at the top until
+   * the next walk. Ids it does not know are absent.
+   */
+  ownTakenAt?: (fileIds: string[]) => Promise<Map<string, string>>;
   /** One file row by id (`is_media` included); rejects with status 404 when gone. */
   fetchFile: (id: string) => Promise<FileEntry>;
   now: () => number;
@@ -548,6 +555,16 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       known = new Map();
     }
     if (s.mirror.isClosed) return;
+    const ownMedia = ids.filter((id) => known.get(id) === true);
+    let takenAt = new Map<string, string>();
+    if (ownMedia.length > 0 && deps.ownTakenAt) {
+      try {
+        takenAt = await deps.ownTakenAt(ownMedia);
+      } catch {
+        takenAt = new Map();
+      }
+      if (s.mirror.isClosed) return;
+    }
     const unknown: string[] = [];
     let added = false;
     for (const id of ids) {
@@ -559,7 +576,11 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       if (!isMedia) continue;
       const node = s.mirror.getNode(id);
       if (node && !node.is_folder && !node.is_trashed) {
-        added = addRow(s, listingRowFromNode(node, nowIso), false) || added;
+        const row = listingRowFromNode(node, nowIso);
+        const taken = takenAt.get(id);
+        const parsed = taken ? Date.parse(taken) : NaN;
+        if (Number.isFinite(parsed)) row.created_at = new Date(parsed).toISOString();
+        added = addRow(s, row, false) || added;
       }
     }
     if (unknown.length > MEDIA_CLASSIFY_FETCH_LIMIT) {

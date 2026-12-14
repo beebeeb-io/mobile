@@ -208,6 +208,39 @@ describe('tree reads and writes', () => {
   });
 });
 
+describe('the two connections', () => {
+  test('ops written from the JS thread while pages are ingested all land; no write waits for a JS turn', async () => {
+    const t = fresh();
+    const m = t.mirror;
+    m.beginTreeWalk(1);
+    await m.ingestTreePage(snapshotPage([mirrorNode('seed')], 'c0'));
+    m.beginMediaWalk(1);
+    // Pages on the bulk connection, with sync writes on the main connection interleaved at every await point.
+    const pages: Array<Promise<unknown>> = [];
+    let writes = 0;
+    const started = Date.now();
+    for (let page = 0; page < 12; page += 1) {
+      const nodes = Array.from({ length: 400 }, (_, i) => mirrorNode(`p${page}-${i}`));
+      pages.push(m.ingestTreePage(snapshotPage(nodes, `c${page + 1}`)));
+      pages.push(m.ingestMediaRows(JSON.stringify(Array.from({ length: 200 }, (_, i) => mediaRow(`m${page}-${i}`, '2026-01-01T00:00:00+00:00')))));
+      for (let i = 0; i < 20; i += 1) {
+        // What the sync client does for an op that arrives mid-page.
+        m.putNode(mirrorNode(`op-${page}-${i}`));
+        m.putMediaRowIfAbsent(mediaRow(`own-${page}-${i}`, '2026-02-01T00:00:00+00:00'));
+        writes += 1;
+        await Promise.resolve();
+      }
+    }
+    await Promise.all(pages);
+    const elapsed = Date.now() - started;
+    expect(m.nodeCount()).toBe(1 + 12 * 400 + writes);
+    expect(m.mediaCount()).toBe(12 * 200 + writes);
+    expect(m.treeState().walk).toMatchObject({ rows: 1 + 12 * 400, pages: 13, cursor: 'c12' });
+    // A lock held across a JS turn would cost a 5 s busy wait per collision.
+    expect(elapsed).toBeLessThan(4_000);
+  });
+});
+
 describe('account boundary', () => {
   test('another owner opens an empty mirror; the same owner keeps everything', async () => {
     const t = fresh('user-a');

@@ -24,6 +24,15 @@
  * the JS thread (point reads, one folder, an op), `bulk` asynchronously for
  * page ingests, so a 5,000-row insert never blocks a render.
  *
+ * The one rule between them: a write transaction never stays open across a JS
+ * turn. `main` begins and commits inside one synchronous call chain. `bulk`
+ * first stages the response body in a temp table (no lock on the database
+ * file) and then runs its whole transaction as ONE native call. Measured the
+ * hard way: a `bulk` transaction spread over several awaited statements held
+ * the write lock while it waited for the JS thread, and the JS thread sat in a
+ * synchronous write waiting for that lock, 5 seconds at a time, for every sync
+ * op that arrived during a page.
+ *
  * This module knows nothing about HTTP or React. `vault-mirror-native.ts`
  * opens it with expo-sqlite; tests open it with bun:sqlite.
  */
@@ -313,37 +322,46 @@ export class VaultMirror {
 
   /** Run `work` on the bulk connection after everything queued before it. */
   private queueBulk<T>(work: () => Promise<T>): Promise<T> {
-    const run = this.bulkTail.then(work, work);
+    const guarded = async (): Promise<T> => {
+      this.live();
+      return work();
+    };
+    const run = this.bulkTail.then(guarded, guarded);
     this.bulkTail = run.catch(() => undefined);
     return run;
   }
 
-  /** One transaction on the bulk connection; rolled back when `work` throws. */
-  private bulkTransaction<T>(work: () => Promise<T>): Promise<T> {
-    return this.queueBulk(async () => {
-      this.live();
-      await this.bulk.execAsync('BEGIN IMMEDIATE');
-      try {
-        const result = await work();
-        await this.bulk.execAsync('COMMIT');
-        return result;
-      } catch (err) {
-        await this.bulk.execAsync('ROLLBACK').catch(() => {});
-        throw err;
-      }
-    });
-  }
-
-  /** Put a response body where the bulk statements read it (inside a bulk transaction). */
+  /**
+   * Put a response body where the bulk statements read it, and list its
+   * top-level members. A temp table: nothing in the database file is locked,
+   * however long the JS thread takes between these calls. Malformed JSON
+   * rejects here, before anything is written.
+   */
   private async stagePage(body: string): Promise<PageMember[]> {
+    this.live();
     await this.bulk.execAsync('DELETE FROM temp.mirror_page');
     await this.bulk.runAsync('INSERT INTO temp.mirror_page (body) VALUES (?)', [body]);
-    // Malformed JSON fails here, before anything is written.
     return this.bulk.getAllAsync<PageMember>(PAGE_MEMBERS_SQL, []);
   }
 
   private async unstagePage(): Promise<void> {
     await this.bulk.execAsync('DELETE FROM temp.mirror_page').catch(() => {});
+  }
+
+  /**
+   * One write transaction over the staged body, as a single native call
+   * (`statements` between BEGIN and COMMIT). The write lock is held for as long
+   * as SQLite works, never while a JS turn is awaited.
+   */
+  private async bulkWrite(statements: string): Promise<void> {
+    this.live();
+    try {
+      await this.bulk.execAsync(`BEGIN IMMEDIATE;\n${statements}\nDELETE FROM temp.mirror_page;\nCOMMIT;`);
+    } catch (err) {
+      // A statement failed mid-way: the transaction is still open. End it now.
+      await this.bulk.execAsync('ROLLBACK').catch(() => {});
+      throw err;
+    }
   }
 
   /** Several small writes as one commit on the main connection. */
@@ -644,42 +662,40 @@ export class VaultMirror {
    * is not a complete snapshot page.
    */
   ingestTreePage(body: string): Promise<TreePageResult> {
-    return this.bulkTransaction(async () => {
-      const walk = readMeta<TreeWalkState>(this.main, 'tree.walk');
-      if (!walk) throw new VaultMirrorError('no snapshot walk in progress');
+    return this.queueBulk(async () => {
+      const before = readMeta<TreeWalkState>(this.main, 'tree.walk');
+      if (!before) throw new VaultMirrorError('no snapshot walk in progress');
       try {
         const members = await this.stagePage(body);
-        const seqId = integerOf(members, 'seq_id');
-        if (member(members, 'nodes')?.type !== 'array' || seqId === null) {
+        if (member(members, 'nodes')?.type !== 'array' || integerOf(members, 'seq_id') === null) {
           throw new VaultMirrorError('not a snapshot page');
         }
-        const written = await this.bulk.runAsync(
-          `INSERT OR REPLACE INTO nodes (id, parent_id, is_folder, is_trashed, version_number, storage_pool_id, req, data)
-           SELECT json_extract(j.value, '$.id'), json_extract(j.value, '$.parent_id'),
-                  COALESCE(json_extract(j.value, '$.is_folder'), 0),
-                  COALESCE(json_extract(j.value, '$.is_trashed'), 0),
-                  json_extract(j.value, '$.version_number'), json_extract(j.value, '$.storage_pool_id'),
-                  json_type(j.value, '$.file_request_id') = 'text', j.value
-             FROM temp.mirror_page p, json_each(p.body, '$.nodes') j
-            WHERE j.type = 'object' AND json_type(j.value, '$.id') = 'text'`,
-          [],
-        );
-        const first = walk.pages === 0;
-        const nextCursor = cursorOf(members);
-        const next: TreeWalkState = {
-          cursor: nextCursor ?? null,
-          // Every page of one walk answers the first page's heads; keep the first.
-          seqId: first ? seqId : walk.seqId,
-          userSeq: first ? integerOf(members, 'user_seq') ?? 0 : walk.userSeq,
-          rows: walk.rows + written.changes,
-          pages: walk.pages + 1,
-          startedAt: walk.startedAt,
-        };
-        await this.bulk.runAsync('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', [
-          'tree.walk',
-          JSON.stringify(next),
-        ]);
-        return { rows: written.changes, nextCursor, walk: next };
+        // The rows, then the walk's new position computed from the body and the
+        // position before it (`changes()` is the row count of the insert above).
+        // Every page of one walk answers the first page's heads; the first is kept.
+        await this.bulkWrite(`
+          INSERT OR REPLACE INTO nodes (id, parent_id, is_folder, is_trashed, version_number, storage_pool_id, req, data)
+            SELECT json_extract(j.value, '$.id'), json_extract(j.value, '$.parent_id'),
+                   COALESCE(json_extract(j.value, '$.is_folder'), 0),
+                   COALESCE(json_extract(j.value, '$.is_trashed'), 0),
+                   json_extract(j.value, '$.version_number'), json_extract(j.value, '$.storage_pool_id'),
+                   json_type(j.value, '$.file_request_id') = 'text', j.value
+              FROM temp.mirror_page p, json_each(p.body, '$.nodes') j
+             WHERE j.type = 'object' AND json_type(j.value, '$.id') = 'text';
+          INSERT OR REPLACE INTO meta (k, v)
+            SELECT 'tree.walk', json_object(
+                     'cursor', json_extract(p.body, '$.next_cursor'),
+                     'seqId', CASE WHEN json_extract(w.v, '$.pages') = 0
+                                   THEN json_extract(p.body, '$.seq_id') ELSE json_extract(w.v, '$.seqId') END,
+                     'userSeq', CASE WHEN json_extract(w.v, '$.pages') = 0
+                                     THEN COALESCE(json_extract(p.body, '$.user_seq'), 0) ELSE json_extract(w.v, '$.userSeq') END,
+                     'rows', json_extract(w.v, '$.rows') + changes(),
+                     'pages', json_extract(w.v, '$.pages') + 1,
+                     'startedAt', json_extract(w.v, '$.startedAt'))
+              FROM temp.mirror_page p, meta w WHERE w.k = 'tree.walk';`);
+        const walk = readMeta<TreeWalkState>(this.main, 'tree.walk');
+        if (!walk) throw new VaultMirrorError('the snapshot walk was reset while a page was written');
+        return { rows: walk.rows - before.rows, nextCursor: cursorOf(members), walk };
       } finally {
         await this.unstagePage();
       }
@@ -740,28 +756,26 @@ export class VaultMirror {
    * position, one commit). `body` is parsed by SQLite, never by JS.
    */
   ingestMediaPage(body: string): Promise<MediaPageResult> {
-    return this.bulkTransaction(async () => {
-      const walk = readMeta<MediaWalkState>(this.main, 'media.walk');
-      if (!walk) throw new VaultMirrorError('no media walk in progress');
+    return this.queueBulk(async () => {
+      const before = readMeta<MediaWalkState>(this.main, 'media.walk');
+      if (!before) throw new VaultMirrorError('no media walk in progress');
       try {
         const members = await this.stagePage(body);
         if (member(members, 'files')?.type !== 'array') throw new VaultMirrorError('not a media page');
-        const written = await this.bulk.runAsync(mediaUpsertSql("json_each(p.body, '$.files')"), [walk.gen]);
-        const version = integerOf(members, 'version');
-        const nextCursor = cursorOf(members);
-        const next: MediaWalkState = {
-          ...walk,
-          cursor: nextCursor ?? null,
-          rows: walk.rows + written.changes,
-          pages: walk.pages + 1,
-          version: walk.pages === 0 ? version : walk.version,
-        };
-        await this.bulk.runAsync('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', [
-          'media.walk',
-          JSON.stringify(next),
-        ]);
+        await this.bulkWrite(`
+          ${mediaUpsertSql("json_each(p.body, '$.files')")};
+          INSERT OR REPLACE INTO meta (k, v)
+            SELECT 'media.walk', json_set(w.v,
+                     '$.cursor', json_extract(p.body, '$.next_cursor'),
+                     '$.rows', json_extract(w.v, '$.rows') + changes(),
+                     '$.pages', json_extract(w.v, '$.pages') + 1,
+                     '$.version', CASE WHEN json_extract(w.v, '$.pages') = 0
+                                       THEN json_extract(p.body, '$.version') ELSE json_extract(w.v, '$.version') END)
+              FROM temp.mirror_page p, meta w WHERE w.k = 'media.walk';`);
+        const walk = readMeta<MediaWalkState>(this.main, 'media.walk');
+        if (!walk) throw new VaultMirrorError('the media walk was reset while a page was written');
         this.mediaRevision += 1;
-        return { rows: written.changes, nextCursor, version, walk: next };
+        return { rows: walk.rows - before.rows, nextCursor: cursorOf(members), version: integerOf(members, 'version'), walk };
       } finally {
         await this.unstagePage();
       }
@@ -773,20 +787,22 @@ export class VaultMirror {
    * the paged form). `rowsJson` is a JSON array of row objects.
    */
   ingestMediaRows(rowsJson: string): Promise<MediaWalkState> {
-    return this.bulkTransaction(async () => {
-      const walk = readMeta<MediaWalkState>(this.main, 'media.walk');
-      if (!walk) throw new VaultMirrorError('no media walk in progress');
+    return this.queueBulk(async () => {
+      if (!readMeta<MediaWalkState>(this.main, 'media.walk')) throw new VaultMirrorError('no media walk in progress');
       try {
-        await this.bulk.execAsync('DELETE FROM temp.mirror_page');
-        await this.bulk.runAsync('INSERT INTO temp.mirror_page (body) VALUES (?)', [rowsJson]);
-        const written = await this.bulk.runAsync(mediaUpsertSql('json_each(p.body)'), [walk.gen]);
-        const next: MediaWalkState = { ...walk, rows: walk.rows + written.changes, pages: walk.pages + 1 };
-        await this.bulk.runAsync('INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)', [
-          'media.walk',
-          JSON.stringify(next),
-        ]);
+        const members = await this.stagePage(rowsJson);
+        void members;
+        await this.bulkWrite(`
+          ${mediaUpsertSql('json_each(p.body)')};
+          INSERT OR REPLACE INTO meta (k, v)
+            SELECT 'media.walk', json_set(w.v,
+                     '$.rows', json_extract(w.v, '$.rows') + changes(),
+                     '$.pages', json_extract(w.v, '$.pages') + 1)
+              FROM meta w WHERE w.k = 'media.walk';`);
+        const walk = readMeta<MediaWalkState>(this.main, 'media.walk');
+        if (!walk) throw new VaultMirrorError('the media walk was reset while rows were written');
         this.mediaRevision += 1;
-        return next;
+        return walk;
       } finally {
         await this.unstagePage();
       }
@@ -1017,10 +1033,11 @@ export class VaultMirror {
   }
 }
 
-/** Upsert listing rows from the staged body; `?1` is the walk generation. */
+/** Upsert listing rows from the staged body under the generation of the walk in progress. */
 function mediaUpsertSql(source: string): string {
   return `INSERT OR REPLACE INTO media (id, created_at, gen, data)
-    SELECT json_extract(j.value, '$.id'), COALESCE(json_extract(j.value, '$.created_at'), ''), ?1, j.value
-      FROM temp.mirror_page p, ${source} j
-     WHERE j.type = 'object' AND json_type(j.value, '$.id') = 'text'`;
+    SELECT json_extract(j.value, '$.id'), COALESCE(json_extract(j.value, '$.created_at'), ''),
+           json_extract(w.v, '$.gen'), j.value
+      FROM temp.mirror_page p, meta w, ${source} j
+     WHERE w.k = 'media.walk' AND j.type = 'object' AND json_type(j.value, '$.id') = 'text'`;
 }

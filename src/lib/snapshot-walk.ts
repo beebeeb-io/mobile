@@ -176,6 +176,10 @@ export async function walkSnapshotIntoMirror(deps: SnapshotWalkDeps): Promise<Sn
       }
     }
     walk = page.walk;
+    // A page arrived whole: the connection carries this size, so try the next
+    // size up (a page shrunk for one bad minute must not stay small for the
+    // other 300,000 rows).
+    if (limit < SNAPSHOT_PAGE_LIMIT) limit = Math.min(SNAPSHOT_PAGE_LIMIT, limit * 2);
     deps.onPage?.(walk);
     // `undefined`: a server without the paged form answered the whole tree in this one body.
     if (page.nextCursor === null || page.nextCursor === undefined) break;

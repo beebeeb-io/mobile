@@ -41,9 +41,18 @@ export function computeFreshnessLine(input: {
   /** Last successful refresh or sync catch-up, epoch ms; null if none yet. */
   lastFreshAt: number | null;
   now: number;
+  /**
+   * Rows of the first read of the file tree stored so far (0: none running).
+   * On a large account that read takes a minute; the line then says what is
+   * happening instead of "Reconnecting…", which it is not.
+   */
+  firstReadRows?: number;
 }): FreshnessLine | null {
   const { online, syncStatus, lastFreshAt, now } = input;
   if (!online) return { kind: 'offline', text: 'Offline · showing saved list' };
+  if ((input.firstReadRows ?? 0) > 0 && syncStatus !== 'connected') {
+    return { kind: 'reconnecting', text: `Reading your files… ${(input.firstReadRows ?? 0).toLocaleString()} so far` };
+  }
   if (syncStatus === 'reconnecting' || syncStatus === 'connecting' || syncStatus === 'disconnected') {
     return { kind: 'reconnecting', text: 'Reconnecting…' };
   }

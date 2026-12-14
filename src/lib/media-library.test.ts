@@ -531,6 +531,34 @@ describe('staying current without downloading again', () => {
     expect(h.fetched).toEqual([]);
   });
 
+  test('an own upload is listed at the date the photo was taken, not at the upload', async () => {
+    const t = openTestMirror();
+    open.push(t);
+    const server = fakeListing(listingRows(3));
+    const library = createMediaLibrary({
+      mirror: () => t.mirror,
+      readListing: server.readListing,
+      classifyOwn: async (ids) => new Map(ids.map((id) => [id, true])),
+      ownTakenAt: async (ids) => new Map(ids.filter((id) => id === 'old-photo').map((id) => [id, '2019-06-01 12:00:00'])),
+      fetchFile: async () => {
+        throw apiError(404);
+      },
+      now: () => Date.UTC(2026, 11, 14),
+      sleep: async () => {},
+    });
+    await whole(library);
+    // The tree got both files from their sync ops, stamped "now".
+    t.mirror.putNode(mirrorNode('old-photo', { created_at: '2026-12-14T00:00:00.000Z' }));
+    t.mirror.putNode(mirrorNode('no-record', { created_at: '2026-12-14T00:00:00.000Z' }));
+    library.noteRemoteOp({ seq_id: 1, op_type: 'file_create', payload: { id: 'old-photo' }, created_at: '' });
+    library.noteRemoteOp({ seq_id: 2, op_type: 'file_create', payload: { id: 'no-record' }, created_at: '' });
+    await library.settled();
+    const rows = (await library.load()).rows;
+    // The 2019 photo sorts last; the one without a record keeps the op's date and sorts first.
+    expect(rows.map((r) => r.id)).toEqual(['no-record', 'p-00000', 'p-00001', 'p-00002', 'old-photo']);
+    expect(rows[4].created_at.startsWith('2019-06-01')).toBe(true);
+  });
+
   test('a file from another device is looked up by id; only media is listed', async () => {
     const { server, h } = await loaded(1);
     h.files.set('theirs', mediaRow('theirs', '2026-07-01T00:00:00+00:00'));

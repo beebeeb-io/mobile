@@ -182,6 +182,29 @@ describe('walkSnapshotIntoMirror', () => {
     expect(again.nodeCount()).toBe(30);
   });
 
+  test('a page shrunk after failures grows back once pages arrive again', async () => {
+    const h = harness(40_000, 5_000);
+    const deps = h.deps();
+    const real = deps.mirror.fetchSnapshotPage;
+    let failures = 4;
+    deps.mirror.fetchSnapshotPage = async (cursor, limit) => {
+      if (cursor !== null && failures > 0) {
+        failures -= 1;
+        h.server.calls.push({ cursor, limit });
+        throw apiError(0);
+      }
+      return real(cursor, limit);
+    };
+    const result = await walkSnapshotIntoMirror(deps);
+    expect(result.rows).toBe(40_000);
+    const limits = h.server.calls.map((c) => c.limit);
+    // Full size, the same page four times while it fails (halved from the second failure on), then growing back.
+    expect(limits.slice(0, 5)).toEqual([5_000, 5_000, 5_000, 2_500, 1_250]);
+    expect(limits[5]).toBe(625);
+    expect(limits.slice(6, 10)).toEqual([1_250, 2_500, 5_000, 5_000]);
+    expect(h.t.mirror.nodeCount()).toBe(40_000);
+  });
+
   test('too many 429s in a row pause the walk', async () => {
     const h = harness(10, 10);
     h.server.fail(...Array.from({ length: SNAPSHOT_MAX_BUSY_WAITS + 1 }, () => () => apiError(429, { retryAfterSeconds: 1 })));

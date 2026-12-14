@@ -1445,10 +1445,13 @@ function FreshnessLine({
   status,
   syncedAt,
   fetchedAt,
+  firstReadRows,
 }: {
   status: ConnectionStatus;
   syncedAt: number | null;
   fetchedAt: number | null;
+  /** Rows of the first tree read stored so far; 0 when none is running. */
+  firstReadRows: number;
 }) {
   const { colors: c } = useTheme();
   const [online, setOnline] = useState(true);
@@ -1469,6 +1472,7 @@ function FreshnessLine({
     syncStatus: status,
     lastFreshAt: Math.max(fetchedAt ?? 0, syncedAt ?? 0) || null,
     now,
+    firstReadRows,
   });
   if (!line) return null;
   return (
@@ -5732,7 +5736,7 @@ export default function FilesScreen() {
           floating header so the list's top padding and the pull spinner's offset
           (both headerHeight) grow with it instead of being covered. */}
       {!selectMode && !searchActive ? (
-        <FreshnessLine status={sync.status} syncedAt={sync.lastSyncAt} fetchedAt={fetchedAt} />
+        <FreshnessLine status={sync.status} syncedAt={sync.lastSyncAt} fetchedAt={fetchedAt} firstReadRows={sync.walkRows} />
       ) : null}
       </View>{/* end headerArea */}
 
