@@ -673,7 +673,9 @@ async function throwUploadError(
 }
 
 async function headers(auth = true, extra?: Record<string, string>): Promise<RequestHeaders> {
-  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  // Every request names its client (fixall M5): without this the API logged
+  // most of a phone's requests as `client=-`. `extra` still wins below.
+  const h: Record<string, string> = { 'Content-Type': 'application/json', ...mobileClientHeaders() };
   let authSnapshot: RequestAuthSnapshot | null = null;
   if (auth) {
     const generation = sessionGeneration;
