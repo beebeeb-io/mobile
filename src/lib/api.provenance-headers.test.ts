@@ -162,3 +162,49 @@ describe('writer-provenance headers on upload-init calls (1436 — the actual ga
     expect(headerValue(initCall!.init, 'X-Beebeeb-Client-Version')).toBe('1.0.1');
   });
 });
+
+// fixall M5: `request()` built its headers without `mobileClientHeaders()`, so
+// 138 of a phone's 158 requests reached the API log as `client=-` and a
+// client-based log search missed most iOS traffic. Every request() call must
+// name its client, not just sign-in and upload-init.
+describe('client headers on every request() call (fixall M5)', () => {
+  test('an authenticated GET names the client and its version', async () => {
+    store.set('beebeeb_session_token', 'test-token');
+    fetchQueue.push(async () => jsonResponse({ id: 'u1', email: 'test@beebeeb.io' }));
+
+    const { getMe } = await loadFreshApi();
+    await getMe();
+
+    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls[0].url).toContain('/api/v1/auth/me');
+    expect(headerValue(fetchCalls[0].init, 'Authorization')).toBe('Bearer test-token');
+    expect(headerValue(fetchCalls[0].init, 'X-Beebeeb-Client')).toBe('mobile-ios');
+    expect(headerValue(fetchCalls[0].init, 'X-Beebeeb-Client-Version')).toBe('1.0.1');
+  });
+
+  test('an authenticated mutation names the client and its version', async () => {
+    store.set('beebeeb_session_token', 'test-token');
+    fetchQueue.push(async () => jsonResponse({}));
+
+    const { renameFile } = await loadFreshApi();
+    await renameFile('file-1', 'name-cipher');
+
+    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls[0].init.method).toBe('PATCH');
+    expect(headerValue(fetchCalls[0].init, 'X-Beebeeb-Client')).toBe('mobile-ios');
+    expect(headerValue(fetchCalls[0].init, 'X-Beebeeb-Client-Version')).toBe('1.0.1');
+  });
+
+  test('a caller-supplied X-Beebeeb-Client still wins over the default', async () => {
+    store.set('beebeeb_session_token', 'test-token');
+    store.set('beebeeb_device_confirmation_secret', 'secret');
+    fetchQueue.push(async () => jsonResponse({ confirmation_token: 'c', expires_at: new Date().toISOString() }));
+
+    const { confirmDeviceOwnerAction } = await loadFreshApi();
+    await confirmDeviceOwnerAction({ platform: 'android', action: 'empty_trash' });
+
+    const call = fetchCalls.find((c) => c.url.includes('/api/v1/auth/confirm-device-owner'));
+    expect(call).toBeDefined();
+    expect(headerValue(call!.init, 'X-Beebeeb-Client')).toBe('mobile-android');
+  });
+});
