@@ -554,10 +554,12 @@ export class SyncClient {
       this.lastSeq = await loadLastSeq();
       this.pendingOps = await loadPendingOps();
 
+      let loadedSnapshot = false;
       if (this.lastSeq === 0) {
         // Fresh device — load full snapshot.
         const snap = await getSnapshot();
         this.applySnapshot(snap);
+        loadedSnapshot = true;
       } else {
         // Returning device — catch up on missed ops.
         //
@@ -616,6 +618,7 @@ export class SyncClient {
             const snap = await getSnapshot();
             this.tree.clear();
             this.applySnapshot(snap);
+            loadedSnapshot = true;
           }
         }
       }
@@ -625,7 +628,12 @@ export class SyncClient {
       if (this.dirtyParents.size > 0) this.scheduleCachePersist();
       // The provider's original start promise may already have rejected.
       this.emit({ type: 'ready' });
-      void this.openStream();
+      // The snapshot is a paged walk (fixall M3), not one point in time: a row
+      // changed behind the walk's cursor is only in the op log. Pull the log
+      // from the walk's head, then open the stream, as reconnect() does. A
+      // failed pull schedules that reconnect itself: it retries the pull, not
+      // the walk.
+      if (!loadedSnapshot || (await this.catchUp('snapshot'))) void this.openStream();
 
       // Flush any locally-queued ops from a prior session.
       if (this.pendingOps.length > 0) {

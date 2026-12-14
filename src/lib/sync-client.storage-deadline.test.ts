@@ -237,6 +237,7 @@ describe('SyncClient storage deadlines', () => {
   test('a stuck cursor save releases the shared catch-up and allows another pull', async () => {
     const client = new SyncClient();
     await client.start();
+    syncOpsCalls = 0; // ignore start()'s own catch-up from the snapshot's head (fixall M3)
     syncOpsImpl = async () => [{
       seq_id: 2,
       op_type: 'file_create',

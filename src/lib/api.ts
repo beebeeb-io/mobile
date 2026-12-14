@@ -4499,8 +4499,43 @@ export interface StreamTokenResponse {
   expires_at: string;
 }
 
+/** Nodes per `/sync/snapshot` page (the server's maximum). About 5 MB a page, far under the bounded reader's cap. */
+const SNAPSHOT_PAGE_LIMIT = 5000;
+
+/**
+ * The full tree, walked in pages (`?limit=N[&cursor=C]`) until `next_cursor` is
+ * null. The un-paged form answers one body in proportion to the account: on a
+ * 341k-node account it is hundreds of MB, which the bounded reader (32 MB,
+ * 15 s) can never take, so sync never started (fixall M3).
+ *
+ * Every page answers the first page's heads, and a row changed behind the
+ * cursor during the walk is not in it: the caller catches up with
+ * `/sync/ops?since=<seq_id>` afterwards. A walk that does not reach the end
+ * throws; a short tree is never returned.
+ */
 export async function getSnapshot(): Promise<SyncSnapshot> {
-  return request<SyncSnapshot>('GET', '/api/v1/sync/snapshot');
+  const nodes: SyncNode[] = [];
+  let seqId: number | undefined;
+  let cursor: string | null = null;
+  do {
+    const page: { seq_id: number; nodes: SyncNode[]; next_cursor?: string | null } = await request(
+      'GET',
+      `/api/v1/sync/snapshot?limit=${SNAPSHOT_PAGE_LIMIT}` +
+        (cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`),
+    );
+    if (!Number.isSafeInteger(page?.seq_id) || !Array.isArray(page.nodes)) {
+      throw new Error('Sync snapshot page is malformed');
+    }
+    seqId ??= page.seq_id;
+    if (page.seq_id !== seqId) throw new Error('Sync snapshot pages answered different heads');
+    for (const node of page.nodes) nodes.push(node);
+    const next = page.next_cursor;
+    if (next === null) return { seq_id: seqId, nodes };
+    if (typeof next !== 'string' || next === '' || next === cursor) {
+      throw new Error('Sync snapshot walk did not reach the end');
+    }
+    cursor = next;
+  } while (true);
 }
 
 export async function getSyncOps(since: number): Promise<SyncOp[]> {
