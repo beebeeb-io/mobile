@@ -832,6 +832,34 @@ describe('round 11 (review of mobile#182 at de23774e)', () => {
     expect(fetch).toBeGreaterThan(lacks);
   });
 
+  test('fixall M1: a failed identifiers GET falls back to /check, and the Photos banner says when the check is paused', () => {
+    const ready = body(engine, READY_SIG);
+    // Inside rebuildFetch's fetch (so the backed_up probe still runs first),
+    // the GET first, then /check over the rows the map could promote.
+    const [via, orCheck, get, local, check] = order(
+      ready,
+      'return try await PendingUploadServerCheck.rebuildFetch(',
+      'try await PendingUploadServerCheck.identifierMapOrCheck(',
+      'try await self.fetchServerIdentifierMap(',
+      'BackupManifestStore.rebuildCandidateIds(db)',
+      'check: probeSteps.check,',
+    );
+    expect(via).toBeGreaterThan(-1);
+    expect(orCheck).toBeGreaterThan(via);
+    expect(get).toBeGreaterThan(orCheck);
+    expect(local).toBeGreaterThan(get);
+    expect(check).toBeGreaterThan(local);
+    // A confirmed account mismatch signs out; it never falls back.
+    expect(ready).toMatch(/fallsBack: \{ error in\s*if case BackupError\.accountMismatchConfirmed = error \{ return false \}/);
+    // The candidates are exactly the rows applyServerMap can promote.
+    expect(body(readFileSync(join(IOS, 'BackupManifestStore.swift'), 'utf8'), 'static func rebuildCandidateIds(_ db: OpaquePointer) -> [String]? {'))
+      .toMatch(/WHERE staged_file_id IS NULL\s*AND status IN \(\\\(rebuildableStatuses\)\)/);
+    // The banner reads the pause native already reports.
+    const photos = readFileSync(join(import.meta.dir, '../screens/PhotosScreen.tsx'), 'utf8');
+    expect(photos).toMatch(/const \{ isPhotoBackupEnabled, backupProgress, includeVideos, serverCheckPausedReason \} = useBackup\(\);/);
+    expect(photos).toMatch(/\{deviceBannerHint\(backupProgress, serverCheckPausedReason\)\}/);
+  });
+
   test('finding 9: the bulk pass runs before the drain selects a batch, and is requested by drain starts, the BG task and inserts', () => {
     const [ready, bulk, select, check] = order(
       batch,

@@ -261,6 +261,49 @@ enum PendingUploadServerCheck {
     return try await fetch()
   }
 
+  /// fixall M1 (production, 2026-12-14): the rebuild's map, from
+  /// `GET /photo-backup/identifiers` or, when that GET fails, from
+  /// `POST /photo-backup/check`.
+  ///
+  /// The GET returns the device's WHOLE map in one response. On a phone with
+  /// 1,798 backed-up photos that response was cut by the proxy on every try:
+  /// the gate deferred every 30 s for good, no upload ever started, and
+  /// `/check` answered 200 all along. `/check` gives the same association
+  /// (per device, files in the Trash left out, with file ids) for the
+  /// identifiers it is asked about, so asking about every row the map could
+  /// promote (`localIdentifiers`: `BackupManifestStore.rebuildCandidateIds`),
+  /// 500 at a time, yields the map `applyServerMap` needs.
+  ///
+  /// Fail closed as before: a failed chunk throws (a server without
+  /// `backed_up` included), and so does an account change between chunks;
+  /// the gate then defers and no upload starts. The GET's own error is
+  /// rethrown when the fallback cannot run: `fallsBack` refuses it (a
+  /// confirmed account mismatch), the manifest cannot be read, or it holds no
+  /// row to ask about (an answer to nothing is not the server's answer).
+  static func identifierMapOrCheck(
+    identifiers: () async throws -> [String: String],
+    fallsBack: (Error) -> Bool = { _ in true },
+    localIdentifiers: () -> [String]?,
+    check: ([String]) async throws -> [String: String],
+    isStillCurrent: () -> Bool,
+    onFallback: (_ error: Error, _ candidates: Int) -> Void = { _, _ in }
+  ) async throws -> [String: String] {
+    do {
+      return try await identifiers()
+    } catch {
+      guard fallsBack(error), let local = localIdentifiers() else { throw error }
+      let ids = deduplicated(local)
+      guard !ids.isEmpty else { throw error }
+      onFallback(error, ids.count)
+      var map: [String: String] = [:]
+      for chunk in chunks(ids) {
+        guard isStillCurrent() else { throw error }
+        map.merge(try await check(chunk)) { _, new in new }
+      }
+      return map
+    }
+  }
+
   /// Round 13 (item 7): the rebuild needs the server's `backed_up` support
   /// and this process does not know it yet (its probe slot is taken for this
   /// period). A failed fetch: the gate defers with the fetch backoff.

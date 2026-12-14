@@ -405,7 +405,16 @@ func runRebuildGate(_ handle: BackupManifestHandle, ticket: ManifestWriteFence.T
         backedUpSupported: { state.support.supported },
         takeProbeSlot: { state.support.takeProbeSlot(now: probeClock) },
         probe: { _ = try await probeSteps.check([PendingUploadServerCheck.capabilityProbeIdentifier]) },
-        fetch: { try await c.identifierMap() }
+        fetch: {
+          // fixall M1: the engine's fetch, through the REAL
+          // `identifierMapOrCheck` (the map from /check when the GET fails).
+          try await PendingUploadServerCheck.identifierMapOrCheck(
+            identifiers: { try await c.identifierMap() },
+            localIdentifiers: { BackupManifestStore.rebuildCandidateIds(handle.db!) },
+            check: probeSteps.check,
+            isStillCurrent: { true }
+          )
+        }
       )
     },
     isStillCurrent: { true },
@@ -1074,6 +1083,109 @@ do {
   _ = checkBatch(handle, ticket: ticket, candidates: [Candidate(id: "w1", staged: false)], state: state, device: "")
   expect(state.pause.stopReason == ServerCheckPause.noDeviceIdMessage, "n11: no device id pauses with its reason")
   expect(PendingUploadServerCheck.backoff(for: .noDeviceId, consecutiveFailures: 1) == 30, "n11: and backs off 30 s (was nil: a 5 s spin)")
+}
+
+// MARK: - (o) fixall M1: the identifiers GET fails, /check answers
+
+// Production, 2026-12-14: the identifiers GET of a phone with 1,798 backed-up
+// photos was cut by the proxy on every try, the gate deferred every 30 s for
+// good and no upload ever started, while `POST /photo-backup/check` answered
+// 200. The rebuild now takes the same map from /check, 500 local identifiers
+// at a time. Fail closed as before: no map, no upload.
+do {
+  resetServer()
+  let (handle, db) = manifest("o-fallback")
+  let ticket = handle.writeFence.issue(for: accountA)!
+  let ids = (0..<1_203).map { "o\($0)" }
+  expect(insert(db, ids), "o0: the scan inserted 1,203 rows")
+  for i in 0..<700 { onServer("o\(i)", "f-o\(i)") }
+  onServer("o700", "f-o700", trashed: true)
+  exec(db, "UPDATE backup_assets SET status = 'failed' WHERE local_asset_id = 'o1'")
+  exec(db, "UPDATE backup_assets SET staged_file_id = 'staged-1' WHERE local_asset_id = 'o2'")
+  let cut = Reply(status: 502, headers: [:], body: Data())
+  server.with { $0.failing = [idsPath: cut] }
+  let state = EngineState()
+  let gate = runRebuildGate(handle, ticket: ticket, alreadyReady: false, state: state)
+  // o2 is staged: not asked about, not promoted (it resumes its own upload).
+  expect(gate == .ready(rebuilt: true, promoted: 699, keptApplied: 0), "o1: the gate rebuilds from /check when the identifiers GET fails (got \(String(describing: gate)))")
+  expect(status(db, "o0") == "uploaded" && remote(db, "o0") == "f-o0" && marked(db, "o0"), "o2: a hit is uploaded with the server's file id")
+  expect(status(db, "o1") == "uploaded", "o3: a failed row the server has is promoted too")
+  expect(status(db, "o2") == "pending_upload", "o4: a staged row is left alone")
+  expect(status(db, "o700") == "pending_upload", "o5: a file in the Trash is not a backup")
+  expect(status(db, "o1202") == "pending_upload", "o6: a photo the server lacks stays queued")
+  let checks = server.requests(checkPath)
+  // 1 capability probe, then 1,202 candidates in chunks of 500.
+  expect(checks.map(\.checkCount) == [1, 500, 500, 202], "o7: 500 identifiers per /check (got \(checks.map(\.checkCount)))")
+  expect(server.requests(idsPath).count == 1, "o8: one identifiers GET, not a retry loop")
+  expect(state.pause.stopReason == nil, "o9: no pause")
+
+  // Fail closed: the GET fails and one /check chunk fails -> deferred, nothing promoted.
+  resetServer()
+  let (h2, db2) = manifest("o-fallback-fails")
+  let t2 = h2.writeFence.issue(for: accountA)!
+  expect(insert(db2, ["q1", "q2"]), "o10: rows")
+  onServer("q1", "f-q1")
+  let st2 = EngineState()
+  st2.support.note(supported: true)
+  server.with { $0.failing = [idsPath: cut, checkPath: cut] }
+  let g2 = runRebuildGate(h2, ticket: t2, alreadyReady: false, state: st2)
+  expect(g2 == .deferred(.fetchFailed), "o11: both routes failing still defers (got \(String(describing: g2)))")
+  expect(status(db2, "q1") == "pending_upload", "o12: nothing promoted")
+  expect(st2.pause.stopReason == ServerCheckPause.checkFailedMessage, "o13: and the pause says why")
+
+  // A server without backed_up answers the fallback: still fail closed.
+  server.with { $0.failing = [idsPath: cut]; $0.task2036 = false }
+  let g3 = runRebuildGate(h2, ticket: t2, alreadyReady: false, state: st2)
+  expect(g3 == .deferred(.fetchFailed) && status(db2, "q1") == "pending_upload", "o14: /check without backed_up builds no map (got \(String(describing: g3)))")
+
+  // The pure function: what does not fall back.
+  struct Boom: Error {}
+  func viaFallback(
+    fallsBack: @escaping (Error) -> Bool = { _ in true }, local: [String]?, current: Bool = true,
+    asked: Box<Int> = Box<Int>()
+  ) -> Result<[String: String], Error>? {
+    runBounded {
+      do {
+        return .success(try await PendingUploadServerCheck.identifierMapOrCheck(
+          identifiers: { throw Boom() },
+          fallsBack: fallsBack,
+          localIdentifiers: { local },
+          check: { chunk in
+            asked.set((asked.get() ?? 0) + 1)
+            return Dictionary(uniqueKeysWithValues: chunk.map { ($0, "f-" + $0) })
+          },
+          isStillCurrent: { current }
+        ))
+      } catch {
+        return .failure(error)
+      }
+    }
+  }
+  func threwBoom(_ r: Result<[String: String], Error>?) -> Bool {
+    if case let .failure(error)? = r { return error is Boom }
+    return false
+  }
+  let asked = Box<Int>()
+  if case let .success(map)? = viaFallback(local: ["x", "y", "x", ""], asked: asked) {
+    expect(map == ["x": "f-x", "y": "f-y"] && asked.get() == 1, "o15: the map from /check, identifiers deduplicated")
+  } else {
+    expect(false, "o15: the map from /check")
+  }
+  expect(threwBoom(viaFallback(fallsBack: { _ in false }, local: ["x"])), "o16: an error that must not fall back (account mismatch) is rethrown")
+  expect(threwBoom(viaFallback(local: nil)), "o17: an unreadable manifest rethrows the fetch error")
+  expect(threwBoom(viaFallback(local: [])), "o18: nothing to ask about is not an answer: the fetch error stands")
+  let askedGone = Box<Int>()
+  expect(threwBoom(viaFallback(local: ["x"], current: false, asked: askedGone)) && askedGone.get() == nil, "o19: no /check once the account changed")
+  // The GET answering is the only request.
+  resetServer()
+  let (h4, db4) = manifest("o-get-ok")
+  let t4 = h4.writeFence.issue(for: accountA)!
+  expect(insert(db4, ["r1"]), "o20: row")
+  onServer("r1", "f-r1")
+  let st4 = EngineState()
+  st4.support.note(supported: true)
+  let g4 = runRebuildGate(h4, ticket: t4, alreadyReady: false, state: st4)
+  expect(g4 == .ready(rebuilt: true, promoted: 1, keptApplied: 0) && server.requests(checkPath).isEmpty, "o21: a GET that answers sends no /check")
 }
 
 // MARK: - (k) round 11 finding 2: no request ever reached GET /files/index

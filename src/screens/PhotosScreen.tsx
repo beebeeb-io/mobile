@@ -21,6 +21,7 @@ import {
 import * as FileSystem from 'expo-file-system/legacy';
 import { gatedPlaintextWrite } from '../lib/plaintext-gate';
 import { photosNoun } from '../lib/device-copy';
+import { deviceBannerHint } from '../lib/device-banner-hint';
 import {
   PinchGestureHandler,
   State,
@@ -509,7 +510,7 @@ function findPhotoItemIndex(items: PhotoListItem[], photoId: string): number {
 // ---------------------------------------------------------------------------
 
 function DevicePhotosBanner() {
-  const { isPhotoBackupEnabled, backupProgress, includeVideos } = useBackup();
+  const { isPhotoBackupEnabled, backupProgress, includeVideos, serverCheckPausedReason } = useBackup();
   const { colors: c } = useTheme();
   const { fontScale } = useWindowDimensions();
   const accessibilityLayout = fontScale >= 1.3;
@@ -591,7 +592,7 @@ function DevicePhotosBanner() {
         {mediaCountText} on device
       </Text>
       <Text style={[styles.deviceBannerHint, { color: c.ink3 }]}>
-        {backupProgress.completed.toLocaleString()} backed up
+        {deviceBannerHint(backupProgress, serverCheckPausedReason)}
       </Text>
     </View>
   );
