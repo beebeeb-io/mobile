@@ -24,6 +24,7 @@ import { notePlaintextPathCreated } from './plaintext-storage';
 import { invalidateCachedThumbnail } from './thumbnail-cache';
 import { invalidateInMemoryThumbCache } from './thumbnail';
 import { onAssociationCleared } from './thumbnail-events';
+import { failureBackoffMs } from './failure-backoff';
 
 let ThumbnailServiceNative: {
   setLocalIdentifierMap?: (map: Record<string, string>) => Promise<void>;
@@ -69,6 +70,20 @@ interface PersistedMap {
 let inMemoryMap: Record<string, string> = {};
 let isReady = false;
 let inflightFetch: Promise<void> | null = null;
+
+// fixall C2 (2026-12-14): iOS 262 asked for the map three times in five
+// seconds (app start, the Photos tab, a second mount) while every answer was
+// cut off mid-body. After a failed refresh no request starts before
+// `refreshNotBefore`: 30 s, doubling per consecutive failure up to 5 minutes,
+// never shorter than a 429's Retry-After. The map already loaded keeps
+// answering. A success, and sign-out, end the wait.
+export const IDENTIFIER_MAP_FAILURE_BACKOFF_MS = 30_000;
+export const IDENTIFIER_MAP_FAILURE_BACKOFF_MAX_MS = 5 * 60_000;
+let refreshFailures = 0;
+let refreshNotBefore = 0;
+/** Bumped at sign-out, so a refresh that settles after it leaves no backoff
+ *  behind for the next account. */
+let refreshGeneration = 0;
 
 /** Quick synchronous lookup once the map has been hydrated. */
 export function getLocalIdentifier(fileId: string): string | null {
@@ -120,9 +135,15 @@ export async function initLocalIdentifierMap(): Promise<void> {
  */
 export async function refreshLocalIdentifierMap(): Promise<void> {
   if (inflightFetch) return inflightFetch;
+  if (Date.now() < refreshNotBefore) return;
+  const generation = refreshGeneration;
   inflightFetch = (async () => {
     try {
       const next = await fetchPhotoBackupIdentifierMap();
+      if (generation === refreshGeneration) {
+        refreshFailures = 0;
+        refreshNotBefore = 0;
+      }
       // Files that are NEWLY PhotoKit-backed (weren't in the map before, are
       // now) probably have a poisoned encrypted-blob cache from before the
       // PhotoKit short-circuit landed. Drop those cache entries so the
@@ -149,6 +170,15 @@ export async function refreshLocalIdentifierMap(): Promise<void> {
       // photo grid will fall through to the encrypted-blob path for any
       // unknown file_id, which is the correct behaviour.
       console.warn('[local-identifier-map] refresh failed', err);
+      if (generation === refreshGeneration) {
+        refreshFailures += 1;
+        refreshNotBefore =
+          Date.now() +
+          failureBackoffMs(refreshFailures, err, {
+            baseMs: IDENTIFIER_MAP_FAILURE_BACKOFF_MS,
+            maxMs: IDENTIFIER_MAP_FAILURE_BACKOFF_MAX_MS,
+          });
+      }
     } finally {
       inflightFetch = null;
     }
@@ -233,6 +263,9 @@ export async function removeLocalIdentifier(fileId: string): Promise<void> {
 export async function clearLocalIdentifierMap(): Promise<void> {
   inMemoryMap = {};
   isReady = false;
+  refreshGeneration += 1;
+  refreshFailures = 0;
+  refreshNotBefore = 0;
   try {
     await FileSystem.deleteAsync(STORAGE_FILE, { idempotent: true });
   } catch {

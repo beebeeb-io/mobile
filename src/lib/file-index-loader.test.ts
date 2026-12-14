@@ -106,10 +106,89 @@ describe('createFileIndexLoader', () => {
     expect(calls.length).toBe(3);
   });
 
-  test('a failed request is not remembered: the next call asks again', async () => {
+  // fixall C2 (2026-12-14): iOS 262 asked GET /files/index 4 times in 9 minutes
+  // while every answer was cut off; each one cost the database a 4 s walk of a
+  // 341k-row vault. A failed request now opens a backoff window.
+  test('a failed request with no cache rejects, and the next call inside the backoff makes no request', async () => {
     failNext = new Error('offline');
     await expect(loader.load()).rejects.toThrow('offline');
+    expect(calls.length).toBe(1);
+    clock += 29_999;
+    await expect(loader.load()).rejects.toThrow('offline');
+    await expect(loader.load({ force: true })).rejects.toThrow('offline');
+    expect(calls.length).toBe(1);
+    clock += 1;
+    const out = await loader.load();
+    expect(out.source).toBe('network');
+    expect(calls.length).toBe(2);
+  });
+
+  test('a failed request keeps the cached listing for a screen instead of an error', async () => {
     await loader.load();
+    clock += WINDOW;
+    failNext = new Error('connection lost');
+    const out = await loader.load();
+    expect(out.source).toBe('cache');
+    expect(out.files.map((f) => f.id)).toEqual(['a', 'b']);
+    expect(calls.length).toBe(2);
+    // Inside the backoff: the cache again, and no request.
+    clock += 10_000;
+    const again = await loader.load({ revalidateUnclassified: true });
+    expect(again.source).toBe('cache');
+    expect(again.files.map((f) => f.id)).toEqual(['a', 'b']);
+    expect(calls.length).toBe(2);
+  });
+
+  test('a forced caller never gets the stale cache: it rejects, without a request inside the backoff', async () => {
+    await loader.load();
+    failNext = new Error('connection lost');
+    await expect(loader.load({ force: true })).rejects.toThrow('connection lost');
+    expect(calls.length).toBe(2);
+    await expect(loader.load({ force: true })).rejects.toThrow('connection lost');
+    expect(calls.length).toBe(2);
+  });
+
+  test('the backoff doubles per consecutive failure and is capped at the revalidation window', async () => {
+    const waits = [30_000, 60_000, 120_000, 240_000, 300_000, 300_000];
+    let expected = 0;
+    for (const wait of waits) {
+      failNext = new Error('offline');
+      await expect(loader.load()).rejects.toThrow('offline');
+      expected += 1;
+      expect(calls.length).toBe(expected);
+      clock += wait - 1;
+      await expect(loader.load()).rejects.toThrow('offline');
+      expect(calls.length).toBe(expected);
+      clock += 1;
+    }
+    // A success ends the ladder: the next failure waits 30 s again.
+    await loader.load();
+    clock += WINDOW;
+    failNext = new Error('offline');
+    await loader.load();
+    const before = calls.length;
+    clock += 30_000;
+    expect((await loader.load()).source).toBe('network');
+    expect(calls.length).toBe(before + 1);
+  });
+
+  test("a 429's Retry-After longer than the backoff is waited out", async () => {
+    failNext = Object.assign(new Error('busy'), { status: 429, retryAfterSeconds: 90 });
+    await expect(loader.load()).rejects.toThrow('busy');
+    clock += 89_999;
+    await expect(loader.load()).rejects.toThrow('busy');
+    expect(calls.length).toBe(1);
+    clock += 1;
+    await loader.load();
+    expect(calls.length).toBe(2);
+  });
+
+  test('the backoff belongs to its account: a cleared cache (sign-out) asks at once', async () => {
+    failNext = new Error('offline');
+    await expect(loader.load()).rejects.toThrow('offline');
+    generation += 1;
+    const out = await loader.load();
+    expect(out.source).toBe('network');
     expect(calls.length).toBe(2);
   });
 

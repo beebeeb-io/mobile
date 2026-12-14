@@ -70,6 +70,20 @@ import { ingestTree } from './shared-folder-tree';
  *   - A row the server confirms it does not list (hash unchanged) is
  *     remembered as acknowledged, so it cannot make every focus ask again.
  *
+ * Failed requests (fixall C2, 2026-12-14): iOS 262 asked four times in nine
+ * minutes while every answer was cut off mid-body, each a 4 s walk of a
+ * 341k-row vault in the database.
+ *   - A failed request opens a backoff (`FILE_INDEX_FAILURE_BACKOFF_MS`,
+ *     doubling per consecutive failure up to the revalidation window, and
+ *     never shorter than a 429's `Retry-After`). Inside it no request starts,
+ *     forced or not; the first success ends it. It belongs to its epoch.
+ *   - A caller that did not force gets the cached listing (`source: 'cache'`)
+ *     instead of the rejection, both when its request failed and inside the
+ *     backoff: a screen keeps its rows. With no cache it rejects as before.
+ *   - A forced caller always rejects (it needs the current server list: the
+ *     backup reconcile prunes against it), inside the backoff with the error
+ *     that opened it.
+ *
  * `file-index-loader.guard.test.ts` keeps `getFileIndex` from being called
  * anywhere else.
  */
@@ -92,9 +106,13 @@ import {
   type AccountEpoch,
 } from './account-epoch';
 import { classifyOwnUploads } from './upload-classification';
+import { failureBackoffMs } from './failure-backoff';
 
 /** At most one /files/index request starts per window, unless forced. */
 export const FILE_INDEX_REVALIDATE_MS = 5 * 60_000;
+/** The wait after the first failed request; doubles per consecutive failure,
+ *  up to `FILE_INDEX_REVALIDATE_MS`. */
+export const FILE_INDEX_FAILURE_BACKOFF_MS = 30_000;
 
 export interface FileIndexLoadOptions {
   /** Ask the server even inside the revalidation window (explicit refresh). */
@@ -162,6 +180,14 @@ interface LastCheck {
    *  unchanged) confirmed it does not list: not "new", never revalidated
    *  for again. */
   acknowledged: Set<string>;
+}
+
+/** The last request failed: no request starts before `until`. */
+interface FailedCheck {
+  until: number;
+  consecutive: number;
+  epoch: Epoch;
+  error: unknown;
 }
 
 interface InFlight {
@@ -234,6 +260,7 @@ function isUnclassifiedFile(row: FileEntry): boolean {
 export function createFileIndexLoader(deps: LoaderDeps) {
   let inFlight: InFlight | null = null;
   let last: LastCheck | null = null;
+  let failed: FailedCheck | null = null;
   const cacheOperationDeadlineMs = deps.cacheOperationDeadlineMs ?? DEFAULT_CACHE_OPERATION_DEADLINE_MS;
 
   async function loadCacheBestEffort(): Promise<CachedFileIndex | null> {
@@ -264,9 +291,40 @@ export function createFileIndexLoader(deps: LoaderDeps) {
     if (!sameEpoch(epoch, epochNow())) throw new StaleAccountError('file index');
   }
 
-  /** Forget another epoch's window (its server rows). */
+  /** Forget another epoch's window (its server rows) and its backoff. */
   function dropOtherEpochWindow(epoch: Epoch): void {
     if (last && !sameEpoch(last.epoch, epoch)) last = null;
+    if (failed && !sameEpoch(failed.epoch, epoch)) failed = null;
+  }
+
+  /** The server did not answer `epoch`'s request: open (or lengthen) the backoff. */
+  function noteFailure(epoch: Epoch, error: unknown): void {
+    if (!sameEpoch(epoch, epochNow())) return;
+    const consecutive = (failed && sameEpoch(failed.epoch, epoch) ? failed.consecutive : 0) + 1;
+    const wait = failureBackoffMs(consecutive, error, {
+      baseMs: FILE_INDEX_FAILURE_BACKOFF_MS,
+      maxMs: deps.revalidateMs,
+    });
+    failed = { until: deps.now() + wait, consecutive, epoch, error };
+  }
+
+  /** The backoff `epoch` is inside right now, if any. */
+  function backingOff(epoch: Epoch): FailedCheck | null {
+    return failed && sameEpoch(failed.epoch, epoch) && deps.now() < failed.until ? failed : null;
+  }
+
+  /** The cached listing for a caller whose request failed or was not sent
+   *  (backoff). Null when there is no cache: the caller then gets the error. */
+  async function cachedListing(
+    epoch: Epoch,
+    preloaded: CachedFileIndex | null | undefined,
+  ): Promise<FileIndexLoadResult | null> {
+    const cached = preloaded !== undefined ? preloaded : await loadCacheBestEffort();
+    assertCurrent(epoch);
+    if (!cached) return null;
+    const check = last && sameEpoch(last.epoch, epoch) && last.hash === cached.hash ? last : null;
+    const { rows } = await classifyRows(epoch, check ? rowsFor(cached, check) : cached.files);
+    return { files: rows, hash: cached.hash, source: 'cache' };
   }
 
   /** The in-flight request a caller of `epoch` may share: only one that
@@ -329,7 +387,15 @@ export function createFileIndexLoader(deps: LoaderDeps) {
   async function revalidate(epoch: Epoch, preloaded: CachedFileIndex | null | undefined): Promise<FileIndexLoadResult> {
     const cached = preloaded !== undefined ? preloaded : await loadCacheBestEffort();
     assertCurrent(epoch);
-    const index = await deps.fetchIndex(cached?.hash);
+    let index: FileIndexResponse;
+    try {
+      index = await deps.fetchIndex(cached?.hash);
+    } catch (error) {
+      noteFailure(epoch, error);
+      throw error;
+    }
+    // The server answered: the backoff (if any) is over.
+    if (failed && sameEpoch(failed.epoch, epoch)) failed = null;
     // Signed out / switched account while the request ran: the answer is the
     // old account's. Reject for every waiter (all of them are of this epoch);
     // never cache it, never remember it.
@@ -380,35 +446,57 @@ export function createFileIndexLoader(deps: LoaderDeps) {
   async function load(options: FileIndexLoadOptions = {}): Promise<FileIndexLoadResult> {
     const epoch = epochNow();
     dropOtherEpochWindow(epoch);
-    const joined = joinable(epoch);
-    if (joined) return joined;
     const preloaded = usablePreloaded(epoch, options.cached, options.cachedEpoch);
-    if (!options.force) {
-      const cached = preloaded !== undefined ? preloaded : await loadCacheBestEffort();
-      // The account may have changed while the cache was read: this caller's
-      // account is gone, so it gets nothing (and nothing is asked of the
-      // server on its behalf under the next account's session).
-      assertCurrent(epoch);
-      // Another caller of this epoch may have started a request meanwhile.
-      const joinedLater = joinable(epoch);
-      if (joinedLater) return joinedLater;
-      const files = freshFromCache(epoch, cached);
-      const check = last;
-      if (files && cached && check) {
-        const { rows, unknown } = await classifyRows(epoch, files);
-        // Round 4: a new file row nobody here can classify. The caller needs
-        // the server's answer for it; ask once (joining any request in flight).
-        if (options.revalidateUnclassified && newSince(check, unknown)) return start(epoch, cached);
-        return { files: rows, hash: cached.hash, source: 'cache' };
+    // A forced caller needs the current server list: it gets the rejection.
+    if (options.force) return joinable(epoch) ?? start(epoch, preloaded);
+    const joined = joinable(epoch);
+    if (joined) return keepCached(epoch, joined, preloaded);
+    const cached = preloaded !== undefined ? preloaded : await loadCacheBestEffort();
+    // The account may have changed while the cache was read: this caller's
+    // account is gone, so it gets nothing (and nothing is asked of the
+    // server on its behalf under the next account's session).
+    assertCurrent(epoch);
+    // Another caller of this epoch may have started a request meanwhile.
+    const joinedLater = joinable(epoch);
+    if (joinedLater) return keepCached(epoch, joinedLater, cached);
+    const files = freshFromCache(epoch, cached);
+    const check = last;
+    if (files && cached && check) {
+      const { rows, unknown } = await classifyRows(epoch, files);
+      // Round 4: a new file row nobody here can classify. The caller needs
+      // the server's answer for it; ask once (joining any request in flight).
+      if (options.revalidateUnclassified && newSince(check, unknown)) {
+        return keepCached(epoch, start(epoch, cached), cached);
       }
-      return start(epoch, cached);
+      return { files: rows, hash: cached.hash, source: 'cache' };
     }
-    return start(epoch, preloaded);
+    return keepCached(epoch, start(epoch, cached), cached);
+  }
+
+  /** fixall C2: a caller that did not force keeps the cached listing when its
+   *  request failed, or was not sent because of the backoff. `cached` is the
+   *  cache this caller already read (undefined: not read yet). */
+  async function keepCached(
+    epoch: Epoch,
+    request: Promise<FileIndexLoadResult>,
+    cached: CachedFileIndex | null | undefined,
+  ): Promise<FileIndexLoadResult> {
+    try {
+      return await request;
+    } catch (error) {
+      if (error instanceof StaleAccountError) throw error;
+      const kept = await cachedListing(epoch, cached);
+      if (kept) return kept;
+      throw error;
+    }
   }
 
   function start(epoch: Epoch, preloaded: CachedFileIndex | null | undefined): Promise<FileIndexLoadResult> {
     const joined = joinable(epoch);
     if (joined) return joined;
+    // The last request failed and its backoff is still running: no request.
+    const backoff = backingOff(epoch);
+    if (backoff) return Promise.reject(backoff.error);
     const promise = revalidate(epoch, preloaded).finally(() => {
       if (inFlight?.promise === promise) inFlight = null;
     });
@@ -421,6 +509,7 @@ export function createFileIndexLoader(deps: LoaderDeps) {
   function reset(): void {
     inFlight = null;
     last = null;
+    failed = null;
   }
 
   /** Test hook: what the loader holds in memory right now. */

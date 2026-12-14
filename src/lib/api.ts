@@ -4499,8 +4499,37 @@ export interface StreamTokenResponse {
   expires_at: string;
 }
 
+/** Nodes per page of the paged snapshot (the server's cap, routes/sync/read.rs). */
+export const SYNC_SNAPSHOT_PAGE_LIMIT = 5000;
+
+/**
+ * GET /api/v1/sync/snapshot — the whole live tree and the head it is at.
+ *
+ * fixall C2 (2026-12-14): asked for in pages (`?limit=N[&cursor=C]`), each its
+ * own short request, instead of the legacy one-body answer. On a 341k-row
+ * vault that one body was cut off every time, and the client asked for all of
+ * it again. The heads are read on the first page and carried in the cursor, so
+ * every page reports the same `seq_id`; a row created behind the cursor
+ * arrives through catch-up from that head. A server without the paged form
+ * ignores `limit` and answers the whole tree with no `next_cursor`: one
+ * request, as before. Any failed page fails the snapshot (no partial tree).
+ */
 export async function getSnapshot(): Promise<SyncSnapshot> {
-  return request<SyncSnapshot>('GET', '/api/v1/sync/snapshot');
+  const base = `/api/v1/sync/snapshot?limit=${SYNC_SNAPSHOT_PAGE_LIMIT}`;
+  const first = await request<SyncSnapshot & { next_cursor?: string | null }>('GET', base);
+  let cursor = first.next_cursor;
+  if (!cursor) return { seq_id: first.seq_id, nodes: first.nodes ?? [] };
+  const nodes: SyncNode[] = first.nodes ?? [];
+  while (cursor) {
+    const page: { nodes?: SyncNode[]; next_cursor?: string | null } = await request(
+      'GET',
+      `${base}&cursor=${encodeURIComponent(cursor)}`,
+    );
+    for (const node of page.nodes ?? []) nodes.push(node);
+    if (page.next_cursor === cursor) throw new Error('Sync snapshot cursor did not advance');
+    cursor = page.next_cursor;
+  }
+  return { seq_id: first.seq_id, nodes };
 }
 
 export async function getSyncOps(since: number): Promise<SyncOp[]> {

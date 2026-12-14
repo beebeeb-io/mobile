@@ -116,9 +116,25 @@ enum ManifestRebuildGate {
     return .ready(rebuilt: false, promoted: 0, keptApplied: kept)
   }
 
-  /// Fixed wait after a failed server fetch (unchanged from round 1: one GET
-  /// per 30 s at most while the server is unreachable).
+  /// The wait after a failed server fetch (round 1: one GET per 30 s at most
+  /// while the server is unreachable). Still the fixed wait of the other
+  /// server steps; the identifiers GET itself now backs off further, see
+  /// `fetchFailureBackoff(consecutiveFailures:)`.
   static let fetchFailureBackoff: TimeInterval = 30
+
+  /// Longest wait between two `GET /photo-backup/identifiers`.
+  static let fetchFailureBackoffCap: TimeInterval = 300
+
+  /// fixall C2 (2026-12-14): the wait after a failed
+  /// `GET /photo-backup/identifiers`. iOS build 262 asked every 30 s for as
+  /// long as the answer was cut off mid-body. Now 30, 60, 120, 240, then 300 s
+  /// for every further consecutive deferral. Never below 30 s, never above
+  /// 300 s. A pass that reaches `.ready` resets the count
+  /// (`NativeBackupEngine.manifestRebuildFailures`).
+  static func fetchFailureBackoff(consecutiveFailures: Int) -> TimeInterval {
+    let n = min(max(consecutiveFailures, 1), 5)
+    return min(fetchFailureBackoffCap, fetchFailureBackoff * TimeInterval(1 << (n - 1)))
+  }
 
   /// Bounded backoff after a failed DATABASE step on the rebuild path (a
   /// writer lock is usually gone within moments): 2, 4, 8, 16, then 30 s for
@@ -138,7 +154,9 @@ enum ManifestRebuildGate {
     switch reason {
     case .accountChanged:
       return nil
-    case .noDeviceId, .fetchFailed, .resolveKeptFailed:
+    case .fetchFailed:
+      return fetchFailureBackoff(consecutiveFailures: consecutiveFailures)
+    case .noDeviceId, .resolveKeptFailed:
       return fetchFailureBackoff
     case .checkFailed, .applyMapFailed, .applyKeptFailed, .resolveKeptStoreFailed:
       return databaseFailureBackoff(consecutiveFailures: consecutiveFailures)
