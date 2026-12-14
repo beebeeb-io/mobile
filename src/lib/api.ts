@@ -42,7 +42,7 @@ import {
   UPLOAD_CONTROL_REQUEST_TIMEOUT_MS,
 } from './fetch-deadline';
 // Task ir-17: response bodies are streamed and bounded, never one native string.
-import { JsonStreamError, readBoundedBodyText, readJsonRowsBody } from './json-stream';
+import { JsonStreamError, readBoundedBodyText, readJsonRowBatches, readJsonRowsBody, type JsonRowBatchesResult } from './json-stream';
 // Task 1594 fix 4: the unlocked key's owner, sent on authenticated mutations.
 import { expectedUserHeaders, isMutatingMethod } from './expected-user';
 // Task 1589 — recognizing a swept v2 upload session + the typed error for a
@@ -697,6 +697,14 @@ async function headers(auth = true, extra?: Record<string, string>): Promise<Req
 export const MAX_RESPONSE_BODY_BYTES = 32 * 1024 * 1024;
 /** ApiError.code of a body above `MAX_RESPONSE_BODY_BYTES` (status 0: callers treat it like a network failure). */
 export const RESPONSE_TOO_LARGE = 'response_too_large';
+/**
+ * ApiError.code of a successful response whose body stopped arriving or is not
+ * a whole document (status 0). Production, 2026-12-14: the connection dropped
+ * at the end of every streamed list and iOS's own text ("The network
+ * connection was lost.") reached the Photos screen.
+ */
+export const RESPONSE_INTERRUPTED = 'response_interrupted';
+const RESPONSE_INTERRUPTED_MESSAGE = 'The connection was lost before the server finished its response. Please try again.';
 
 function cancelBodyQuietly(response: Response): void {
   try {
@@ -726,7 +734,17 @@ async function readBodyWithDeadline<T>(
     if (error instanceof JsonStreamError && (error.code === 'body_too_large' || error.code === 'row_too_large')) {
       throw new ApiError(0, 'The server response was too large to read. Please try again.', RESPONSE_TOO_LARGE);
     }
-    throw error;
+    if (error instanceof ApiError) throw error;
+    const name = (error as { name?: unknown } | null)?.name;
+    // The caller's own cancel, or the account changed: not a failed response.
+    if (name === 'AbortError' || name === 'StaleAccountError') throw error;
+    // The body stopped arriving (a dropped connection, a cut stream) or what
+    // arrived is not a whole document. One typed error, with the app's own
+    // sentence: the transport's text never reaches a screen.
+    const interrupted = new ApiError(0, RESPONSE_INTERRUPTED_MESSAGE, RESPONSE_INTERRUPTED);
+    const delivered = (error as { rowsDelivered?: unknown } | null)?.rowsDelivered;
+    if (typeof delivered === 'number') (interrupted as ApiError & { rowsDelivered?: number }).rowsDelivered = delivered;
+    throw interrupted;
   }
 }
 
@@ -737,7 +755,23 @@ async function boundedResponseJson<T>(
   const text = await readBodyWithDeadline(response, timeoutMs, (register) =>
     readBoundedBodyText(response, MAX_RESPONSE_BODY_BYTES, register),
   );
-  return JSON.parse(text) as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    // A body that is not JSON (a proxy's error page, a cut stream): same typed error.
+    throw new ApiError(0, RESPONSE_INTERRUPTED_MESSAGE, RESPONSE_INTERRUPTED);
+  }
+}
+
+/**
+ * A successful body as text, for callers that hand it on unparsed (a snapshot
+ * page goes into SQLite as it is). Same size cap as every other body.
+ */
+function textBody(timeoutMs: number): (response: Response) => Promise<string> {
+  return (response) =>
+    readBodyWithDeadline(response, timeoutMs, (register) =>
+      readBoundedBodyText(response, MAX_RESPONSE_BODY_BYTES, register),
+    );
 }
 
 /**
@@ -1668,6 +1702,62 @@ export async function getAllImages(): Promise<FileEntry[]> {
 
   const data = await request<ListFilesResponse>('GET', '/api/v1/files/all-images', undefined, true, undefined, undefined, rowListingBody<ListFilesResponse>('files'));
   return data.files;
+}
+
+export interface MediaListingRead {
+  /**
+   * The cursor of the next page; `null` on the last page; `undefined` when the
+   * server does not page (it ignored `limit` and answered the whole listing in
+   * this one body).
+   */
+  nextCursor: string | null | undefined;
+  /** The account's index version when the page was read (paged servers only). */
+  version: number | null;
+  /** Rows handed to `onRows`. */
+  rows: number;
+}
+
+/** Rows per batch handed on while a media listing body is still arriving. */
+const MEDIA_LISTING_BATCH_ROWS = 1_000;
+
+/**
+ * `GET /api/v1/files/media?limit=N[&cursor=C]`: the account's media rows,
+ * newest first. Rows are handed to `onRows` as JSON array text, in batches,
+ * while the body arrives; nothing is accumulated here.
+ *
+ * A server with the paged form answers `{version, files:[<= N], next_cursor}`.
+ * An older server ignores the query and streams every row in one body; the
+ * same reader takes it, and `nextCursor` comes back `undefined`.
+ *
+ * On a body that breaks off, the rejection is an `ApiError`
+ * (`response_interrupted`) whose `rowsDelivered` says how many rows had
+ * already been handed on (they are whole rows, newest first).
+ */
+export async function readMediaListing(
+  cursor: string | null,
+  limit: number,
+  onRows: (rowsJson: string, count: number) => Promise<void> | void,
+): Promise<MediaListingRead> {
+  const query = `limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+  const result = await request<JsonRowBatchesResult>(
+    'GET',
+    `/api/v1/files/media?${query}`,
+    undefined,
+    true,
+    undefined,
+    undefined,
+    (response) =>
+      readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
+        readJsonRowBatches(response, 'files', onRows, { register, batchRows: MEDIA_LISTING_BATCH_ROWS }),
+      ),
+  );
+  const fields = result.fields;
+  return {
+    nextCursor:
+      'next_cursor' in fields ? (typeof fields.next_cursor === 'string' ? fields.next_cursor : null) : undefined,
+    version: typeof fields.version === 'number' && Number.isFinite(fields.version) ? fields.version : null,
+    rows: result.rows,
+  };
 }
 
 /**
@@ -4584,6 +4674,26 @@ export interface StreamTokenResponse {
 
 export async function getSnapshot(): Promise<SyncSnapshot> {
   return request<SyncSnapshot>('GET', '/api/v1/sync/snapshot');
+}
+
+/**
+ * One page of `GET /api/v1/sync/snapshot?limit=N[&cursor=C]`, as the response
+ * text: `{"seq_id","user_seq","nodes":[<= N],"next_cursor": string | null}`.
+ * The server clamps N to 5,000 and every page repeats the first page's heads.
+ * The text is not parsed here: the vault mirror stores it in one statement
+ * (vault-mirror.ts `ingestTreePage`), so a page's rows never become JS objects.
+ */
+export async function getSnapshotPageText(cursor: string | null, limit: number): Promise<string> {
+  const query = `limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+  return request<string>(
+    'GET',
+    `/api/v1/sync/snapshot?${query}`,
+    undefined,
+    true,
+    undefined,
+    undefined,
+    textBody(TRANSFER_REQUEST_TIMEOUT_MS),
+  );
 }
 
 export async function getSyncOps(since: number): Promise<SyncOp[]> {

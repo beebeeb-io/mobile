@@ -21,6 +21,8 @@ import { SyncClient, type ConnectionStatus } from './sync-client';
 import type { SyncNode } from './api';
 import { useAuth } from './auth';
 import { onFilesDeleted } from './delete-cascade';
+import { openSyncMirror } from './sync-mirror';
+import { setVaultMirrorOwner } from './vault-mirror-native';
 
 interface SyncContextValue {
   /** Connection state — `connected` once SSE handshake succeeds. */
@@ -42,8 +44,20 @@ interface SyncContextValue {
   children: (parentId: string | null | undefined) => SyncNode[];
   /** Look up a single node by id. */
   getNode: (id: string) => SyncNode | undefined;
-  /** All nodes — useful for search indexing. */
+  /**
+   * All nodes. On a large vault this reads the whole tree into memory: use
+   * `folderNodes`, `children`, `forEachNodeBatch` or `nodeCount` when one of
+   * them answers the question.
+   */
   allNodes: () => SyncNode[];
+  /** Every folder that is not trashed (the folder skeleton, no files). */
+  folderNodes: () => SyncNode[];
+  /** How many nodes the tree holds. */
+  nodeCount: () => number;
+  /** Visit every node a batch at a time; return false from `visit` to stop. */
+  forEachNodeBatch: (batchSize: number, visit: (nodes: SyncNode[]) => boolean | void) => void;
+  /** Rows of the first tree read stored so far; 0 when none is running. */
+  walkRows: number;
   /** Expand ids to include all descendants in the in-memory tree (for the
    *  delete-cascade dispatcher — folder deletes must fan out to their contents). */
   collectSubtreeIds: (ids: string[]) => string[];
@@ -71,6 +85,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
+  const [walkRows, setWalkRows] = useState(0);
   // Updated silently on every sync event; copied into state only when the status changes,
   // so the once-a-minute catch-up does not re-render every consumer.
   const lastSyncAtRef = useRef<number | null>(null);
@@ -80,13 +95,20 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       // Logged out — tear down any active client.
       clientRef.current?.stop();
       clientRef.current = null;
+      // The on-disk tree is the signed-out account's: close and delete it.
+      setVaultMirrorOwner(null);
       setStatus('idle');
       setLoading(true);
       setReady(false);
+      setWalkRows(0);
       return;
     }
 
-    const client = new SyncClient();
+    // The tree lives on disk, bound to this account (vault-mirror-native.ts).
+    // No mirror this session (web, a database that would not open): the client
+    // keeps its tree in memory as before.
+    setVaultMirrorOwner(user.user_id);
+    const client = new SyncClient({ mirror: openSyncMirror() });
     clientRef.current = client;
     setLoading(true);
     setReady(false);
@@ -103,10 +125,14 @@ export function SyncProvider({ children }: { children: ReactNode }) {
           setLastSyncAt(lastSyncAtRef.current);
           setTreeVersion((n) => n + 1);
         }
+      } else if (event.type === 'progress') {
+        // At most one render per page of the first tree read.
+        setWalkRows(event.rows ?? 0);
       } else if (event.type === 'snapshot') {
         setError(null);
         setReady(true);
         setLoading(false);
+        setWalkRows(0);
         lastSyncAtRef.current = Date.now();
         setLastSyncAt(lastSyncAtRef.current);
         setTreeVersion((n) => n + 1);
@@ -175,6 +201,21 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     return clientRef.current?.collectSubtreeIds(ids) ?? ids;
   }, []);
 
+  const folderNodes = useCallback((): SyncNode[] => {
+    return clientRef.current?.getFolderNodes() ?? [];
+  }, []);
+
+  const nodeCount = useCallback((): number => {
+    return clientRef.current?.getNodeCount() ?? 0;
+  }, []);
+
+  const forEachNodeBatch = useCallback(
+    (batchSize: number, visit: (nodes: SyncNode[]) => boolean | void): void => {
+      clientRef.current?.forEachNodeBatch(batchSize, visit);
+    },
+    [],
+  );
+
   const submitOp = useCallback(
     async (
       opType: string,
@@ -206,11 +247,15 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       children: children_,
       getNode,
       allNodes,
+      folderNodes,
+      nodeCount,
+      forEachNodeBatch,
+      walkRows,
       collectSubtreeIds,
       submitOp,
       applyLocalOp,
     }),
-    [status, lastSyncAt, loading, error, ready, treeVersion, children_, getNode, allNodes, collectSubtreeIds, submitOp, applyLocalOp],
+    [status, lastSyncAt, loading, error, ready, treeVersion, children_, getNode, allNodes, folderNodes, nodeCount, forEachNodeBatch, walkRows, collectSubtreeIds, submitOp, applyLocalOp],
   );
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
