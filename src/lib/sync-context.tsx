@@ -20,12 +20,8 @@ import type { ReactNode } from 'react';
 import { SyncClient, type ConnectionStatus } from './sync-client';
 import type { SyncNode } from './api';
 import { useAuth } from './auth';
-import { onFilesDeleted, subscribeFilesDeleted } from './delete-cascade';
-// Importing it installs the app's media library (the Photos listing on disk).
-import { mediaLibrary } from './media-library-app';
-import { setTreeFallback } from './shared-folder-tree';
-import { openSyncMirror } from './sync-mirror';
-import { setVaultMirrorOwner } from './vault-mirror-native';
+import { onFilesDeleted } from './delete-cascade';
+import { syncWiring } from './sync-wiring';
 
 interface SyncContextValue {
   /** Connection state — `connected` once SSE handshake succeeds. */
@@ -93,15 +89,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
   // so the once-a-minute catch-up does not re-render every consumer.
   const lastSyncAtRef = useRef<number | null>(null);
 
-  // Whose rows the on-disk mirror holds (vault-mirror-native.ts). Named in the
-  // render phase on purpose: a screen reads the mirror in its first effect, and
-  // a child's effects run before this provider's. Idempotent; on sign-out it
-  // closes and deletes the signed-out account's mirror.
+  // Whose rows the on-disk mirror holds (vault-mirror-native.ts, through the
+  // app's wiring). Named in the render phase on purpose: a screen reads the
+  // mirror in its first effect, and a child's effects run before this
+  // provider's. Idempotent; on sign-out it closes and deletes the signed-out
+  // account's mirror. Without wiring (tests, web) there is no mirror.
   const mirrorOwnerId = user?.user_id ?? null;
   const mirrorOwnerRef = useRef<string | null | undefined>(undefined);
   if (mirrorOwnerRef.current !== mirrorOwnerId) {
     mirrorOwnerRef.current = mirrorOwnerId;
-    setVaultMirrorOwner(mirrorOwnerId);
+    syncWiring()?.setMirrorOwner(mirrorOwnerId);
   }
 
   useEffect(() => {
@@ -119,18 +116,12 @@ export function SyncProvider({ children }: { children: ReactNode }) {
     // The tree lives on disk, bound to this account (named above). No mirror
     // this session (web, a database that would not open): the client keeps
     // its tree in memory as before.
-    const client = new SyncClient({
-      mirror: openSyncMirror(),
-      // The Photos listing is kept current from the same ops as the tree.
-      onRemoteOp: (op) => mediaLibrary.noteRemoteOp(op),
-    });
+    const wiring = syncWiring();
+    const client = wiring
+      ? new SyncClient({ mirror: wiring.openMirror(), onRemoteOp: (op) => wiring.remoteOp(op) })
+      : new SyncClient();
     clientRef.current = client;
-    // Shared-folder attribution reads rows the whole-index load never gave it from this tree.
-    if (client.isMirrored()) {
-      setTreeFallback({ node: (id) => client.getNode(id), children: (parentId) => client.getChildren(parentId) });
-    }
-    // Trashed or deleted here or elsewhere: gone from the Photos listing at once.
-    const unsubscribeDeleted = subscribeFilesDeleted((ids) => mediaLibrary.noteFilesDeleted(ids));
+    const detachWiring = wiring ? wiring.clientStarted(client) : null;
     setLoading(true);
     setReady(false);
     setError(null);
@@ -139,16 +130,16 @@ export function SyncProvider({ children }: { children: ReactNode }) {
       if (event.type === 'status' && event.status) {
         if (event.status === 'connected') {
           lastSyncAtRef.current = Date.now();
-          mediaLibrary.noteSyncCurrent();
+          wiring?.syncCurrent();
         } else if (event.status === 'reconnecting' || event.status === 'disconnected') {
-          // Ops are not arriving: the listing goes back to checking by age.
-          mediaLibrary.noteSyncLost();
+          // Ops are not arriving: followers go back to checking by age.
+          wiring?.syncLost();
         }
         setStatus(event.status);
         setLastSyncAt(lastSyncAtRef.current);
       } else if (event.type === 'caught-up') {
         lastSyncAtRef.current = Date.now();
-        mediaLibrary.noteSyncCurrent();
+        wiring?.syncCurrent();
         if (event.treeChanged) {
           setLastSyncAt(lastSyncAtRef.current);
           setTreeVersion((n) => n + 1);
@@ -158,7 +149,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
         setWalkRows(event.rows ?? 0);
       } else if (event.type === 'snapshot') {
         // The tree is whole: Photos can now place its rows in their folders.
-        mediaLibrary.noteTreeReady();
+        wiring?.treeReady();
         setError(null);
         setReady(true);
         setLoading(false);
@@ -207,8 +198,7 @@ export function SyncProvider({ children }: { children: ReactNode }) {
 
     return () => {
       unsubscribe();
-      unsubscribeDeleted();
-      setTreeFallback(null);
+      detachWiring?.();
       client.stop();
       clientRef.current = null;
     };

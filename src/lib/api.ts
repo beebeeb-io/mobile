@@ -677,7 +677,12 @@ async function throwUploadError(
 }
 
 async function headers(auth = true, extra?: Record<string, string>): Promise<RequestHeaders> {
-  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  // Every `request()` names its client (fixall M5): without this the API logged
+  // most of a phone's requests as `client=-`, which hid the iOS traffic from
+  // every client-based log search on 2026-12-14. `extra` still wins below.
+  // (Requests that do not go through `request()` — thumbnails, downloads, chunk
+  // PUTs, the sync stream — are not covered by this line.)
+  const h: Record<string, string> = { 'Content-Type': 'application/json', ...mobileClientHeaders() };
   let authSnapshot: RequestAuthSnapshot | null = null;
   if (auth) {
     const generation = sessionGeneration;

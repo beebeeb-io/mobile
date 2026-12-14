@@ -154,6 +154,55 @@ describe('first load', () => {
   });
 });
 
+describe('how often the screen is told to re-read', () => {
+  test('a 40,000-row walk asks for a handful of re-reads, not one per page', async () => {
+    const server = fakeListing(listingRows(40_000));
+    const t = openTestMirror();
+    open.push(t);
+    let clock = 1_000_000;
+    const changes: string[] = [];
+    const library = createMediaLibrary({
+      mirror: () => t.mirror,
+      readListing: async (cursor, limit, onRows) => {
+        // Each stored batch takes a little time, as on a device.
+        return server.readListing(cursor, limit, async (json, count) => {
+          clock += 400;
+          await onRows(json, count);
+        });
+      },
+      classifyOwn: async () => new Map(),
+      fetchFile: async () => {
+        throw apiError(404);
+      },
+      now: () => clock,
+      sleep: async () => {},
+    });
+    library.subscribe((change) => changes.push(change));
+    await library.load();
+    await library.settled();
+    const rows = changes.filter((c) => c === 'rows').length;
+    // First rows, x4, x16 (1,000 -> 4,000 -> 16,000) and the end.
+    expect(rows).toBe(4);
+    // The count line still moves in between.
+    expect(changes.filter((c) => c === 'status').length).toBeGreaterThan(5);
+    expect((await library.load()).rows).toHaveLength(40_000);
+  });
+
+  test('changes from sync ops are reported at once, then at most once per quiet interval', async () => {
+    const server = fakeListing(listingRows(10));
+    const h = harness(server);
+    await h.library.load();
+    await h.library.settled();
+    const before = h.notifications();
+    h.library.noteFilesDeleted(['p-00000']);
+    h.library.noteFilesDeleted(['p-00001']);
+    h.library.noteFilesDeleted(['p-00002']);
+    // One at once; the rest are folded into a later one.
+    expect(h.notifications()).toBe(before + 1);
+    expect((await h.library.load()).rows).toHaveLength(7);
+  });
+});
+
 describe('failures', () => {
   test('a page that fails is asked again alone; earlier pages are not read again', async () => {
     const server = fakeListing(listingRows(7_000));

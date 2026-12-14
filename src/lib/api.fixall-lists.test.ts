@@ -90,6 +90,9 @@ describe('getSnapshotPageText', () => {
     fetchQueue.push(async () => streamed([body]));
     expect(await api.getSnapshotPageText(null, 5000)).toBe(body);
     expect(fetchCalls[0].url).toBe('https://api.test/api/v1/sync/snapshot?limit=5000');
+    // fixall M5: the request names its client, so the server log can find the phone.
+    expect(fetchCalls[0].init.headers['X-Beebeeb-Client']).toBe('mobile-ios');
+    expect(typeof fetchCalls[0].init.headers['X-Beebeeb-Client-Version']).toBe('string');
     await api.getSnapshotPageText('a/b+c=', 1000);
     expect(fetchCalls[1].url).toBe('https://api.test/api/v1/sync/snapshot?limit=1000&cursor=a%2Fb%2Bc%3D');
   });

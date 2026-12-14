@@ -46,8 +46,20 @@ export const MEDIA_MAX_AGE_MS = 24 * 60 * 60_000;
 export const MEDIA_SYNC_CURRENT_MS = 3 * 60_000;
 /** A stored walk is continued when it is younger than this. */
 export const MEDIA_WALK_RESUME_MS = 6 * 60 * 60_000;
-/** Subscribers hear about arriving rows at most this often during a walk. */
-export const MEDIA_NOTIFY_INTERVAL_MS = 2_500;
+/**
+ * During a walk subscribers are told to re-read the rows when the listing has
+ * grown by this factor since they last were (first rows, x4, x16, ..., the
+ * end): re-reading and re-rendering a 40,000-row grid on every page would cost
+ * more than the walk itself. In between they only hear that the count moved.
+ */
+export const MEDIA_ROWS_NOTIFY_GROWTH = 4;
+/** How often the count alone is reported during a walk. */
+export const MEDIA_STATUS_NOTIFY_MS = 1_500;
+/** Row changes that come from sync ops (a delete, an upload) are reported at most this often. */
+export const MEDIA_OPS_NOTIFY_MS = 4_000;
+
+/** `rows`: the listing's rows changed, read them again. `status`: only its state or count did. */
+export type MediaLibraryChange = 'rows' | 'status';
 /** New files of unknown kind looked up one by one, up to this many per burst; beyond it the listing is walked again. */
 export const MEDIA_CLASSIFY_FETCH_LIMIT = 25;
 /** After a walk failed for good: wait this long (doubling, up to the cap) before an unforced load tries again. */
@@ -104,7 +116,11 @@ interface Session {
   nextAttemptAt: number;
   syncCurrentAt: number | null;
   staleDuringWalk: boolean;
-  lastNotifyAt: number;
+  /** Rows the walk had stored when subscribers were last told to re-read; 0: not yet in this walk. */
+  rowsNotified: number;
+  lastStatusAt: number;
+  lastOpsNotifyAt: number;
+  opsTimer: ReturnType<typeof setTimeout> | null;
   firstRows: { promise: Promise<void>; resolve: () => void } | null;
   cache: { revision: number; rows: FileEntry[] } | null;
   pendingCreates: Set<string>;
@@ -156,11 +172,12 @@ function listingRowFromNode(node: SyncNode, nowIso: string): FileEntry {
 export function createMediaLibrary(deps: MediaLibraryDeps) {
   const random = deps.random ?? Math.random;
   let session: Session | null = null;
-  const listeners = new Set<() => void>();
+  const listeners = new Set<(change: MediaLibraryChange) => void>();
 
   function sessionFor(mirror: VaultMirror): Session {
     if (session && session.mirror === mirror) return session;
     if (session?.classifyTimer) clearTimeout(session.classifyTimer);
+    if (session?.opsTimer) clearTimeout(session.opsTimer);
     session = {
       mirror,
       walk: null,
@@ -170,7 +187,10 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       syncCurrentAt: null,
       folders: null,
       staleDuringWalk: false,
-      lastNotifyAt: 0,
+      rowsNotified: 0,
+      lastStatusAt: 0,
+      lastOpsNotifyAt: 0,
+      opsTimer: null,
       firstRows: null,
       cache: null,
       pendingCreates: new Set(),
@@ -185,25 +205,47 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     return sessionFor(mirror);
   }
 
-  function notify(): void {
+  function notify(change: MediaLibraryChange): void {
     for (const listener of [...listeners]) {
       try {
-        listener();
+        listener(change);
       } catch {
         // A listener never breaks a walk.
       }
     }
   }
 
-  function notifyRows(s: Session, force = false): void {
+  /** A batch of the walk was stored: `rows` is how many the walk has stored so far. */
+  function walkStored(s: Session, rows: number): void {
     if (s.firstRows) {
       s.firstRows.resolve();
       s.firstRows = null;
     }
     const now = deps.now();
-    if (!force && now - s.lastNotifyAt < MEDIA_NOTIFY_INTERVAL_MS) return;
-    s.lastNotifyAt = now;
-    notify();
+    if (s.rowsNotified === 0 || rows >= s.rowsNotified * MEDIA_ROWS_NOTIFY_GROWTH) {
+      s.rowsNotified = rows;
+      s.lastStatusAt = now;
+      notify('rows');
+    } else if (now - s.lastStatusAt >= MEDIA_STATUS_NOTIFY_MS) {
+      s.lastStatusAt = now;
+      notify('status');
+    }
+  }
+
+  /** Rows changed because of a sync op: tell subscribers now, or once the quiet interval is over. */
+  function opsChangedRows(s: Session): void {
+    const now = deps.now();
+    if (now - s.lastOpsNotifyAt >= MEDIA_OPS_NOTIFY_MS) {
+      s.lastOpsNotifyAt = now;
+      notify('rows');
+      return;
+    }
+    if (s.opsTimer) return;
+    s.opsTimer = setTimeout(() => {
+      s.opsTimer = null;
+      s.lastOpsNotifyAt = deps.now();
+      if (!s.mirror.isClosed) notify('rows');
+    }, MEDIA_OPS_NOTIFY_MS);
   }
 
   function keptCurrentBySync(s: Session): boolean {
@@ -234,8 +276,8 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       if (mirror.isClosed) return;
       try {
         const read = await deps.readListing(cursor, first ? MEDIA_FIRST_PAGE_ROWS : MEDIA_PAGE_ROWS, async (rowsJson) => {
-          await mirror.ingestMediaRows(rowsJson);
-          notifyRows(s);
+          const walk = await mirror.ingestMediaRows(rowsJson);
+          walkStored(s, walk.rows);
         });
         failures = 0;
         busyWaits = 0;
@@ -286,6 +328,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     let resolveFirst!: () => void;
     const firstRows = { promise: new Promise<void>((resolve) => { resolveFirst = resolve; }), resolve: () => resolveFirst() };
     s.firstRows = firstRows;
+    s.rowsNotified = 0;
     const walk = runWalk(s)
       .then(
         () => {
@@ -303,7 +346,8 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
         if (s.walk === walk) s.walk = null;
         firstRows.resolve();
         if (s.firstRows === firstRows) s.firstRows = null;
-        notifyRows(s, true);
+        // The walk is over (whole, or stopped early): one last full read.
+        notify('rows');
       });
     s.walk = walk;
     return walk;
@@ -390,10 +434,10 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     const s = current();
     if (!s) return;
     s.folders = null;
-    notifyRows(s, true);
+    notify('rows');
   }
 
-  function subscribe(listener: () => void): () => void {
+  function subscribe(listener: (change: MediaLibraryChange) => void): () => void {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
@@ -461,7 +505,14 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
         }
       }
     }
-    if (added) notifyRows(s, true);
+    if (added) opsChangedRows(s);
+  }
+
+  /** Patch a listing row; subscribers hear about it only when a row actually changed. */
+  function patch(s: Session, id: string, fields: Partial<FileEntry>): void {
+    const before = s.mirror.mediaChangeCount;
+    s.mirror.patchMediaRow(id, fields);
+    if (s.mirror.mediaChangeCount !== before) opsChangedRows(s);
   }
 
   /** Every remote sync op the client applied, in order. Cheap and never throws. */
@@ -491,16 +542,16 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
           if ('preview_format' in payload) fields.preview_format = payload.preview_format as FileEntry['preview_format'];
           if ('preview_px' in payload) fields.preview_px = payload.preview_px as number | null;
           if ('preview_bytes' in payload) fields.preview_bytes = payload.preview_bytes as number | null;
-          if (Object.keys(fields).length > 0) s.mirror.patchMediaRow(id, fields);
+          if (Object.keys(fields).length > 0) patch(s, id, fields);
           break;
         }
         case 'file_rename':
           if (typeof payload.new_name_encrypted === 'string') {
-            s.mirror.patchMediaRow(id, { name_encrypted: payload.new_name_encrypted });
+            patch(s, id, { name_encrypted: payload.new_name_encrypted });
           }
           break;
         case 'file_move':
-          s.mirror.patchMediaRow(id, { parent_id: (payload.new_parent_id as string | null | undefined) ?? null });
+          patch(s, id, { parent_id: (payload.new_parent_id as string | null | undefined) ?? null });
           break;
         case 'file_restore':
           // The restored rows are not in the listing and the op carries none of them.
@@ -521,7 +572,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     try {
       const before = s.mirror.mediaChangeCount;
       s.mirror.removeMedia(ids);
-      if (s.mirror.mediaChangeCount !== before) notifyRows(s, true);
+      if (s.mirror.mediaChangeCount !== before) opsChangedRows(s);
     } catch {
       // closed
     }
@@ -532,7 +583,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     const s = current();
     if (!s) return;
     try {
-      if (s.mirror.putMediaRowIfAbsent({ ...row, is_media: true })) notifyRows(s, true);
+      if (s.mirror.putMediaRowIfAbsent({ ...row, is_media: true })) opsChangedRows(s);
     } catch {
       // closed
     }

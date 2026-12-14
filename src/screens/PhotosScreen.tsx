@@ -1088,12 +1088,13 @@ export default function PhotosScreen() {
   // in pages), a failed walk ends, a file is deleted elsewhere, the folder tree
   // becomes known. Each of those re-reads the listing from disk, quietly.
   useEffect(() => {
-    const refresh = () => {
+    setListingStatus(mediaLibrary.status());
+    return mediaLibrary.subscribe((change) => {
       setListingStatus(mediaLibrary.status());
-      if (isPhotosFocusedRef.current) void fetchPhotosRef.current(false, false, false, true);
-    };
-    refresh();
-    return mediaLibrary.subscribe(refresh);
+      // Only a change of the rows re-reads them (the library spaces those out
+      // while a walk runs); a count that moved just updates the line above.
+      if (change === 'rows' && isPhotosFocusedRef.current) void fetchPhotosRef.current(false, false, false, true);
+    });
   }, []);
 
   useEffect(() => {
