@@ -6780,6 +6780,12 @@ final class NativeBackupEngine: NSObject {
   /// network between the claim and the write; a sign-out reset in that
   /// window drops the write (`applyMapFailed`), so the outgoing account's
   /// PhotoKit ids and file ids never land in the emptied manifest.
+  /// fixall M1: the one error the /check fallback must never work around.
+  private static func isConfirmedAccountMismatch(_ error: Error) -> Bool {
+    if case BackupError.accountMismatchConfirmed = error { return true }
+    return false
+  }
+
   func ensureManifestReadyForUploads(
     accountId: String, authToken: String, baseURL: String, ticket: ManifestWriteFence.Ticket
   ) async -> Bool {
@@ -6813,7 +6819,13 @@ final class NativeBackupEngine: NSObject {
           let probeSteps = self.serverCheckSteps(
             accountId: accountId, authToken: authToken, baseURL: baseURL, ticket: ticket
           )
-          return try await PendingUploadServerCheck.rebuildFetch(
+          // fixall M1: the probe, then the identifiers GET and, when that GET
+          // fails (production: the proxy cut the one big response on every
+          // try, so the gate deferred every 30 s for good), the same map from
+          // `/photo-backup/check`, 500 local identifiers at a time. A failed
+          // chunk still throws: no map, no upload. The decisions live in
+          // `PendingUploadServerCheck.rebuildMap` (run by the swiftc driver).
+          return try await PendingUploadServerCheck.rebuildMap(
             // Round 13 (review item 7): unknown support probes first too.
             backedUpSupported: { self.serverBackedUpSupported },
             takeProbeSlot: { self.takeBackedUpProbeSlot() },
@@ -6821,10 +6833,25 @@ final class NativeBackupEngine: NSObject {
               RuntimeTrace.event("backup.native.server_check.capability_probe")
               _ = try await probeSteps.check([PendingUploadServerCheck.capabilityProbeIdentifier])
             },
-            fetch: {
+            identifiers: {
               try await self.fetchServerIdentifierMap(
                 authToken: authToken, baseURL: baseURL, accountId: accountId, deviceId: deviceId
               )
+            },
+            isAccountMismatch: NativeBackupEngine.isConfirmedAccountMismatch,
+            localIdentifiers: {
+              self.dbQueue.sync { () -> [String]? in
+                guard let db = self.db else { return nil }
+                return BackupManifestStore.rebuildCandidateIds(db)
+              }
+            },
+            check: probeSteps.check,
+            isStillCurrent: { self.currentAccountId == accountId },
+            onFallback: { error, candidates in
+              RuntimeTrace.event("backup.native.manifest_rebuild.check_fallback", [
+                "candidates": candidates,
+                "error": String(describing: error).prefix(160).description,
+              ])
             }
           )
         } catch {
