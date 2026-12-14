@@ -128,6 +128,9 @@ async function runTimers() {
 }
 
 async function started() {
+  // start() pulls the op log once after its snapshot (fixall M3); a pull left
+  // over from an earlier test must not answer it.
+  getSyncOpsImpl = async () => [];
   const client = new SyncClient();
   await client.start();
   await drain();

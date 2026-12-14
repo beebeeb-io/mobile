@@ -108,3 +108,64 @@ describe('sync ops pagination (1990)', () => {
     await expect(api.getSyncOps(0)).rejects.toThrow();
   });
 });
+
+// fixall M3: a fresh sign-in on a large account (341k nodes) never synced. The
+// un-paged /sync/snapshot body is hundreds of MB, far past the 32 MB bounded
+// reader and its 15 s deadline, so start() failed and retried forever.
+describe('sync snapshot is walked in pages (fixall M3)', () => {
+  const node = (i: number) => ({ id: `n${i}` });
+  const snapshotUrls = () => fetchCalls.map((x) => new URL(x.url));
+
+  test('the walk asks for bounded pages and follows next_cursor to the end', async () => {
+    const api = await loadFreshApi();
+    fetchQueue.push(async () => jsonResponse({ seq_id: 7, user_seq: 3, nodes: [node(1), node(2)], next_cursor: 'c1' }));
+    fetchQueue.push(async () => jsonResponse({ seq_id: 7, user_seq: 3, nodes: [node(3), node(4)], next_cursor: 'c 2+/' }));
+    fetchQueue.push(async () => jsonResponse({ seq_id: 7, user_seq: 3, nodes: [node(5)], next_cursor: null }));
+
+    const snap = await api.getSnapshot();
+
+    expect(snap.seq_id).toBe(7);
+    expect(snap.nodes.map((n: { id: string }) => n.id)).toEqual(['n1', 'n2', 'n3', 'n4', 'n5']);
+    const urls = snapshotUrls();
+    expect(urls.map((u) => u.pathname)).toEqual(Array(3).fill('/api/v1/sync/snapshot'));
+    // Never the un-paged form: every request names a page size.
+    expect(urls.map((u) => u.searchParams.get('limit'))).toEqual(['5000', '5000', '5000']);
+    expect(urls.map((u) => u.searchParams.get('cursor'))).toEqual([null, 'c1', 'c 2+/']);
+  });
+
+  test('a single-page account is one request', async () => {
+    const api = await loadFreshApi();
+    fetchQueue.push(async () => jsonResponse({ seq_id: 0, user_seq: 0, nodes: [], next_cursor: null }));
+    expect(await api.getSnapshot()).toEqual({ seq_id: 0, nodes: [] });
+    expect(fetchCalls.length).toBe(1);
+  });
+
+  test('a walk that fails part-way is refused whole, never returned as a short tree', async () => {
+    const api = await loadFreshApi();
+    fetchQueue.push(async () => jsonResponse({ seq_id: 7, nodes: [node(1)], next_cursor: 'c1' }));
+    fetchQueue.push(async () => jsonResponse({ error: 'internal' }, 500));
+    await expect(api.getSnapshot()).rejects.toThrow();
+  });
+
+  test('a page without next_cursor is not read as the last page', async () => {
+    const api = await loadFreshApi();
+    fetchQueue.push(async () => jsonResponse({ seq_id: 7, nodes: [node(1)], next_cursor: 'c1' }));
+    fetchQueue.push(async () => jsonResponse({ seq_id: 7, nodes: [node(2)] }));
+    await expect(api.getSnapshot()).rejects.toThrow('did not reach the end');
+  });
+
+  test('a cursor that does not advance is refused instead of looping', async () => {
+    const api = await loadFreshApi();
+    fetchQueue.push(async () => jsonResponse({ seq_id: 7, nodes: [node(1)], next_cursor: 'c1' }));
+    fetchQueue.push(async () => jsonResponse({ seq_id: 7, nodes: [node(2)], next_cursor: 'c1' }));
+    await expect(api.getSnapshot()).rejects.toThrow('did not reach the end');
+    expect(fetchCalls.length).toBe(2);
+  });
+
+  test('pages that answer different heads are refused', async () => {
+    const api = await loadFreshApi();
+    fetchQueue.push(async () => jsonResponse({ seq_id: 7, nodes: [node(1)], next_cursor: 'c1' }));
+    fetchQueue.push(async () => jsonResponse({ seq_id: 9, nodes: [node(2)], next_cursor: null }));
+    await expect(api.getSnapshot()).rejects.toThrow();
+  });
+});

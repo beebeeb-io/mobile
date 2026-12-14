@@ -265,8 +265,9 @@ describe('SyncClient catch-up (task 1302)', () => {
 
     expect(getSnapshotCalls).toBe(1);
     // No cache to safely seed from — the (unsafe) ops-only path is never
-    // even attempted.
-    expect(getSyncOpsCalls).toEqual([]);
+    // even attempted. The one pull is the catch-up from the snapshot's own
+    // head (fixall M3).
+    expect(getSyncOpsCalls).toEqual([10]);
     expect(client.getAllNodes().map((n: { id: string }) => n.id)).toEqual(['snap-1']);
   });
 
@@ -279,7 +280,8 @@ describe('SyncClient catch-up (task 1302)', () => {
     await client.start();
 
     expect(getSnapshotCalls).toBe(1);
-    expect(getSyncOpsCalls).toEqual([]);
+    // Only the catch-up from the snapshot's own head (fixall M3).
+    expect(getSyncOpsCalls).toEqual([1]);
     expect(client.getAllNodes().map((n: { id: string }) => n.id)).toEqual(['fresh-1']);
   });
 
@@ -623,7 +625,7 @@ test('failed restore snapshot cannot stamp an incomplete tree before retry', asy
     getSnapshotImpl = async () => ({ seq_id: 6, nodes: [syncNode({ id: 'old-1' }), syncNode({ id: 'restored-1' })] });
     await client.reconnect();
     expect(getSnapshotCalls).toBe(2);
-    expect(getSyncOpsCalls).toEqual([5, 5]);
+    expect(getSyncOpsCalls).toEqual([5, 5, 6]); // 6: the catch-up from the snapshot's head (fixall M3)
     expect(client.getNode('restored-1')).toBeDefined();
     await client.persistCacheNow();
     expect(savedIndexCalls.at(-1)?.seq).toBe(6);
@@ -811,5 +813,29 @@ describe('preference_update sync op', () => {
       expect(seen).toEqual([payload]);
       expect(client.getAllNodes()).toEqual([]);
     } finally { off(); client.stop(); }
+  });
+});
+
+// fixall M3: the snapshot is now a paged walk, not one point in time. A row
+// that changed behind the walk's cursor is only in the op log, so the op log
+// is read from the walk's head once the snapshot is in.
+describe('a snapshot is followed by an op catch-up from its head (fixall M3)', () => {
+  test('a file trashed during the walk leaves the tree after start()', async () => {
+    // Fresh device: no bb_sync_last_seq.
+    getSnapshotImpl = async () => ({ seq_id: 5, nodes: [syncNode({ id: 'kept' }), syncNode({ id: 'trashed-mid-walk' })] });
+    getSyncOpsImpl = async (since) => since < 6
+      ? [{ seq_id: 6, op_type: 'file_trash', payload: { id: 'trashed-mid-walk' }, created_at: new Date().toISOString() }]
+      : [];
+    const client = new SyncClient();
+    try {
+      await client.start();
+      for (let tick = 0; tick < 50; tick += 1) await Promise.resolve();
+      expect(getSnapshotCalls).toBe(1);
+      expect(getSyncOpsCalls).toEqual([5]);
+      expect(client.getNode('trashed-mid-walk')?.is_trashed ?? true).toBe(true);
+      expect(secureStore.get('bb_sync_last_seq')).toBe('6');
+    } finally {
+      client.stop();
+    }
   });
 });
