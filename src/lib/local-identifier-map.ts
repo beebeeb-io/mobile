@@ -19,6 +19,7 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
+import { accountEpoch, isCurrentAccountEpoch, type AccountEpoch } from './account-epoch';
 import { fetchPhotoBackupIdentifierMap, photoBackupClearAssociation } from './api';
 import { notePlaintextPathCreated } from './plaintext-storage';
 import { invalidateCachedThumbnail } from './thumbnail-cache';
@@ -121,6 +122,7 @@ export async function initLocalIdentifierMap(): Promise<void> {
 export async function refreshLocalIdentifierMap(): Promise<void> {
   if (inflightFetch) return inflightFetch;
   inflightFetch = (async () => {
+    const epoch = accountEpoch();
     try {
       const next = await fetchPhotoBackupIdentifierMap();
       // Files that are NEWLY PhotoKit-backed (weren't in the map before, are
@@ -145,15 +147,33 @@ export async function refreshLocalIdentifierMap(): Promise<void> {
         });
       }
     } catch (err) {
-      // Network failure — leave the disk cache (or empty map) in place. The
-      // photo grid will fall through to the encrypted-blob path for any
-      // unknown file_id, which is the correct behaviour.
+      // Network failure or a response cut mid-body — keep the disk cache and
+      // add what this device's own backup database knows, so the PhotoKit
+      // shortcut does not depend on this one request. A file_id neither
+      // source knows falls through to the encrypted-blob path.
       console.warn('[local-identifier-map] refresh failed', err);
+      await seedFromLocalBackupDatabase(epoch);
     } finally {
       inflightFetch = null;
     }
   })();
   return inflightFetch;
+}
+
+/**
+ * The fallback for a failed server fetch: `backup_assets` holds file id →
+ * PHAsset identifier for everything this device backed up. Nothing is written
+ * if the account changed while the database was read.
+ */
+async function seedFromLocalBackupDatabase(epoch: AccountEpoch): Promise<void> {
+  try {
+    const { getRemoteToLocalMap } = await import('../services/BackupDatabase');
+    const local = await getRemoteToLocalMap();
+    if (local.size === 0 || !isCurrentAccountEpoch(epoch)) return;
+    await seedLocalIdentifierMap(Object.fromEntries(local));
+  } catch (err) {
+    console.warn('[local-identifier-map] local fallback failed', err);
+  }
 }
 
 /**
