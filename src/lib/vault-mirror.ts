@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS media (
 CREATE INDEX IF NOT EXISTS media_newest ON media(created_at DESC, id DESC);
 `;
 
+/** Page size of a newly created mirror file. */
+const MIRROR_PAGE_BYTES = 8_192;
+
 /** How long either connection waits for the other's write before SQLITE_BUSY. */
 const BUSY_TIMEOUT_MS = 5_000;
 
@@ -257,6 +260,11 @@ export class VaultMirror {
   static open(connections: MirrorConnections, owner: string): VaultMirror {
     const { main, bulk } = connections;
     try {
+      // A new file: larger pages before anything is written. A row is about
+      // 1.3 KB (a 600-character encrypted name), which packs badly into 4 KB
+      // pages (measured: 664 MB on disk for 474 MB of rows).
+      const pages = main.getFirstSync<{ page_count: number }>('PRAGMA page_count', [])?.page_count ?? 0;
+      if (pages === 0) main.execSync(`PRAGMA page_size = ${MIRROR_PAGE_BYTES};`);
       pragmas(main);
       pragmas(bulk);
       bulk.execSync(PAGE_TABLE_SQL);
