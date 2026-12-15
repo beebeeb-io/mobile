@@ -204,6 +204,17 @@ export interface JsonRowStreamOptions {
   onRow: (row: unknown) => void;
   /** Largest row / member value accepted, in characters. */
   maxValueChars?: number;
+  /**
+   * Called once, when the row array opens, with the members that came before
+   * it. Throw from it to refuse the body before a single row is read (the
+   * caller then cancels the response).
+   */
+  onArrayStart?: (fieldsSoFar: Record<string, unknown>) => void;
+  /**
+   * Hand each row to `onRow` as its JSON text instead of a parsed value (the
+   * caller passes it on, e.g. into SQLite, and never needs the object).
+   */
+  rawRows?: boolean;
 }
 
 export interface JsonRowStreamResult {
@@ -248,6 +259,19 @@ export class JsonRowStreamParser {
   /** The longest string this parser built (decoded slice or cut-out value). */
   get longestStringBuilt(): number {
     return this.longest;
+  }
+
+  /**
+   * True once the root object has closed: the document is whole, whatever
+   * happens to the connection afterwards.
+   */
+  get isComplete(): boolean {
+    return this.state === S_DONE && !this.capturing;
+  }
+
+  /** Rows handed to `onRow` so far. */
+  get rowsSoFar(): number {
+    return this.rowCount;
   }
 
   pushBytes(bytes: Uint8Array): void {
@@ -330,6 +354,7 @@ export class JsonRowStreamParser {
         if (c === 0x5b /* [ */ && this.currentKey === this.options.arrayKey) {
           this.sawArray = true;
           this.state = S_ARRAY_FIRST;
+          this.options.onArrayStart?.(this.fields);
           return i + 1;
         }
         this.beginValue(T_FIELD, c);
@@ -460,6 +485,13 @@ export class JsonRowStreamParser {
     this.pieces = [];
     this.piecesChars = 0;
     this.note(raw.length);
+    if (this.target === T_ROW && this.options.rawRows) {
+      // The row's text goes on as it is; whoever stores it parses it.
+      this.rowCount += 1;
+      this.options.onRow(raw);
+      this.state = S_ARRAY_AFTER_ELEMENT;
+      return;
+    }
     let value: unknown;
     try {
       value = JSON.parse(raw);
@@ -535,7 +567,12 @@ function cancelQuietly(reader: ByteReader | null, response: Response): void {
 export async function forEachBodyChunk(
   response: Response,
   onBytes: (bytes: Uint8Array) => void,
-  options: { maxBytes?: number; register?: (cancel: () => void) => void } = {},
+  options: {
+    maxBytes?: number;
+    register?: (cancel: () => void) => void;
+    /** Awaited after each chunk: the reader does not ask for the next one until it settles. */
+    afterChunk?: () => Promise<void> | void;
+  } = {},
 ): Promise<number> {
   const { maxBytes } = options;
   const tooLarge = () => new JsonStreamError('body_too_large', 'The server response is too large.');
@@ -559,7 +596,17 @@ export async function forEachBodyChunk(
         cancelQuietly(reader, response);
         throw tooLarge();
       }
-      if (bytes.length > 0) onBytes(bytes);
+      if (bytes.length > 0) {
+        try {
+          onBytes(bytes);
+          if (options.afterChunk) await options.afterChunk();
+        } catch (error) {
+          // The consumer refused the body (malformed, too large, not wanted):
+          // stop the download instead of leaving it to run on unread.
+          cancelQuietly(reader, response);
+          throw error;
+        }
+      }
     }
     return total;
   }
@@ -567,6 +614,7 @@ export async function forEachBodyChunk(
   if (maxBytes !== undefined && buffer.length > maxBytes) throw tooLarge();
   for (let offset = 0; offset < buffer.length; offset += DECODE_SLICE_BYTES) {
     onBytes(buffer.subarray(offset, Math.min(buffer.length, offset + DECODE_SLICE_BYTES)));
+    if (options.afterChunk) await options.afterChunk();
   }
   return buffer.length;
 }
@@ -598,10 +646,82 @@ export async function readJsonRowsBody<T>(
   response: Response,
   arrayKey: string,
   register?: (cancel: () => void) => void,
+  /** Throw from it to refuse the body before its rows (see `onArrayStart`). */
+  onArrayStart?: (fieldsSoFar: Record<string, unknown>) => void,
 ): Promise<T> {
   const rows: unknown[] = [];
-  const parser = new JsonRowStreamParser({ arrayKey, onRow: (row) => rows.push(row) });
-  await forEachBodyChunk(response, (bytes) => parser.pushBytes(bytes), { register });
+  const parser = new JsonRowStreamParser({ arrayKey, onRow: (row) => rows.push(row), onArrayStart });
+  await readToDocumentEnd(response, parser, { register });
   const { fields, sawArray } = parser.finish();
   return (sawArray ? { ...fields, [arrayKey]: rows } : fields) as T;
+}
+
+/**
+ * Feed the body to `parser`. A connection that breaks AFTER the document's
+ * closing brace lost nothing: that read error is dropped. (Production,
+ * 2026-12-14: the server ended every streamed list without the transfer's
+ * terminator, so the client had the whole list and still threw it away.)
+ */
+async function readToDocumentEnd(
+  response: Response,
+  parser: JsonRowStreamParser,
+  options: { register?: (cancel: () => void) => void; afterChunk?: () => Promise<void> | void },
+): Promise<void> {
+  try {
+    await forEachBodyChunk(response, (bytes) => parser.pushBytes(bytes), options);
+  } catch (error) {
+    if (error instanceof JsonStreamError || !parser.isComplete) throw error;
+  }
+}
+
+export interface JsonRowBatchesResult {
+  /** Every top-level member except the streamed array. */
+  fields: Record<string, unknown>;
+  /** True when `arrayKey` held an array. */
+  sawArray: boolean;
+  /** Rows handed to `onBatch` in total. */
+  rows: number;
+}
+
+/**
+ * Parse a `{ …, "<arrayKey>": [rows] }` body and hand the rows on in batches,
+ * as JSON array TEXT, while the body is still arriving. Nothing is
+ * accumulated: memory is one batch. `onBatch` is awaited before more of the
+ * body is read. Batches already handed on stay handed on when the body then
+ * fails; the rejection carries how far it got (`rowsDelivered`).
+ */
+export async function readJsonRowBatches(
+  response: Response,
+  arrayKey: string,
+  onBatch: (rowsJson: string, count: number) => Promise<void> | void,
+  options: { batchRows?: number; register?: (cancel: () => void) => void } = {},
+): Promise<JsonRowBatchesResult> {
+  const batchRows = Math.max(1, options.batchRows ?? 1_000);
+  let pending: string[] = [];
+  let delivered = 0;
+  const parser = new JsonRowStreamParser({
+    arrayKey,
+    rawRows: true,
+    onRow: (row) => {
+      pending.push(row as string);
+    },
+  });
+  const flush = async (all: boolean) => {
+    while (pending.length >= batchRows || (all && pending.length > 0)) {
+      const batch = pending.splice(0, batchRows);
+      await onBatch(`[${batch.join(',')}]`, batch.length);
+      delivered += batch.length;
+    }
+  };
+  try {
+    await readToDocumentEnd(response, parser, { register: options.register, afterChunk: () => flush(false) });
+    const { fields, sawArray } = parser.finish();
+    await flush(true);
+    return { fields, sawArray, rows: delivered };
+  } catch (error) {
+    // Whole rows that arrived before the failure are still good rows.
+    await flush(true).catch(() => {});
+    if (error && typeof error === 'object') (error as { rowsDelivered?: number }).rowsDelivered = delivered;
+    throw error;
+  }
 }

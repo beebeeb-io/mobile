@@ -22,6 +22,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { SHARE_ZIP_TOTAL_LIMIT_BYTES, isFileTooLargeError, readBoundedString, shareSelectionTooLarge } from '../lib/bounded-read';
 import { gatedPlaintextWrite } from '../lib/plaintext-gate';
 import { photosNoun } from '../lib/device-copy';
+import { deviceBannerHint } from '../lib/device-banner-hint';
 import {
   PinchGestureHandler,
   State,
@@ -54,6 +55,7 @@ import {
   BACKUP_REFRESH_INTERVAL_MS,
   PhotoRefreshTimeoutError,
   backupCompletedAdvanced,
+  createPhotoFetchGate,
   createPhotoRefreshDeadline,
   createRefreshScheduler,
 } from '../lib/photo-refresh';
@@ -110,6 +112,9 @@ import {
   syncDecryptedEntriesToFileProvider,
 } from '../lib/file-provider-mount';
 import { loadCachedFileIndex } from '../lib/file-index-cache';
+import { activeMediaLibrary, type MediaLibraryStatus } from '../lib/media-library';
+import { mediaLibrary } from '../lib/media-library-app';
+import { photoListingNotice } from '../lib/photo-listing-notice';
 import { getRemoteCreatedAtMap, getRemoteToLocalMap, markUploadComplete } from '../services/BackupDatabase';
 import { backupWriteTicket } from '../lib/backup-write-ticket';
 import { encryptedMetadataPayloadToBytes } from '../lib/encrypted-metadata';
@@ -506,7 +511,7 @@ function findPhotoItemIndex(items: PhotoListItem[], photoId: string): number {
 // ---------------------------------------------------------------------------
 
 function DevicePhotosBanner() {
-  const { isPhotoBackupEnabled, backupProgress, includeVideos } = useBackup();
+  const { isPhotoBackupEnabled, backupProgress, includeVideos, serverCheckPausedReason } = useBackup();
   const { colors: c } = useTheme();
   const { fontScale } = useWindowDimensions();
   const accessibilityLayout = fontScale >= 1.3;
@@ -588,9 +593,7 @@ function DevicePhotosBanner() {
         {mediaCountText} on device
       </Text>
       <Text style={[styles.deviceBannerHint, { color: c.ink3 }]}>
-        {backupProgress.completed === 0 && (backupProgress.pending > 0 || backupProgress.inProgress > 0 || backupProgress.state !== 'complete')
-          ? 'Checking backup…'
-          : `${backupProgress.completed.toLocaleString()} backed up`}
+        {deviceBannerHint(backupProgress, serverCheckPausedReason)}
       </Text>
     </View>
   );
@@ -639,10 +642,13 @@ export default function PhotosScreen() {
   const [photos, setPhotos] = useState<FileEntry[]>([]);
   const photosCacheRef = useRef<FileEntry[]>([]);
   const photosCountRef = useRef(0);
+  const photoFetchGateRef = useRef(createPhotoFetchGate());
   const [photosFolderId, setPhotosFolderId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // fix-all M2: the state of the on-disk media listing (null without a mirror).
+  const [listingStatus, setListingStatus] = useState<MediaLibraryStatus | null>(() => mediaLibrary.status());
   const [columns, setColumns] = useState(DEFAULT_COLS);
   const [isPinching, setIsPinching] = useState(false);
   const cellSize = useMemo(() => cellSizeForCols(columns), [columns]);
@@ -858,6 +864,9 @@ export default function PhotosScreen() {
   // sources preference does not change when an upload lands, so it is read on
   // focus, foreground and pull-to-refresh only (it is a network GET).
   const fetchPhotos = useCallback(async (isRefresh = false, force = isRefresh, rereadSources = true, silent = false) => {
+    // fix-all: one read at a time; triggers during a read get one follow-up between them.
+    if (!photoFetchGateRef.current.enter({ forced: isRefresh || force, rereadSources })) return;
+    try {
     const hasVisiblePhotos = photosCountRef.current > 0;
     recordRuntimeTrace('photos.fetch.request', {
       refresh: isRefresh,
@@ -877,7 +886,9 @@ export default function PhotosScreen() {
     const waitForRefresh = <T,>(operation: Promise<T>): Promise<T> => refreshDeadline.wait(operation);
 
     try {
-      const cachedIndex = await waitForRefresh(loadCachedFileIndex());
+      // fix-all M2: with the on-disk media listing the whole-account index
+      // cache is never read here (it was every row of the vault, on every focus).
+      const cachedIndex = activeMediaLibrary() ? null : await waitForRefresh(loadCachedFileIndex());
       const activeSources = rereadSources
         ? await waitForRefresh(readPhotoSources())
         : sourcesRef.current;
@@ -903,16 +914,24 @@ export default function PhotosScreen() {
         }
       }
 
+      const libraryStartedAt = Date.now();
       const library = await waitForRefresh(getPhotoLibrary(cachedIndex, { force }));
+      const viewStartedAt = Date.now();
       const view = await waitForRefresh(visibleForSources(library, activeSources));
+      const prepareStartedAt = Date.now();
       setPhotosFolderId(null);
       // Server usually returns image/media rows sorted newest first, but defend
       // against future changes by re-applying both invariants here.
       const images = preparePhotoEntries(view.photos);
+      const preparedAt = Date.now();
       // Sources decide what is SHOWN; the local caches are pruned against every
       // media row the vault has, so a source that is switched off and on again
       // does not lose its thumbnails.
-      const shouldPruneLocalMediaCache = library.candidates.length > 0 || photosCacheRef.current.length === 0;
+      // A listing that is still loading (or stopped early) does not name every
+      // media file: pruning against it would delete thumbnails that are fine.
+      const listingIsWhole = library.listing ? library.listing.complete : true;
+      const shouldPruneLocalMediaCache =
+        listingIsWhole && (library.candidates.length > 0 || photosCacheRef.current.length === 0);
       const remotePhotoIds = new Set(library.candidates.map((entry) => entry.id));
       setSourceById(view.sourceById);
       if (images.length > 0) {
@@ -948,6 +967,12 @@ export default function PhotosScreen() {
         count: images.length,
         renderedCachedIndex,
         prunedLocalMediaCache: shouldPruneLocalMediaCache,
+        // Where the time went: the listing, the source filter, the sort.
+        libraryMs: viewStartedAt - libraryStartedAt,
+        viewMs: prepareStartedAt - viewStartedAt,
+        prepareMs: preparedAt - prepareStartedAt,
+        listingComplete: listingIsWhole,
+        foldersKnown: library.folders !== null,
       });
 
       // Build local repair maps for camera roll thumbnails and original capture dates.
@@ -977,14 +1002,24 @@ export default function PhotosScreen() {
         timedOut: err instanceof PhotoRefreshTimeoutError,
         error: err instanceof Error ? err.message : String(err),
       });
-      if (!renderedCachedIndex && !silent) {
+      // A grid that already shows photos is never replaced by an error screen:
+      // the listing line under the header says what happened and offers Retry.
+      if (!renderedCachedIndex && !silent && photosCountRef.current === 0) {
         setError(err instanceof PhotoRefreshTimeoutError
           ? 'Photos could not refresh in time. Try again.'
           : friendlyError(err));
       }
+    }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      // Whatever happened above, the gate is left: a gate that stays entered
+      // would refuse every later background read.
+      const followUp = photoFetchGateRef.current.leave();
+      // A read that is still running (a forced one beside a background one) owns the spinners.
+      if (photoFetchGateRef.current.running === 0) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+      if (followUp) void fetchPhotosRef.current(false, false, followUp.rereadSources, true);
     }
   }, [readPhotoSources, visibleForSources]);
 
@@ -1071,6 +1106,19 @@ export default function PhotosScreen() {
   useEffect(() => {
     fetchPhotosRef.current = fetchPhotos;
   }, [fetchPhotos]);
+
+  // fix-all M2: rows keep arriving after the first screen (the listing is read
+  // in pages), a failed walk ends, a file is deleted elsewhere, the folder tree
+  // becomes known. Each of those re-reads the listing from disk, quietly.
+  useEffect(() => {
+    setListingStatus(mediaLibrary.status());
+    return mediaLibrary.subscribe((change) => {
+      setListingStatus(mediaLibrary.status());
+      // Only a change of the rows re-reads them (the library spaces those out
+      // while a walk runs); a count that moved just updates the line above.
+      if (change === 'rows' && isPhotosFocusedRef.current) void fetchPhotosRef.current(false, false, false, true);
+    });
+  }, []);
 
   useEffect(() => {
     const completed = liveBackupProgress.completed;
@@ -2179,6 +2227,8 @@ export default function PhotosScreen() {
     );
   };
 
+  const listingNotice = photoListingNotice(listingStatus);
+
   const renderError = () => (
     <View style={styles.errorContainer}>
       <Ionicons name="cloud-offline-outline" size={48} color={c.ink3} />
@@ -2274,6 +2324,33 @@ export default function PhotosScreen() {
         </View>
 
         <DevicePhotosBanner />
+
+        {listingNotice ? (
+          <View
+            style={[styles.listingNotice, { backgroundColor: c.paper2, borderColor: c.line }]}
+            testID="photos-listing-notice"
+          >
+            {listingNotice.retry ? (
+              <Ionicons name="cloud-offline-outline" size={14} color={c.ink3} />
+            ) : (
+              <ActivityIndicator size="small" color={c.ink3} />
+            )}
+            <Text style={[styles.deviceBannerText, { color: c.ink2 }]} numberOfLines={2}>
+              {listingNotice.text}
+            </Text>
+            {listingNotice.retry ? (
+              <TouchableOpacity
+                onPress={() => fetchPhotos(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading your library"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                testID="photos-listing-retry"
+              >
+                <Text style={[styles.deviceBannerHint, { color: c.amber }]}>Retry</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
 
         {sourceChips.length > 0 && !selectMode ? (
           <ScrollView
@@ -2608,6 +2685,17 @@ const styles = StyleSheet.create({
 
   // Device photos banner (top of screen, only when backup is enabled)
   deviceBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: spacing.lg,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    gap: 8,
+  },
+  listingNotice: {
     flexDirection: 'row',
     alignItems: 'center',
     marginHorizontal: spacing.lg,

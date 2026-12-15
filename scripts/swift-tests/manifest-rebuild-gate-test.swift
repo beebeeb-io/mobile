@@ -340,11 +340,47 @@ do {
   expect(ManifestRebuildGate.databaseFailureBackoff(consecutiveFailures: 0) == 2, "never zero")
   expect(ManifestRebuildGate.databaseFailureBackoff(consecutiveFailures: Int.max) == 30, "never above 30 s")
   expect(ManifestRebuildGate.backoff(for: .fetchFailed, consecutiveFailures: 1) == 30, "fetch failure keeps its 30 s")
+  // fixall C2 (2026-12-14): iOS 262 asked GET /photo-backup/identifiers every
+  // 30 s for as long as the answer was cut off. A fetch that keeps failing now
+  // doubles its wait, up to 5 minutes.
+  let fetchWaits = [1, 2, 3, 4, 5, 6, 50].map { ManifestRebuildGate.backoff(for: .fetchFailed, consecutiveFailures: $0) }
+  expect(fetchWaits == [30, 60, 120, 240, 300, 300, 300], "fetch failure: 30, 60, 120, 240, then 300 s (got \(fetchWaits))")
+  expect(ManifestRebuildGate.backoff(for: .fetchFailed, consecutiveFailures: 0) == 30, "fetch failure: never below 30 s")
   expect(ManifestRebuildGate.backoff(for: .applyMapFailed, consecutiveFailures: 1) == 2, "a failed apply retries after 2 s")
   // Task 1667 round 12 (review item 7): was nil (a 5 s spin with no upload
   // until JS ran); now the fetch backoff, ended early when JS hands the id over.
   expect(ManifestRebuildGate.backoff(for: .noDeviceId, consecutiveFailures: 3) == 30, "no device id: 30 s backoff, not a 5 s spin")
   expect(ManifestRebuildGate.backoff(for: .accountChanged, consecutiveFailures: 3) == nil, "account changed: no backoff")
+}
+
+// MARK: - 8. fixall C2 review: the ladder holds for every caller
+
+do {
+  let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+  var hold = ManifestRebuildHold()
+  expect(hold.remaining(now: t0) == nil, "hold: nothing deferred, the gate may run")
+  // Three failed identifiers GETs in a row: the wait grows, and until it ends
+  // a scan, a batch or a drain pass is all told to wait (one place decides).
+  var now = t0
+  var waits: [TimeInterval] = []
+  for failures in 1...3 {
+    let wait = ManifestRebuildGate.backoff(for: .fetchFailed, consecutiveFailures: failures)
+    hold.deferred(wait: wait, now: now)
+    waits.append(hold.remaining(now: now) ?? 0)
+    expect(hold.remaining(now: now.addingTimeInterval(wait! - 1)) == 1, "hold: 1 s left just before the deadline (failure \(failures))")
+    expect(hold.remaining(now: now.addingTimeInterval(wait!)) == nil, "hold: free exactly at the deadline (failure \(failures))")
+    now = now.addingTimeInterval(wait!)
+  }
+  expect(waits == [30, 60, 120], "hold: 30, 60, 120 s across consecutive failures (got \(waits))")
+  // A pass that does not reset the hold (start(), the device-id handoff of an
+  // unrelated pause) cannot shorten it: only release() and a new deferral write it.
+  hold.deferred(wait: 300, now: now)
+  expect(hold.remaining(now: now.addingTimeInterval(299)) == 1, "hold: 300 s ladder step held")
+  hold.release()
+  expect(hold.remaining(now: now) == nil, "hold: an explicit user action (manual back up now) releases it")
+  hold.deferred(wait: 30, now: now)
+  hold.deferred(wait: nil, now: now)
+  expect(hold.remaining(now: now) == nil, "hold: a deferral without backoff (account changed) leaves no hold")
 }
 
 // MARK: - Report

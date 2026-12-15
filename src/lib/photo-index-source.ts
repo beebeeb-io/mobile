@@ -13,6 +13,7 @@ import { ApiError, getAllImages } from './api';
 import type { FileEntry } from './api';
 import type { CachedFileIndex } from './file-index-cache';
 import { loadFileIndex } from './file-index-loader';
+import { activeMediaLibrary } from './media-library';
 import { photoCandidatesFromIndex } from './photo-candidates';
 
 export interface PhotoCandidatesOptions {
@@ -25,14 +26,35 @@ export interface PhotoCandidatesOptions {
 export interface PhotoLibrary {
   candidates: FileEntry[];
   /** Every live folder row of the index, for source membership. Null on the
-   *  legacy media endpoint, which has no folder tree. */
+   *  legacy media endpoint, which has no folder tree, and while the on-disk
+   *  tree is still being read for the first time. */
   folders: FileEntry[] | null;
+  /**
+   * Present when the rows come from the on-disk media listing
+   * (media-library.ts): whether that listing is whole, still loading, and why
+   * its last walk stopped. Absent on the whole-index path, whose answer is
+   * always whole.
+   */
+  listing?: { complete: boolean; loading: boolean; error: unknown | null };
 }
 
 export async function getPhotoLibrary(
   cachedIndex?: CachedFileIndex | null,
   options: PhotoCandidatesOptions = {},
 ): Promise<PhotoLibrary> {
+  // fix-all M2: with a vault mirror the Photos tab reads the media listing
+  // (media rows only, in pages, stored on disk), never the whole-account index.
+  const library = activeMediaLibrary();
+  if (library) {
+    const snapshot = await library.load({ force: options.force });
+    if (snapshot) {
+      return {
+        candidates: photoCandidatesFromIndex(snapshot.rows),
+        folders: library.folderRows() as unknown as FileEntry[] | null,
+        listing: { complete: snapshot.complete, loading: snapshot.loading, error: snapshot.error },
+      };
+    }
+  }
   try {
     const { files } = await loadFileIndex({
       force: options.force,

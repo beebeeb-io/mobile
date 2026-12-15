@@ -50,6 +50,7 @@ export const CACHES_REGISTRY: readonly CachesEntry[] = [
   { match: 'beebeeb-proof-', plaintext: true, contains: 'proof-of-existence text incl. the file name', writer: 'screens/FilesScreen.tsx ProofSheet' },
   { match: 'device_manifest_', plaintext: true, contains: 'backup device manifest JSON before encryption', writer: 'services/BackupService.ts' },
   { match: LEGACY_ID_PREFIX, plaintext: true, contains: 'legacy <fileId>_<name> preview download copy (older builds)', writer: 'screens/PreviewScreen.tsx (stale-copy cleanup only)' },
+  { match: 'beebeeb-vault-mirror/', plaintext: true, contains: 'the vault mirror database: file and folder rows and the media listing (names still ciphertext; ids, sizes, dates in the clear), one account; closed and deleted on sign-out by setVaultMirrorOwner(null) and removed by this purge', writer: 'lib/vault-mirror-native.ts' },
   { match: 'beebeeb-welcome-', plaintext: false, contains: 'the built-in public welcome note (same text for every user)', writer: 'lib/welcome-seed.ts' },
   { match: 'beebeeb-upload-', plaintext: false, contains: 'an ENCRYPTED chunk awaiting PUT', writer: 'lib/api.ts putBinaryBytes' },
   { match: 'beebeeb-transfer/', plaintext: true, contains: "received transfer blob (user-key ciphertext) under the sender's plaintext file-name hint", writer: 'screens/ConstellationScannerScreen.tsx' },

@@ -20,6 +20,7 @@ import type { RootStackParamList } from '../App';
 import { BeebeebThumbnails, type QueueStats } from '../../modules/beebeeb-crypto';
 import { useTheme } from '../lib/theme-context';
 import { loadFileIndex } from '../lib/file-index-loader';
+import { knownLiveFileCount } from '../lib/media-library-app';
 import { formatBytes } from '../lib/format';
 import { useToast } from '../lib/toast-context';
 import {
@@ -83,9 +84,15 @@ export default function AdvancedSettingsScreen() {
       setQueueStats(stats);
       // Fetch file count separately — non-blocking.
       // Task 1959: through the coalescing loader, not a fresh /files/index walk per mount.
-      loadFileIndex().then(({ files }) => {
-        setFileCount((files ?? []).filter((f) => !f.is_folder && !f.is_uploading).length);
-      }).catch(() => {});
+      // fix-all 2026-12-14: counted from the on-disk tree when it is whole.
+      const known = knownLiveFileCount();
+      if (known !== null) {
+        setFileCount(known);
+      } else {
+        loadFileIndex().then(({ files }) => {
+          setFileCount((files ?? []).filter((f) => !f.is_folder && !f.is_uploading).length);
+        }).catch(() => {});
+      }
     } finally {
       setRefreshing(false);
     }
