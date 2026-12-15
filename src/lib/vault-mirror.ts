@@ -415,6 +415,23 @@ export class VaultMirror {
   }
 
   /** Every node whose parent is `parentId` (null: the root), trashed ones included. */
+  /** True when the folder has more than `count` direct children. Counts no further than that. */
+  hasMoreChildrenThan(parentId: string | null, count: number): boolean {
+    this.live();
+    const limit = Math.max(0, Math.floor(count)) + 1;
+    const row =
+      parentId === null
+        ? this.main.getFirstSync<{ n: number }>(
+            'SELECT COUNT(*) AS n FROM (SELECT 1 FROM nodes WHERE parent_id IS NULL LIMIT ?)',
+            [limit],
+          )
+        : this.main.getFirstSync<{ n: number }>(
+            'SELECT COUNT(*) AS n FROM (SELECT 1 FROM nodes WHERE parent_id = ? LIMIT ?)',
+            [parentId, limit],
+          );
+    return (row?.n ?? 0) >= limit;
+  }
+
   childrenOf(parentId: string | null): SyncNode[] {
     this.live();
     const rows =

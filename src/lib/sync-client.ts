@@ -59,6 +59,14 @@ const RECONNECT_JITTER = 0.2;
 // the iOS File Provider cache) after remote ops. A burst of ops (e.g. catch-up
 // after reconnect, or a multi-file web trash) collapses into one disk write.
 const CACHE_PERSIST_DEBOUNCE_MS = 800;
+/**
+ * fix-all 2026-12-14: a folder with more children than this is not written to
+ * the File Provider whole when files were only added to it or updated in it;
+ * just those files are. A camera-roll backup adds a file every second to a
+ * folder of thousands, and the whole folder was read, parsed and written on
+ * the JS thread after every burst (a third of the thread, in the real test).
+ */
+export const LARGE_FOLDER_CHILDREN = 500;
 
 // Replaying a large missed-op window must give native input and timers a turn.
 // Per-op work is intentionally silent; the settled tree is published once.
@@ -422,6 +430,9 @@ export class SyncClient {
   // changed so we can signal exactly those File Provider enumerators.
   private cachePersistTimer: ReturnType<typeof setTimeout> | null = null;
   private dirtyParents = new Set<string | null>();
+  // Mirrored tree only: folders that, since the last write-through, only had
+  // files created or updated in them (nothing left them), with those files.
+  private grownParents = new Map<string | null, Set<string>>();
   // Task 1959 round 2: the account this client's tree belongs to. SyncProvider
   // creates the client after sign-in (setToken moved the epoch) and stops it
   // when `user` goes null, which is AFTER logout() -> clearToken() cleared the
@@ -676,7 +687,7 @@ export class SyncClient {
 
       this.startupComplete = true;
       this.scheduleLiveness();
-      if (this.dirtyParents.size > 0) this.scheduleCachePersist();
+      if (this.hasDirtyFolders()) this.scheduleCachePersist();
       // The provider's original start promise may already have rejected.
       this.emit({ type: 'ready' });
       void this.openStream();
@@ -725,7 +736,7 @@ export class SyncClient {
       this.cachePersistTimer = null;
       // Flush any pending write-through so a stop right after a remote trash
       // doesn't leave the on-disk index stale for the next cold launch.
-      if (this.dirtyParents.size > 0) void this.persistCacheNow();
+      if (this.hasDirtyFolders()) void this.persistCacheNow();
     }
     if (this.eventSource) {
       const prev = this.eventSource;
@@ -875,15 +886,39 @@ export class SyncClient {
 
   /**
    * Write-through for a mirrored tree. The rows are already on disk; what is
-   * left is the cursor and, on iOS, the File Provider's copy of the folders
-   * that changed (their complete live child set, with pruning).
+   * left is the cursor and, on iOS, the File Provider's copy of what changed:
+   *
+   *   - a folder something may have LEFT (`parents`): its complete live child
+   *     set, with pruning;
+   *   - a folder that only GREW (`grown`: files created or updated in it):
+   *     the same when it is small; when it is large, only those files, added
+   *     or rewritten in place, nothing pruned.
    */
-  private async persistFromMirror(mirror: SyncMirror, seq: number, parents: Set<string | null>): Promise<void> {
+  private async persistFromMirror(
+    mirror: SyncMirror,
+    seq: number,
+    parents: Set<string | null>,
+    grown: Map<string | null, Set<string>> = new Map(),
+  ): Promise<void> {
     let entries: FileEntry[] = [];
+    let added: FileEntry[] = [];
     let pruneParents: (string | null)[] = [];
     try {
       mirror.setTreeSeq(seq);
       if (Platform.OS !== 'ios') return;
+      for (const [parent, ids] of grown) {
+        if (parents.has(parent)) continue; // written whole below
+        if (!mirror.hasMoreChildrenThan(parent, LARGE_FOLDER_CHILDREN)) {
+          parents.add(parent);
+          continue;
+        }
+        if (parent !== null && mirror.isTrashedOrUnderTrashed(parent)) continue;
+        for (const id of ids) {
+          const node = mirror.getNode(id);
+          // Gone or moved since: the op that did that marked its folders for a whole write.
+          if (node && !node.is_trashed && (node.parent_id ?? null) === parent) added.push(syncNodeToFileEntry(node));
+        }
+      }
       for (const parent of parents) {
         // Everything under a trashed folder is gone from the live view.
         if (parent !== null && mirror.isTrashedOrUnderTrashed(parent)) continue;
@@ -891,18 +926,24 @@ export class SyncClient {
           if (!node.is_trashed) entries.push(syncNodeToFileEntry(node));
         }
       }
-      pruneParents = [...parents, ...mirror.trashedFolderIds()];
+      if (parents.size > 0) pruneParents = [...parents, ...mirror.trashedFolderIds()];
     } catch {
       // The mirror was closed under us (sign-out): nothing of this account is written.
       return;
     }
     if (!isCurrentAccountEpoch(this.accountEpoch)) return;
     try {
-      await syncDecryptedEntriesToFileProvider(entries, {}, null, { prune: true, pruneParents });
+      if (parents.size > 0) {
+        await syncDecryptedEntriesToFileProvider(entries, {}, null, { prune: true, pruneParents });
+      }
+      if (added.length > 0 && isCurrentAccountEpoch(this.accountEpoch)) {
+        await syncDecryptedEntriesToFileProvider(added, {}, null, { prune: false });
+      }
     } catch {
       // best-effort; the next folder enumeration reconciles
     }
     entries = [];
+    added = [];
   }
 
   /**
@@ -1336,7 +1377,7 @@ export class SyncClient {
           this.lastSeq = op.seq_id;
           this.observeRemoteOp(op);
           if (persistCursor) await this.persistSeq();
-          for (const parent of this.affectedParentsForOp(op.op_type, op.payload) ?? [null]) this.dirtyParents.add(parent);
+          this.markFoldersDirty(op.op_type, op.payload, this.affectedParentsForOp(op.op_type, op.payload));
           this.scheduleCachePersist();
           if (publish) this.emit({ type: 'op', op });
           return [];
@@ -1366,9 +1407,41 @@ export class SyncClient {
     if (publish) this.emit({ type: 'op', op, deletedIds: deletedIds.length > 0 ? deletedIds : undefined });
     if (restoresUnknown) this.noteRestoreOfUnknownNode(op.payload.id as string, op.payload.cascade === true);
 
-    for (const parent of affectedParents ?? [null]) this.dirtyParents.add(parent);
+    this.markFoldersDirty(op.op_type, op.payload, affectedParents);
     this.scheduleCachePersist();
     return deletedIds;
+  }
+
+  private hasDirtyFolders(): boolean {
+    return this.dirtyParents.size > 0 || this.grownParents.size > 0;
+  }
+
+  /**
+   * Note which folders the write-through has to bring to the File Provider.
+   * A create or an update only adds or rewrites one row of its folder; on a
+   * mirrored tree that row is remembered, so a large folder is not written
+   * whole for it. Anything else (a move, a rename, a trash, a delete) can take
+   * a row out of a folder: that folder is written whole, with pruning.
+   */
+  private markFoldersDirty(
+    opType: string,
+    payload: Record<string, unknown>,
+    affectedParents: Set<string | null> | null,
+  ): void {
+    const id = typeof payload.id === 'string' ? payload.id : null;
+    const grows = this.mirror !== null && id !== null && (opType === 'file_create' || opType === 'file_update');
+    for (const parent of affectedParents ?? [null]) {
+      if (!grows || id === null) {
+        this.dirtyParents.add(parent);
+        continue;
+      }
+      let ids = this.grownParents.get(parent);
+      if (!ids) {
+        ids = new Set<string>();
+        this.grownParents.set(parent, ids);
+      }
+      ids.add(id);
+    }
   }
 
   private observeRemoteOp(op: SyncOp): void {
@@ -1451,13 +1524,15 @@ export class SyncClient {
     const seq = this.lastSeq;
     const parents = this.dirtyParents;
     this.dirtyParents = new Set<string | null>();
-    if (parents.size === 0) return;
+    const grown = this.grownParents;
+    this.grownParents = new Map<string | null, Set<string>>();
+    if (parents.size === 0 && grown.size === 0) return;
     // Task 1959 round 2: signed out (or switched) since this client started:
     // the next account's cache and File Provider are not ours to write.
     if (!isCurrentAccountEpoch(this.accountEpoch)) return;
 
     if (this.mirror) {
-      await this.persistFromMirror(this.mirror, seq, parents);
+      await this.persistFromMirror(this.mirror, seq, parents, grown);
       return;
     }
 

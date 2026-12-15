@@ -58,6 +58,7 @@ export function syncMirrorOver(mirror: VaultMirror, requests: SyncMirrorRequests
     deleteNodes: (ids) => mirror.deleteNodes(ids),
     setTrashed: (ids, trashed) => mirror.setTrashed(ids, trashed),
     childrenOf: (parentId) => mirror.childrenOf(parentId),
+    hasMoreChildrenThan: (parentId, count) => mirror.hasMoreChildrenThan(parentId, count),
     subtreeIds: (rootIds) => mirror.subtreeIds(rootIds),
     isTrashedOrUnderTrashed: (id) => mirror.isTrashedOrUnderTrashed(id),
     trashedFolderIds: () => mirror.trashedFolderIds(),

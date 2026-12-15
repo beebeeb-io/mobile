@@ -30,6 +30,8 @@ export interface SyncMirror {
   deleteNodes(ids: string[]): void;
   setTrashed(ids: string[], trashed: boolean): void;
   childrenOf(parentId: string | null): SyncNode[];
+  /** True when the folder has more than `count` direct children (it stops counting there). */
+  hasMoreChildrenThan(parentId: string | null, count: number): boolean;
   subtreeIds(rootIds: string[]): string[];
   isTrashedOrUnderTrashed(id: string): boolean;
   trashedFolderIds(): string[];

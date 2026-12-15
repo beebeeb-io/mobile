@@ -198,6 +198,19 @@ describe('tree reads and writes', () => {
     expect(visits).toBe(1);
   });
 
+  test('hasMoreChildrenThan counts direct children up to the limit', async () => {
+    const t = openTestMirror();
+    open.push(t);
+    for (let i = 0; i < 12; i += 1) t.mirror.putNode(mirrorNode(`c-${i}`, { parent_id: 'dir' }));
+    for (let i = 0; i < 3; i += 1) t.mirror.putNode(mirrorNode(`r-${i}`));
+    expect(t.mirror.hasMoreChildrenThan('dir', 11)).toBe(true);
+    expect(t.mirror.hasMoreChildrenThan('dir', 12)).toBe(false);
+    expect(t.mirror.hasMoreChildrenThan('dir', 500)).toBe(false);
+    expect(t.mirror.hasMoreChildrenThan(null, 2)).toBe(true);
+    expect(t.mirror.hasMoreChildrenThan(null, 3)).toBe(false);
+    expect(t.mirror.hasMoreChildrenThan('nobody', 0)).toBe(false);
+  });
+
   test('the folder change count moves for folders, deletes and trash, not for a file', async () => {
     const t = openTestMirror();
     open.push(t);

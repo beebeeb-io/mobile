@@ -54,10 +54,12 @@ mock.module('./file-index-cache', () => ({
   fileIndexCacheWriteScope: () => ({ epoch: { generation: 0, accountId: null }, generation: 0 }),
 }));
 
-const fileProviderWrites: Array<{ ids: string[]; pruneParents: unknown[] }> = [];
+const fileProviderWrites: Array<{ ids: string[]; pruneParents?: unknown[]; prune?: boolean }> = [];
 mock.module('./file-provider-mount', () => ({
-  syncDecryptedEntriesToFileProvider: async (entries: Array<{ id: string }>, _names: unknown, _parent: unknown, options: { pruneParents: unknown[] }) => {
-    fileProviderWrites.push({ ids: entries.map((e) => e.id).sort(), pruneParents: options.pruneParents });
+  syncDecryptedEntriesToFileProvider: async (entries: Array<{ id: string }>, _names: unknown, _parent: unknown, options: { prune?: boolean; pruneParents?: unknown[] }) => {
+    // A whole-folder write is recorded as before; a write of single files says it prunes nothing.
+    if (options.prune === false) fileProviderWrites.push({ ids: entries.map((e) => e.id).sort(), prune: false });
+    else fileProviderWrites.push({ ids: entries.map((e) => e.id).sort(), pruneParents: options.pruneParents });
   },
 }));
 
@@ -116,6 +118,7 @@ function mirrorFor(t, server, extra = {}) {
     deleteNodes: (ids) => m.deleteNodes(ids),
     setTrashed: (ids, trashed) => m.setTrashed(ids, trashed),
     childrenOf: (parentId) => m.childrenOf(parentId),
+    hasMoreChildrenThan: (parentId, count) => m.hasMoreChildrenThan(parentId, count),
     subtreeIds: (rootIds) => m.subtreeIds(rootIds),
     isTrashedOrUnderTrashed: (id) => m.isTrashedOrUnderTrashed(id),
     trashedFolderIds: () => m.trashedFolderIds(),
@@ -321,6 +324,54 @@ describe('ops on a mirrored tree', () => {
     await client.applyRemoteOp(op(103, 'file_create', { id: 'z', parent_id: 'a', name_encrypted: 'z' }));
     await flush();
     expect(fileProviderWrites).toEqual([{ ids: ['d', 'z'], pruneParents: ['a', 'b'] }]);
+  });
+
+  test('a backup into a large folder writes through the new files, not the whole folder', async () => {
+    const { client, t } = await ready();
+    // 'other' holds 2,000 photos already (a camera-roll folder).
+    for (let i = 0; i < 2_000; i += 1) t.mirror.putNode(mirrorNode(`old-${String(i).padStart(4, '0')}`, { parent_id: 'other' }));
+    await flush();
+    fileProviderWrites.length = 0;
+    let wholeReads = 0;
+    const realChildrenOf = t.mirror.childrenOf.bind(t.mirror);
+    t.mirror.childrenOf = (parentId) => {
+      if (parentId === 'other') wholeReads += 1;
+      return realChildrenOf(parentId);
+    };
+    // Three uploads land, each with its thumbnail update.
+    for (let i = 0; i < 3; i += 1) {
+      await client.applyRemoteOp(op(101 + i * 2, 'file_create', { id: `new-${i}`, parent_id: 'other', name_encrypted: `n${i}` }));
+      await client.applyRemoteOp(op(102 + i * 2, 'file_update', { id: `new-${i}`, has_thumbnail: true }));
+    }
+    await flush();
+    expect(fileProviderWrites).toEqual([{ ids: ['new-0', 'new-1', 'new-2'], prune: false }]);
+    expect(wholeReads).toBe(0);
+    // Something leaves the folder: now it is written whole, with pruning.
+    fileProviderWrites.length = 0;
+    await client.applyRemoteOp(op(120, 'file_trash', { id: 'old-0007' }));
+    await client.applyRemoteOp(op(121, 'file_create', { id: 'new-9', parent_id: 'other', name_encrypted: 'n9' }));
+    await flush();
+    expect(fileProviderWrites).toHaveLength(1);
+    expect(fileProviderWrites[0].pruneParents).toEqual(['other']);
+    expect(fileProviderWrites[0].ids).toHaveLength(2_003);
+    expect(fileProviderWrites[0].ids).not.toContain('old-0007');
+    expect(wholeReads).toBe(1);
+  });
+
+  test('a file created and deleted again before the write-through is not written', async () => {
+    const { client, t } = await ready();
+    for (let i = 0; i < 600; i += 1) t.mirror.putNode(mirrorNode(`old-${String(i).padStart(4, '0')}`, { parent_id: 'other' }));
+    await flush();
+    fileProviderWrites.length = 0;
+    await client.applyRemoteOp(op(101, 'file_create', { id: 'kept', parent_id: 'other', name_encrypted: 'k' }));
+    await client.applyRemoteOp(op(102, 'file_create', { id: 'brief', parent_id: 'other', name_encrypted: 'b' }));
+    await client.applyRemoteOp(op(103, 'file_delete', { id: 'brief' }));
+    await flush();
+    // The delete marks the folder for a whole write: 'brief' is not in it, 'kept' is.
+    expect(fileProviderWrites).toHaveLength(1);
+    expect(fileProviderWrites[0].pruneParents).toEqual(['other']);
+    expect(fileProviderWrites[0].ids).toContain('kept');
+    expect(fileProviderWrites[0].ids).not.toContain('brief');
   });
 
   test('a restore of a node the tree never held fetches that one node', async () => {
