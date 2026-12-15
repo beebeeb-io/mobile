@@ -7910,6 +7910,13 @@ final class NativeBackupEngine: NSObject {
   /// the shared `ThumbnailGenerator` ladder (task 0631).
   private let thumbSourceMaxSize = 1600
 
+  /// fix-all 2026-12-14: how many thumbnail jobs may hold a decoded source
+  /// image at once (about 7 MB each at `thumbSourceMaxSize`, plus the resize
+  /// buffers). One job per uploaded asset used to start at once; on a fast
+  /// link they piled up faster than they finished (1,023 images, 7.3 GB, in
+  /// the real test). The jobs beyond this limit wait holding only their ids.
+  private static let thumbnailJobs = BackupJobLimiter(limit: 3)
+
   /// Generate and upload the medium + large thumbnails (and a blurhash) for an
   /// uploaded asset. Best-effort: failures are logged but never block the upload
   /// pipeline. One PhotoKit fetch yields the source image; the medium (768px),
@@ -7934,6 +7941,9 @@ final class NativeBackupEngine: NSObject {
         NSLog("[NativeBackupEngine] Thumbnail upload skipped: no confirmed account")
         return
       }
+      // Wait for a slot BEFORE the source image is fetched; released at the end
+      // of this task (there is no early return below).
+      await Self.thumbnailJobs.acquire()
       do {
         let isVideo = assetType == "video" || self.isVideoType(mediaTypeHint)
         let source: UIImage = isVideo
@@ -8026,6 +8036,7 @@ final class NativeBackupEngine: NSObject {
           NSLog("[NativeBackupEngine] Photo preview skipped: \(error.localizedDescription)")
         }
       }
+      await Self.thumbnailJobs.release()
     }
   }
 
