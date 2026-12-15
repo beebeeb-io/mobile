@@ -714,6 +714,41 @@ export const RESPONSE_TOO_LARGE = 'response_too_large';
 export const RESPONSE_INTERRUPTED = 'response_interrupted';
 const RESPONSE_INTERRUPTED_MESSAGE = 'The connection was lost before the server finished its response. Please try again.';
 
+/**
+ * fix-all 2026-12-14: an API server from before `stream-body-fused` drops the
+ * connection at the end of every STREAMED list when the body is compressed
+ * (its compression layer asks the ended stream for more; production did this
+ * on 2026-12-14). Asked for uncompressed, the same list arrives whole.
+ *
+ * So: after a streamed list broke off, the streamed lists of this app run are
+ * asked for with `Accept-Encoding: identity`. Paged and buffered answers are
+ * not affected by that server fault and keep their compression.
+ */
+let streamedListsUncompressed = false;
+
+function streamedListHeaders(): Record<string, string> | undefined {
+  return streamedListsUncompressed ? { 'Accept-Encoding': 'identity' } : undefined;
+}
+
+function isInterruptedBody(err: unknown): boolean {
+  return err instanceof ApiError && err.code === RESPONSE_INTERRUPTED;
+}
+
+/**
+ * Read a streamed list. When its body breaks off and it was asked for
+ * compressed, it is asked for once more, uncompressed.
+ */
+async function streamedList<T>(read: (headers: Record<string, string> | undefined) => Promise<T>): Promise<T> {
+  const headers = streamedListHeaders();
+  try {
+    return await read(headers);
+  } catch (err) {
+    if (headers !== undefined || !isInterruptedBody(err)) throw err;
+    streamedListsUncompressed = true;
+    return read(streamedListHeaders());
+  }
+}
+
 function cancelBodyQuietly(response: Response): void {
   try {
     void response.body?.cancel().catch(() => {});
@@ -1699,9 +1734,11 @@ export async function getFileIndex(hash?: string): Promise<FileIndexResponse> {
       throw new ApiError(0, VAULT_TOO_LARGE_MESSAGE, VAULT_TOO_LARGE);
     }
   };
-  return request<FileIndexResponse>('GET', path, undefined, true, undefined, undefined, (response) =>
-    readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
-      readJsonRowsBody<FileIndexResponse>(response, 'files', register, refuseLarge),
+  return streamedList((headers) =>
+    request<FileIndexResponse>('GET', path, undefined, true, headers, undefined, (response) =>
+      readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
+        readJsonRowsBody<FileIndexResponse>(response, 'files', register, refuseLarge),
+      ),
     ),
   );
 }
@@ -1712,7 +1749,9 @@ export async function getFileIndex(hash?: string): Promise<FileIndexResponse> {
  */
 export async function getAllImages(): Promise<FileEntry[]> {
   try {
-    const data = await request<ListFilesResponse>('GET', '/api/v1/files/media', undefined, true, undefined, undefined, rowListingBody<ListFilesResponse>('files'));
+    const data = await streamedList((headers) =>
+      request<ListFilesResponse>('GET', '/api/v1/files/media', undefined, true, headers, undefined, rowListingBody<ListFilesResponse>('files')),
+    );
     return data.files;
   } catch (err) {
     if (!(err instanceof ApiError) || (err.status !== 404 && err.status !== 405)) {
@@ -1720,7 +1759,9 @@ export async function getAllImages(): Promise<FileEntry[]> {
     }
   }
 
-  const data = await request<ListFilesResponse>('GET', '/api/v1/files/all-images', undefined, true, undefined, undefined, rowListingBody<ListFilesResponse>('files'));
+  const data = await streamedList((headers) =>
+    request<ListFilesResponse>('GET', '/api/v1/files/all-images', undefined, true, headers, undefined, rowListingBody<ListFilesResponse>('files')),
+  );
   return data.files;
 }
 
@@ -1751,7 +1792,11 @@ const MEDIA_LISTING_BATCH_ROWS = 1_000;
  *
  * On a body that breaks off, the rejection is an `ApiError`
  * (`response_interrupted`) whose `rowsDelivered` says how many rows had
- * already been handed on (they are whole rows, newest first).
+ * already been handed on (they are whole rows, newest first). The caller asks
+ * again; when it was the FIRST request of a listing that broke off (the one
+ * an older server answers with its whole, streamed listing), the next request
+ * goes out uncompressed (see `streamedListsUncompressed`). Rows are handed on
+ * as they arrive, so this function does not repeat the request itself.
  */
 export async function readMediaListing(
   cursor: string | null,
@@ -1759,18 +1804,25 @@ export async function readMediaListing(
   onRows: (rowsJson: string, count: number) => Promise<void> | void,
 ): Promise<MediaListingRead> {
   const query = `limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-  const result = await request<JsonRowBatchesResult>(
-    'GET',
-    `/api/v1/files/media?${query}`,
-    undefined,
-    true,
-    undefined,
-    undefined,
-    (response) =>
-      readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
-        readJsonRowBatches(response, 'files', onRows, { register, batchRows: MEDIA_LISTING_BATCH_ROWS }),
-      ),
-  );
+  let result: JsonRowBatchesResult;
+  try {
+    result = await request<JsonRowBatchesResult>(
+      'GET',
+      `/api/v1/files/media?${query}`,
+      undefined,
+      true,
+      // Only the first request can be answered by a stream; a server that gave out a cursor pages.
+      cursor === null ? streamedListHeaders() : undefined,
+      undefined,
+      (response) =>
+        readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
+          readJsonRowBatches(response, 'files', onRows, { register, batchRows: MEDIA_LISTING_BATCH_ROWS }),
+        ),
+    );
+  } catch (err) {
+    if (cursor === null && isInterruptedBody(err)) streamedListsUncompressed = true;
+    throw err;
+  }
   const fields = result.fields;
   return {
     nextCursor:
@@ -4693,7 +4745,7 @@ export interface StreamTokenResponse {
 }
 
 export async function getSnapshot(): Promise<SyncSnapshot> {
-  return request<SyncSnapshot>('GET', '/api/v1/sync/snapshot');
+  return streamedList((headers) => request<SyncSnapshot>('GET', '/api/v1/sync/snapshot', undefined, true, headers));
 }
 
 /**

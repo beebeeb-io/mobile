@@ -176,6 +176,79 @@ describe('readMediaListing', () => {
   });
 });
 
+describe('a server that cuts its compressed streamed lists at the end (production, 2026-12-14)', () => {
+  const acceptEncoding = (call) => call.init.headers['Accept-Encoding'];
+
+  test('the media listing breaks off: the next first request goes out uncompressed, and arrives whole', async () => {
+    const api = await loadApi();
+    const rows = mediaRows(2_500);
+    const whole = JSON.stringify({ files: rows });
+    // Compressed: every row but the tail, then the connection drops.
+    fetchQueue.push(async () => streamed([whole.slice(0, whole.length - 400)], { failAfter: true }));
+    // Uncompressed: the whole listing.
+    fetchQueue.push(async () => streamed([whole]));
+    let delivered = 0;
+    const onRows = (_json, count) => { delivered += count; };
+    await expect(api.readMediaListing(null, 1000, onRows)).rejects.toMatchObject({ code: 'response_interrupted' });
+    expect(acceptEncoding(fetchCalls[0])).toBeUndefined();
+    const read = await api.readMediaListing(null, 1000, onRows);
+    expect(acceptEncoding(fetchCalls[1])).toBe('identity');
+    expect(read.nextCursor).toBeUndefined();
+    expect(read.rows).toBe(2_500);
+  });
+
+  test('a page of a paging server that breaks off keeps its compression', async () => {
+    const api = await loadApi();
+    fetchQueue.push(async () => streamed(['{"version":3,"files":[{"id":"m-1"}'], { failAfter: true }));
+    fetchQueue.push(async () => streamed([JSON.stringify({ version: 3, files: mediaRows(2), next_cursor: null })]));
+    await expect(api.readMediaListing('abc', 5000, () => {})).rejects.toMatchObject({ code: 'response_interrupted' });
+    await api.readMediaListing('abc', 5000, () => {});
+    expect(acceptEncoding(fetchCalls[1])).toBeUndefined();
+  });
+
+  test('the whole-vault index is asked for again at once, uncompressed', async () => {
+    const api = await loadApi();
+    const whole = JSON.stringify({ changed: true, hash: 'h1', count: 3, files: mediaRows(3) });
+    fetchQueue.push(async () => streamed([whole.slice(0, whole.length - 20)], { failAfter: true }));
+    fetchQueue.push(async () => streamed([whole]));
+    const index = await api.getFileIndex();
+    expect(index.files).toHaveLength(3);
+    expect(fetchCalls).toHaveLength(2);
+    expect(acceptEncoding(fetchCalls[0])).toBeUndefined();
+    expect(acceptEncoding(fetchCalls[1])).toBe('identity');
+    // From then on the streamed lists of this run start uncompressed: no wasted first attempt.
+    fetchQueue.push(async () => streamed([whole]));
+    await api.getFileIndex();
+    expect(fetchCalls).toHaveLength(3);
+    expect(acceptEncoding(fetchCalls[2])).toBe('identity');
+  });
+
+  test('a list that breaks off uncompressed too is the typed error, after two requests and no more', async () => {
+    const api = await loadApi();
+    fetchQueue.push(async () => streamed(['{"changed":true,"hash":"h","count":2,"files":[{"id":"a"}'], { failAfter: true }));
+    fetchQueue.push(async () => streamed(['{"changed":true,"hash":"h","count":2,"files":[{"id":"a"}'], { failAfter: true }));
+    await expect(api.getFileIndex()).rejects.toMatchObject({ code: 'response_interrupted' });
+    expect(fetchCalls).toHaveLength(2);
+  });
+
+  test('a list that is refused for another reason is not asked for twice', async () => {
+    const api = await loadApi();
+    fetchQueue.push(async () => new Response(JSON.stringify({ error: 'nope' }), { status: 500 }));
+    await expect(api.getFileIndex()).rejects.toMatchObject({ status: 500 });
+    expect(fetchCalls).toHaveLength(1);
+  });
+
+  test('other requests keep their compression after a streamed list broke off', async () => {
+    const api = await loadApi();
+    fetchQueue.push(async () => streamed(['{"files":[{"id":"m-1"}'], { failAfter: true }));
+    await expect(api.readMediaListing(null, 1000, () => {})).rejects.toMatchObject({ code: 'response_interrupted' });
+    const body = '{"seq_id":9,"user_seq":2,"nodes":[],"next_cursor":null}';
+    fetchQueue.push(async () => streamed([body]));
+    await api.getSnapshotPageText(null, 5000);
+    expect(acceptEncoding(fetchCalls[1])).toBeUndefined();
+  });
+});
+
 describe('getFileIndex on a very large account', () => {
   test('above the line the body is refused before its rows and cancelled', async () => {
     const api = await loadApi();
