@@ -7915,7 +7915,10 @@ final class NativeBackupEngine: NSObject {
   /// buffers). One job per uploaded asset used to start at once; on a fast
   /// link they piled up faster than they finished (1,023 images, 7.3 GB, in
   /// the real test). The jobs beyond this limit wait holding only their ids.
-  private static let thumbnailJobs = BackupJobLimiter(limit: 3)
+  /// Two cores are left for the upload and the app: 4 jobs on a six-core phone.
+  private static let thumbnailJobs = BackupJobLimiter(
+    limit: max(2, min(6, ProcessInfo.processInfo.activeProcessorCount - 2))
+  )
 
   /// Generate and upload the medium + large thumbnails (and a blurhash) for an
   /// uploaded asset. Best-effort: failures are logged but never block the upload

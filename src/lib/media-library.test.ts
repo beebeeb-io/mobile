@@ -5,6 +5,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
 import {
+  applyRowEdits,
   MEDIA_CLASSIFY_FETCH_LIMIT,
   MEDIA_FIRST_PAGE_ROWS,
   MEDIA_MAX_AGE_MS,
@@ -674,6 +675,118 @@ describe('a backup in progress (ops arrive several times a second)', () => {
   });
 });
 
+describe('applyRowEdits (edits from sync ops, applied to the rows in memory in one pass)', () => {
+  const at = (minutesAgo: number) => new Date(Date.UTC(2026, 0, 1) - minutesAgo * 60_000).toISOString();
+  const row = (id: string, minutesAgo: number, extra: Record<string, unknown> = {}) => ({ ...mediaRow(id, at(minutesAgo)), ...extra });
+  const base = () => [row('a', 10), row('b', 20), row('c', 30)];
+  const ids = (rows) => rows.map((r) => r.id);
+
+  test('no edits, or edits that change nothing: the same array', () => {
+    const rows = base();
+    expect(applyRowEdits(rows, [])).toBe(rows);
+    expect(applyRowEdits(rows, [{ kind: 'remove', ids: ['zz'] }])).toBe(rows);
+    expect(applyRowEdits(rows, [{ kind: 'patch', id: 'zz', fields: { is_starred: true } }])).toBe(rows);
+    // An add of a row that is listed is skipped.
+    expect(applyRowEdits(rows, [{ kind: 'add', row: row('b', 1), replace: false }])).toBe(rows);
+  });
+
+  test('the given rows are never touched', () => {
+    const rows = base();
+    const copy = [...rows];
+    const out = applyRowEdits(rows, [
+      { kind: 'remove', ids: ['a'] },
+      { kind: 'add', row: row('n', 0), replace: false },
+      { kind: 'patch', id: 'b', fields: { is_starred: true } },
+    ]);
+    expect(rows).toEqual(copy);
+    expect(rows[1].is_starred).toBe(false);
+    expect(ids(out)).toEqual(['n', 'b', 'c']);
+    expect(out[1].is_starred).toBe(true);
+  });
+
+  test('adds land at their date; ties go by id, larger first', () => {
+    const out = applyRowEdits(base(), [
+      { kind: 'add', row: row('old', 99), replace: false },
+      { kind: 'add', row: row('new', 0), replace: false },
+      { kind: 'add', row: row('mid', 25), replace: false },
+      { kind: 'add', row: row('bb', 20), replace: false },
+      { kind: 'add', row: row('aa', 20), replace: false },
+    ]);
+    expect(ids(out)).toEqual(['new', 'a', 'bb', 'b', 'aa', 'mid', 'c', 'old']);
+  });
+
+  test('a replacing add takes the place of the listed row, at its own date', () => {
+    const out = applyRowEdits(base(), [{ kind: 'add', row: row('c', 5, { size_bytes: 7 }), replace: true }]);
+    expect(ids(out)).toEqual(['c', 'a', 'b']);
+    expect(out[0].size_bytes).toBe(7);
+  });
+
+  test('edits for one id apply in order', () => {
+    // patch, remove, add again, patch: the re-added row with the last patch.
+    const again = applyRowEdits(base(), [
+      { kind: 'patch', id: 'b', fields: { size_bytes: 1 } },
+      { kind: 'remove', ids: ['b'] },
+      { kind: 'add', row: row('b', 15, { size_bytes: 2 }), replace: false },
+      { kind: 'patch', id: 'b', fields: { is_starred: true } },
+    ]);
+    expect(ids(again)).toEqual(['a', 'b', 'c']);
+    expect(again[1].size_bytes).toBe(2);
+    expect(again[1].is_starred).toBe(true);
+    expect(again[1].created_at).toBe(at(15));
+    // add then remove: gone.
+    expect(ids(applyRowEdits(base(), [{ kind: 'add', row: row('n', 0), replace: false }, { kind: 'remove', ids: ['n'] }]))).toEqual(['a', 'b', 'c']);
+    // remove then a patch: a patch of a row that is gone does nothing.
+    expect(ids(applyRowEdits(base(), [{ kind: 'remove', ids: ['a'] }, { kind: 'patch', id: 'a', fields: { size_bytes: 9 } }]))).toEqual(['b', 'c']);
+    // an add (new id) then patches: the added row carries them.
+    const added = applyRowEdits(base(), [
+      { kind: 'add', row: row('n', 0), replace: false },
+      { kind: 'patch', id: 'n', fields: { is_starred: true } },
+      { kind: 'add', row: row('n', 50), replace: false },
+    ]);
+    expect(ids(added)).toEqual(['n', 'a', 'b', 'c']);
+    expect(added[0].is_starred).toBe(true);
+    // an add of a listed id is skipped, and the patch after it reaches the listed row.
+    const listed = applyRowEdits(base(), [
+      { kind: 'add', row: row('b', 0, { size_bytes: 5 }), replace: false },
+      { kind: 'patch', id: 'b', fields: { is_starred: true } },
+    ]);
+    expect(ids(listed)).toEqual(['a', 'b', 'c']);
+    expect(listed[1].created_at).toBe(at(20));
+    expect(listed[1].is_starred).toBe(true);
+  });
+
+  test('applying edits to rows that already show them changes nothing more', () => {
+    const edits = [
+      { kind: 'add', row: row('n', 0), replace: false },
+      { kind: 'remove', ids: ['a'] },
+      { kind: 'patch', id: 'b', fields: { is_starred: true } },
+      { kind: 'add', row: row('c', 3, { size_bytes: 4 }), replace: true },
+    ];
+    const once = applyRowEdits(base(), edits);
+    const twice = applyRowEdits(once, edits);
+    expect(twice).toEqual(once);
+    expect(ids(once)).toEqual(['n', 'c', 'b']);
+  });
+
+  test('20,000 edits on 60,000 rows are one pass (well under a second)', () => {
+    const rows = Array.from({ length: 60_000 }, (_, i) => row(`p-${String(i).padStart(6, '0')}`, i + 10));
+    const edits = [];
+    for (let i = 0; i < 10_000; i += 1) {
+      edits.push({ kind: 'add', row: row(`n-${String(i).padStart(6, '0')}`, -i - 1), replace: false });
+      edits.push({ kind: 'patch', id: `n-${String(i).padStart(6, '0')}`, fields: { is_starred: true } });
+    }
+    const started = performance.now();
+    const out = applyRowEdits(rows, edits);
+    const ms = performance.now() - started;
+    expect(out).toHaveLength(70_000);
+    expect(out[0].id).toBe('n-009999');
+    expect(out[0].is_starred).toBe(true);
+    expect(out[9_999].id).toBe('n-000000');
+    expect(out[10_000].id).toBe('p-000000');
+    expect(ms).toBeLessThan(1_000);
+  });
+});
+
 describe('triggers that arrive faster than a read takes', () => {
   test('loads answered while the listing is read are owed one "rows" between them, not one each', async () => {
     const rows = listingRows(13_000);
@@ -748,6 +861,41 @@ describe('folders for source membership', () => {
       { id: 'cam', parent_id: 'backups', name_encrypted: '{"ct":"cam"}', is_folder: true },
     ]);
     expect(h.library.folderRows()).toBe(h.library.folderRows());
+  });
+
+  test('a backup writes files, not folders: the folder list is not read from disk again', async () => {
+    const h = harness(fakeListing([]));
+    h.t.mirror.beginTreeWalk(1);
+    await h.t.mirror.ingestTreePage(
+      snapshotPage([mirrorNode('backups', { is_folder: true }), mirrorNode('cam', { is_folder: true, parent_id: 'backups' })], null),
+    );
+    h.t.mirror.finishTreeWalk();
+    let folderReads = 0;
+    const realFolderRows = h.t.mirror.folderRows.bind(h.t.mirror);
+    h.t.mirror.folderRows = () => {
+      folderReads += 1;
+      return realFolderRows();
+    };
+    const first = h.library.folderRows();
+    expect(first).toHaveLength(2);
+    expect(folderReads).toBe(1);
+    // 500 uploads land: 500 file rows, and the sync cursor moves each time.
+    for (let i = 0; i < 500; i += 1) {
+      h.t.mirror.putNode(mirrorNode(`upload-${i}`, { parent_id: 'cam' }));
+      h.t.mirror.setTreeSeq(100 + i);
+      expect(h.library.folderRows()).toBe(first);
+    }
+    expect(folderReads).toBe(1);
+    // A folder is made (or renamed, moved, trashed, deleted): read again.
+    h.t.mirror.putNode(mirrorNode('album', { is_folder: true, parent_id: 'backups' }));
+    expect(h.library.folderRows()).toHaveLength(3);
+    expect(folderReads).toBe(2);
+    h.t.mirror.setTrashed(['album'], true);
+    expect(h.library.folderRows()).toHaveLength(2);
+    expect(folderReads).toBe(3);
+    h.t.mirror.deleteNodes(['cam']);
+    expect(h.library.folderRows()).toHaveLength(1);
+    expect(folderReads).toBe(4);
   });
 });
 

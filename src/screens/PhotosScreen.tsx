@@ -866,6 +866,7 @@ export default function PhotosScreen() {
   const fetchPhotos = useCallback(async (isRefresh = false, force = isRefresh, rereadSources = true, silent = false) => {
     // fix-all: one read at a time; triggers during a read get one follow-up between them.
     if (!photoFetchGateRef.current.enter({ forced: isRefresh || force, rereadSources })) return;
+    try {
     const hasVisiblePhotos = photosCountRef.current > 0;
     recordRuntimeTrace('photos.fetch.request', {
       refresh: isRefresh,
@@ -1008,7 +1009,10 @@ export default function PhotosScreen() {
           ? 'Photos could not refresh in time. Try again.'
           : friendlyError(err));
       }
+    }
     } finally {
+      // Whatever happened above, the gate is left: a gate that stays entered
+      // would refuse every later background read.
       const followUp = photoFetchGateRef.current.leave();
       // A read that is still running (a forced one beside a background one) owns the spinners.
       if (photoFetchGateRef.current.running === 0) {

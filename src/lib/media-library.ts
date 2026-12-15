@@ -54,8 +54,12 @@ export const MEDIA_WALK_RESUME_MS = 6 * 60 * 60_000;
  */
 /** How often the count alone is reported during a walk. */
 export const MEDIA_STATUS_NOTIFY_MS = 1_500;
-/** Row changes that come from sync ops (a delete, an upload) are reported at most this often. */
-export const MEDIA_OPS_NOTIFY_MS = 10_000;
+/**
+ * Row changes that come from sync ops (a delete, an upload) are reported at
+ * most this often: the pace the Photos tab already re-reads at while a backup
+ * runs (photo-refresh.ts BACKUP_REFRESH_INTERVAL_MS).
+ */
+export const MEDIA_OPS_NOTIFY_MS = 15_000;
 
 /** `rows`: the listing's rows changed, read them again. `status`: only its state or count did. */
 export type MediaLibraryChange = 'rows' | 'status';
@@ -135,64 +139,120 @@ function rowTime(row: FileEntry): number {
   return Date.parse(row.created_at ?? '') || 0;
 }
 
-/** Where `row` goes in rows sorted newest first (ties by id, descending): a binary search, no re-sort. */
-function insertionIndex(rows: FileEntry[], row: FileEntry): number {
-  const at = rowTime(row);
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    const other = rows[mid];
-    const otherAt = rowTime(other);
-    if (otherAt > at || (otherAt === at && other.id > row.id)) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
+/** What a run of edits comes to for one id. */
+interface IdOutcome {
+  /** The row that was listed before the edits is dropped. */
+  removed: boolean;
+  /** A row to list (after a remove, or when none is listed, or in place of the listed one when `replace`). */
+  row: FileEntry | null;
+  replace: boolean;
+  /** Fields for the row that was listed before, when it stays. */
+  patch: Partial<FileEntry> | null;
 }
 
 /**
- * Apply edits to rows sorted newest first; returns a new array (or the same
- * one when nothing changed). Safe to apply to rows that already contain an
- * edit's effect: an add of a row that is there is skipped (or replaces it), a
- * remove of a row that is gone does nothing.
+ * Apply edits, in order, to rows sorted newest first (ties by id, descending).
+ * Returns a new array, or the same one when nothing changed; `rows` itself is
+ * never touched (the screen may hold it).
+ *
+ * Safe to apply to rows that already contain an edit's effect: an add of a row
+ * that is there is skipped (or replaces it), a remove of a row that is gone
+ * does nothing, a patch sets the same fields again.
+ *
+ * One pass over the rows however many edits there are: a long backup queues
+ * thousands of them while the Photos tab is not looking.
  */
 export function applyRowEdits(rows: FileEntry[], edits: RowEdit[]): FileEntry[] {
-  let out = rows;
-  let copied = false;
-  const own = () => {
-    if (!copied) {
-      out = out.slice();
-      copied = true;
+  if (edits.length === 0) return rows;
+  const outcomes = new Map<string, IdOutcome>();
+  const outcomeFor = (id: string): IdOutcome => {
+    let outcome = outcomes.get(id);
+    if (!outcome) {
+      outcome = { removed: false, row: null, replace: false, patch: null };
+      outcomes.set(id, outcome);
     }
-    return out;
+    return outcome;
   };
   for (const edit of edits) {
     if (edit.kind === 'remove') {
-      const gone = new Set(edit.ids);
-      const kept = out.filter((row) => !gone.has(row.id));
-      if (kept.length !== out.length) {
-        out = kept;
-        copied = true;
+      for (const id of edit.ids) {
+        const outcome = outcomeFor(id);
+        outcome.removed = true;
+        outcome.row = null;
+        outcome.replace = false;
+        outcome.patch = null;
       }
     } else if (edit.kind === 'patch') {
-      const index = out.findIndex((row) => row.id === edit.id);
-      if (index >= 0) own()[index] = { ...out[index], ...edit.fields, id: edit.id };
+      const outcome = outcomeFor(edit.id);
+      if (outcome.row) outcome.row = { ...outcome.row, ...edit.fields, id: edit.id };
+      if (!outcome.replace && !outcome.removed) outcome.patch = { ...outcome.patch, ...edit.fields };
     } else {
-      const existing = out.findIndex((row) => row.id === edit.row.id);
-      if (existing >= 0) {
-        if (!edit.replace) continue;
-        own().splice(existing, 1);
+      const outcome = outcomeFor(edit.row.id);
+      if (edit.replace) {
+        outcome.row = edit.row;
+        outcome.replace = true;
+        outcome.patch = null;
+      } else if (outcome.row === null) {
+        outcome.row = edit.row;
       }
-      const target = own();
-      target.splice(insertionIndex(target, edit.row), 0, edit.row);
     }
   }
+  let changed = false;
+  const kept: FileEntry[] = [];
+  for (const row of rows) {
+    const outcome = outcomes.get(row.id);
+    if (!outcome) {
+      kept.push(row);
+      continue;
+    }
+    if (outcome.removed || (outcome.row !== null && outcome.replace)) {
+      // Dropped; `outcome.row`, when there is one, is listed below.
+      changed = true;
+      continue;
+    }
+    // The listed row stays: an add for it is skipped.
+    outcome.row = null;
+    if (outcome.patch) {
+      kept.push({ ...row, ...outcome.patch, id: row.id });
+      changed = true;
+    } else {
+      kept.push(row);
+    }
+  }
+  const added: Array<{ row: FileEntry; at: number }> = [];
+  for (const outcome of outcomes.values()) {
+    if (outcome.row) added.push({ row: outcome.row, at: rowTime(outcome.row) });
+  }
+  if (added.length === 0) return changed ? kept : rows;
+  added.sort((a, b) => b.at - a.at || (a.row.id < b.row.id ? 1 : a.row.id > b.row.id ? -1 : 0));
+  // Merge the two sorted runs.
+  const out: FileEntry[] = new Array(kept.length + added.length);
+  let i = 0;
+  let j = 0;
+  let k = 0;
+  while (i < kept.length && j < added.length) {
+    const row = kept[i];
+    const at = rowTime(row);
+    const next = added[j];
+    if (at > next.at || (at === next.at && row.id > next.row.id)) {
+      out[k++] = row;
+      i += 1;
+    } else {
+      out[k++] = next.row;
+      j += 1;
+    }
+  }
+  while (i < kept.length) out[k++] = kept[i++];
+  while (j < added.length) out[k++] = added[j++].row;
   return out;
 }
 
+/** Edits queued on the rows in memory are applied when this many wait, at the latest. */
+const PENDING_EDITS_MAX = 2_000;
+
 interface Session {
   mirror: VaultMirror;
-  folders: { seq: number; rows: MediaFolderRow[] } | null;
+  folders: { revision: number; rows: MediaFolderRow[] } | null;
   walk: Promise<void> | null;
   error: unknown | null;
   failures: number;
@@ -205,7 +265,12 @@ interface Session {
   lastOpsNotifyAt: number;
   opsTimer: ReturnType<typeof setTimeout> | null;
   firstRows: { promise: Promise<void>; resolve: () => void } | null;
-  cache: { revision: number; rows: FileEntry[] } | null;
+  /**
+   * The whole listing as last read from disk, kept current by `pending`: edits
+   * from sync ops, applied in one pass when the rows are next asked for (one
+   * copy of a 50,000-element array per upload was 2 MB of garbage a second).
+   */
+  cache: { revision: number; rows: FileEntry[]; pending: RowEdit[] } | null;
   /** The read of the whole listing from disk that is running, if any. */
   reading: Promise<FileEntry[]> | null;
   /** Edits made while that read runs: replayed on its result (non-null only during a read). */
@@ -475,7 +540,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
    */
   function readRows(s: Session): Promise<FileEntry[]> {
     const mirror = s.mirror;
-    if (s.cache && s.cache.revision === mirror.mediaChangeCount) return Promise.resolve(s.cache.rows);
+    if (s.cache && s.cache.revision === mirror.mediaChangeCount) return Promise.resolve(cachedRows(s.cache));
     if (s.reading) return s.reading;
     const startedAt = deps.now();
     const walkSerial = s.walkSerial;
@@ -497,7 +562,7 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
       // A walk that started or ended meanwhile rewrote rows wholesale: this
       // read is shown, but the next load reads again.
       if (!mirror.isClosed && s.walkSerial === walkSerial && s.walk === null) {
-        s.cache = { revision: mirror.mediaChangeCount, rows };
+        s.cache = { revision: mirror.mediaChangeCount, rows, pending: [] };
         s.newest = null;
       }
       deps.trace?.('media.read', { rows: rows.length, ms: deps.now() - startedAt });
@@ -544,7 +609,18 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     if (after === before) return;
     if (s.journal) s.journal.push(edit);
     if (!s.cache || s.cache.revision !== before) return;
-    s.cache = { revision: after, rows: applyRowEdits(s.cache.rows, [edit]) };
+    s.cache.pending.push(edit);
+    s.cache.revision = after;
+    if (s.cache.pending.length >= PENDING_EDITS_MAX) cachedRows(s.cache);
+  }
+
+  /** The rows in memory with every queued edit applied. */
+  function cachedRows(cache: NonNullable<Session['cache']>): FileEntry[] {
+    if (cache.pending.length > 0) {
+      cache.rows = applyRowEdits(cache.rows, cache.pending);
+      cache.pending = [];
+    }
+    return cache.rows;
   }
 
   /**
@@ -606,9 +682,12 @@ export function createMediaLibrary(deps: MediaLibraryDeps) {
     try {
       const tree = s.mirror.treeState();
       if (!tree.complete) return null;
-      if (s.folders && s.folders.seq === tree.seq) return s.folders.rows;
+      // Read again only when a folder changed: a backup writes thousands of
+      // file rows, and 26,000 folder rows were read from disk for each of them.
+      const revision = s.mirror.folderChangeCount;
+      if (s.folders && s.folders.revision === revision) return s.folders.rows;
       const rows = s.mirror.folderRows();
-      s.folders = { seq: tree.seq, rows };
+      s.folders = { revision, rows };
       return rows;
     } catch {
       return null;

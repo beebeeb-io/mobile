@@ -253,6 +253,8 @@ export class VaultMirror {
   private bulkTail: Promise<unknown> = Promise.resolve();
   /** Bumped by every write to `media`; readers use it to know a cached read is stale. */
   private mediaRevision = 0;
+  /** Bumped by every write that can change which folders exist, their names or their parents. */
+  private folderRevision = 0;
 
   private constructor(
     private readonly main: MirrorConnection,
@@ -488,6 +490,14 @@ export class VaultMirror {
     return Math.max(0, row?.n ?? 0);
   }
 
+  /**
+   * Changes whenever the folders may have (a folder written, anything deleted
+   * or trashed, a walk page, the tree emptied). A file written leaves it alone.
+   */
+  get folderChangeCount(): number {
+    return this.folderRevision;
+  }
+
   /** Every folder that is not trashed: the whole folder skeleton, without the files. */
   folderNodes(): SyncNode[] {
     this.live();
@@ -564,6 +574,7 @@ export class VaultMirror {
 
   putNode(node: SyncNode): void {
     this.live();
+    if (node.is_folder) this.folderRevision += 1;
     this.main.runSync(
       `INSERT OR REPLACE INTO nodes (id, parent_id, is_folder, is_trashed, version_number, storage_pool_id, req, data)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -582,6 +593,7 @@ export class VaultMirror {
 
   deleteNodes(ids: string[]): void {
     this.live();
+    this.folderRevision += 1;
     for (let offset = 0; offset < ids.length; offset += ID_BATCH) {
       this.main.runSync('DELETE FROM nodes WHERE id IN (SELECT value FROM json_each(?1))', [
         JSON.stringify(ids.slice(offset, offset + ID_BATCH)),
@@ -592,6 +604,7 @@ export class VaultMirror {
   /** Flag `ids` trashed or not, without rewriting their rows. */
   setTrashed(ids: string[], trashed: boolean): void {
     this.live();
+    this.folderRevision += 1;
     for (let offset = 0; offset < ids.length; offset += ID_BATCH) {
       this.main.runSync('UPDATE nodes SET is_trashed = ?1 WHERE id IN (SELECT value FROM json_each(?2))', [
         trashed ? 1 : 0,
@@ -603,6 +616,7 @@ export class VaultMirror {
   /** Empty the tree and forget its walk and cursor. */
   clearTree(): void {
     this.live();
+    this.folderRevision += 1;
     this.transaction(() => {
       this.main.execSync('DELETE FROM nodes;');
       deleteMeta(this.main, 'tree');
@@ -640,6 +654,7 @@ export class VaultMirror {
    */
   invalidateTree(): void {
     this.live();
+    this.folderRevision += 1;
     deleteMeta(this.main, 'tree');
   }
 
@@ -647,6 +662,7 @@ export class VaultMirror {
   beginTreeWalk(now: number): TreeWalkState {
     this.live();
     const walk: TreeWalkState = { cursor: null, seqId: 0, userSeq: 0, rows: 0, pages: 0, startedAt: now };
+    this.folderRevision += 1;
     this.transaction(() => {
       this.main.execSync('DELETE FROM nodes;');
       deleteMeta(this.main, 'tree');
@@ -695,6 +711,7 @@ export class VaultMirror {
               FROM temp.mirror_page p, meta w WHERE w.k = 'tree.walk';`);
         const walk = readMeta<TreeWalkState>(this.main, 'tree.walk');
         if (!walk) throw new VaultMirrorError('the snapshot walk was reset while a page was written');
+        this.folderRevision += 1;
         return { rows: walk.rows - before.rows, nextCursor: cursorOf(members), walk };
       } finally {
         await this.unstagePage();

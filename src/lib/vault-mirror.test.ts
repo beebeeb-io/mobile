@@ -198,6 +198,39 @@ describe('tree reads and writes', () => {
     expect(visits).toBe(1);
   });
 
+  test('the folder change count moves for folders, deletes and trash, not for a file', async () => {
+    const t = openTestMirror();
+    open.push(t);
+    t.mirror.beginTreeWalk(1);
+    await t.mirror.ingestTreePage(snapshotPage([mirrorNode('docs', { is_folder: true })], null));
+    t.mirror.finishTreeWalk();
+    let count = t.mirror.folderChangeCount;
+    const moved = () => {
+      const now = t.mirror.folderChangeCount;
+      const did = now !== count;
+      count = now;
+      return did;
+    };
+    t.mirror.putNode(mirrorNode('file-1', { parent_id: 'docs' }));
+    t.mirror.putNode(mirrorNode('file-1', { parent_id: null }));
+    t.mirror.setTreeSeq(42);
+    expect(moved()).toBe(false);
+    t.mirror.putNode(mirrorNode('album', { is_folder: true }));
+    expect(moved()).toBe(true);
+    t.mirror.setTrashed(['album'], true);
+    expect(moved()).toBe(true);
+    t.mirror.deleteNodes(['album']);
+    expect(moved()).toBe(true);
+    t.mirror.invalidateTree();
+    expect(moved()).toBe(true);
+    t.mirror.beginTreeWalk(2);
+    expect(moved()).toBe(true);
+    await t.mirror.ingestTreePage(snapshotPage([mirrorNode('docs', { is_folder: true })], null));
+    expect(moved()).toBe(true);
+    t.mirror.clearTree();
+    expect(moved()).toBe(true);
+  });
+
   test('the cursor is stored only on a complete tree', async () => {
     const t = fresh();
     t.mirror.setTreeSeq(55);
