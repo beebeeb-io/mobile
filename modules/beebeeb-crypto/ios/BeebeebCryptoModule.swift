@@ -3373,6 +3373,31 @@ public class BeebeebCryptoModule: Module {
       ]
     }
 
+    // Account sign-in (epic account-signin): AccountSignIn.swift drives core's flow; nothing here logs a code, QR text or token.
+    AsyncFunction("accountSignInBrowser") { (baseUrl: String, deviceName: String, version: String) async throws -> [String: Any] in
+      try await AccountSignInDriver.shared.browserSignIn(baseUrl: baseUrl, deviceName: deviceName, version: version)
+    }
+    AsyncFunction("accountSignInQrStart") { (baseUrl: String, deviceName: String, version: String) async throws -> [String: Any] in
+      try await AccountSignInDriver.shared.qrStart(baseUrl: baseUrl, deviceName: deviceName, version: version)
+    }
+    AsyncFunction("accountSignInQrPoll") { () async throws -> [String: Any] in
+      try await AccountSignInDriver.shared.qrPoll()
+    }
+    AsyncFunction("accountSignInCancel") { () in AccountSignInDriver.shared.qrCancel() }
+    AsyncFunction("accountApprovalBegin") { (baseUrl: String, token: String, via: String, text: String) async throws -> [String: Any] in
+      try await AccountSignInDriver.shared.approvalBegin(baseUrl: baseUrl, token: token, via: via, text: text)
+    }
+    AsyncFunction("accountApprovalPoll") { () async throws -> [String: Any] in
+      try await AccountSignInDriver.shared.approvalPoll()
+    }
+    AsyncFunction("accountApprovalApprove") { [self] (handleId: Int, accountId: String) async throws -> [String: Any] in
+      try await AccountSignInDriver.shared.approvalApprove(master: try self.getHandle(handleId), accountId: accountId)
+    }
+    AsyncFunction("accountApprovalDeny") { (reason: String) async throws -> [String: Any] in
+      try await AccountSignInDriver.shared.approvalDeny(reason: reason)
+    }
+    AsyncFunction("accountApprovalClose") { () in AccountSignInDriver.shared.approvalClose() }
+
     AsyncFunction("deriveFileKey") { (masterKey: Data, fileId: String) throws -> Data in
       try BeebeebCryptoBridge.deriveFileKey(masterKey: masterKey, fileId: fileId)
     }

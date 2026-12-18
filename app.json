@@ -25,7 +25,7 @@
         "CFBundleIconName": "AppIcon",
         "NSSupportsLiveActivities": true,
         "NSFileProviderPresenceAuthorized": true,
-        "NSCameraUsageDescription": "Beebeeb scans the amber constellation pattern to pair a new device.",
+        "NSCameraUsageDescription": "Beebeeb scans the QR code on a new device to sign it in to your account, and the amber constellation pattern to pair a device.",
         "NSPhotoLibraryUsageDescription": "Beebeeb backs up your photos with end-to-end encryption.",
         "NSPhotoLibraryAddUsageDescription": "Beebeeb saves downloaded photos to your library.",
         "PHPhotoLibraryPreventAutomaticLimitedAccessAlert": true,

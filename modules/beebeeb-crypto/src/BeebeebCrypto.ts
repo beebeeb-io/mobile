@@ -2749,3 +2749,163 @@ export async function folderLinkRecoverKc(masterHandleId: number, folderHandleId
   return BeebeebCryptoModule.folderLinkRecoverKc(masterHandleId, folderHandleId, ownerWrappedKey, shareId)
 }
 export async function sharedKeysClear(): Promise<void> { await BeebeebCryptoModule.sharedKeysClear() }
+
+
+// ─── Account sign-in (epic account-signin, I3) ─────────────────────────────
+// Thin over `AccountSignIn.swift`, which drives core's `account_signin` flow and owns the
+// HTTP, the ASWebAuthenticationSession and the QR picture. Codes, QR text and tokens stay
+// in native memory except the session token and key that the app must adopt (I6.2, I6.6).
+
+export type AccountEndReason = 'denied' | 'wrong_code' | 'expired' | 'failed'
+
+export interface AccountSignedIn {
+  /** The session token the app stores. Null only for the account page's own cookie session. */
+  sessionToken: string | null
+  sessionId: string
+  accountId: string
+  email: string
+  /** The account key, for the vault to adopt; the caller zeroes it. */
+  masterKey: Uint8Array
+}
+
+export interface AccountSignInShown {
+  /** The QR as a PNG data URI. The QR text itself never reaches JavaScript. */
+  qrImage: string
+  /** The 12 characters (ABCD-EFGH-JKLM) to type on a signed-in device. */
+  typedCode: string
+  expiresIn: number
+}
+
+export type AccountSignInPoll =
+  | { state: 'waiting'; secs: number }
+  | { state: 'done'; signedIn: AccountSignedIn }
+  | { state: 'ended'; reason: AccountEndReason }
+
+export type AccountBrowserResult =
+  | { state: 'done'; signedIn: AccountSignedIn }
+  | { state: 'cancelled' }
+  | { state: 'ended'; reason: AccountEndReason }
+
+export interface AccountRequestFacts {
+  requestId: string
+  clientLabel: string
+  via: string
+  deviceName: string
+  deviceKind: string
+  version: string
+  measured: { at: string | null; country: string | null; address: string | null; sameNetwork: boolean | null }
+  expiresIn: number
+}
+
+export type AccountApprovalStep =
+  | { step: 'review'; facts: AccountRequestFacts }
+  | { step: 'wait'; secs: number }
+  | { step: 'approved' }
+  | { step: 'ended'; reason: AccountEndReason }
+
+interface AccountSignInNative {
+  accountSignInBrowser(baseUrl: string, deviceName: string, version: string): Promise<Record<string, unknown>>
+  accountSignInQrStart(baseUrl: string, deviceName: string, version: string): Promise<Record<string, unknown>>
+  accountSignInQrPoll(): Promise<Record<string, unknown>>
+  accountSignInCancel(): Promise<void>
+  accountApprovalBegin(baseUrl: string, token: string, via: string, text: string): Promise<Record<string, unknown>>
+  accountApprovalPoll(): Promise<Record<string, unknown>>
+  accountApprovalApprove(handleId: number, accountId: string): Promise<Record<string, unknown>>
+  accountApprovalDeny(reason: string): Promise<Record<string, unknown>>
+  accountApprovalClose(): Promise<void>
+}
+
+function accountNative(): AccountSignInNative {
+  const m = BeebeebCryptoModule as unknown as Partial<AccountSignInNative>
+  if (typeof m.accountSignInBrowser !== 'function') throw new Error('Account sign-in is not available in this native build')
+  return m as AccountSignInNative
+}
+
+function accountSignedIn(raw: Record<string, unknown>): AccountSignedIn {
+  const token = raw.sessionToken
+  return {
+    sessionToken: typeof token === 'string' && token.length > 0 ? token : null,
+    sessionId: String(raw.sessionId ?? ''),
+    accountId: String(raw.accountId ?? ''),
+    email: String(raw.email ?? ''),
+    masterKey: coerceBytes(raw.masterKey as never),
+  }
+}
+
+function accountReason(raw: Record<string, unknown>): AccountEndReason {
+  const r = raw.reason
+  return r === 'denied' || r === 'wrong_code' || r === 'expired' ? r : 'failed'
+}
+
+function accountApprovalStep(raw: Record<string, unknown>): AccountApprovalStep {
+  switch (raw.step) {
+    case 'review': {
+      const f = raw.facts as Record<string, unknown>
+      const m = (f.measured ?? {}) as Record<string, unknown>
+      const s = (v: unknown) => (typeof v === 'string' ? v : null)
+      return {
+        step: 'review',
+        facts: {
+          requestId: String(f.requestId ?? ''),
+          clientLabel: String(f.clientLabel ?? ''),
+          via: String(f.via ?? ''),
+          deviceName: String(f.deviceName ?? ''),
+          deviceKind: String(f.deviceKind ?? ''),
+          version: String(f.version ?? ''),
+          measured: { at: s(m.at), country: s(m.country), address: s(m.address), sameNetwork: typeof m.sameNetwork === 'boolean' ? m.sameNetwork : null },
+          expiresIn: Number(f.expiresIn ?? 0),
+        },
+      }
+    }
+    case 'wait':
+      return { step: 'wait', secs: Number(raw.secs ?? 2) }
+    case 'approved':
+      return { step: 'approved' }
+    default:
+      return { step: 'ended', reason: accountReason(raw) }
+  }
+}
+
+export async function accountSignInBrowser(baseUrl: string, deviceName: string, version: string): Promise<AccountBrowserResult> {
+  const r = await accountNative().accountSignInBrowser(baseUrl, deviceName, version)
+  if (r.state === 'done') return { state: 'done', signedIn: accountSignedIn(r) }
+  if (r.state === 'cancelled') return { state: 'cancelled' }
+  return { state: 'ended', reason: accountReason(r) }
+}
+
+export async function accountSignInQrStart(baseUrl: string, deviceName: string, version: string): Promise<AccountSignInShown> {
+  const r = await accountNative().accountSignInQrStart(baseUrl, deviceName, version)
+  return { qrImage: String(r.qrImage ?? ''), typedCode: String(r.typedCode ?? ''), expiresIn: Number(r.expiresIn ?? 0) }
+}
+
+export async function accountSignInQrPoll(): Promise<AccountSignInPoll> {
+  const r = await accountNative().accountSignInQrPoll()
+  if (r.state === 'done') return { state: 'done', signedIn: accountSignedIn(r) }
+  if (r.state === 'waiting') return { state: 'waiting', secs: Number(r.secs ?? 2) }
+  return { state: 'ended', reason: accountReason(r) }
+}
+
+export async function accountSignInCancel(): Promise<void> {
+  await accountNative().accountSignInCancel()
+}
+
+export async function accountApprovalBegin(baseUrl: string, token: string, via: string, text: string): Promise<AccountApprovalStep> {
+  return accountApprovalStep(await accountNative().accountApprovalBegin(baseUrl, token, via, text))
+}
+
+export async function accountApprovalPoll(): Promise<AccountApprovalStep> {
+  return accountApprovalStep(await accountNative().accountApprovalPoll())
+}
+
+/** `handleId` is the unlocked vault's master-key handle; the key itself never leaves native memory. */
+export async function accountApprovalApprove(handleId: number, accountId: string): Promise<AccountApprovalStep> {
+  return accountApprovalStep(await accountNative().accountApprovalApprove(handleId, accountId))
+}
+
+export async function accountApprovalDeny(reason: 'refused' | 'wrong_code'): Promise<AccountApprovalStep> {
+  return accountApprovalStep(await accountNative().accountApprovalDeny(reason))
+}
+
+export async function accountApprovalClose(): Promise<void> {
+  await accountNative().accountApprovalClose()
+}
