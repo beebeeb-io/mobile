@@ -408,6 +408,13 @@ final class ApiClient {
       throw ApiError.accountMismatch
     }
     if !(200..<300).contains(http.statusCode) {
+      // The server refuses a write from a client too old for the file's chunk format. Keep the body's
+      // code: the status alone (400) is ambiguous.
+      let refusal = responseErrorCode(data)
+      if (http.statusCode == 426 && refusal == "client_upgrade_required")
+        || (http.statusCode == 400 && refusal == "version_metadata_required") {
+        throw ClientUpgradeRequired(code: refusal ?? "")
+      }
       if let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
          let code = body["error"] as? String,
          code == "quota_exceeded" || code == "object_budget_exceeded" {
@@ -444,7 +451,12 @@ enum ApiError: Error {
   case itemUnavailable
   /// Task 1594 round 4: 409 `account_mismatch` — the session's account
   /// doesn't match the `X-Beebeeb-Expected-User` header this request sent.
-  case accountMismatch
+  case accountMismatch}
+
+/// 426 `client_upgrade_required` or 400 `version_metadata_required`: this app is too old to change
+/// the file. `code` is the body's `error`. Not retryable.
+struct ClientUpgradeRequired: Error {
+  let code: String
 }
 
 struct DownloadedEncryptedFile {

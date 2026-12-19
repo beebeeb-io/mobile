@@ -199,6 +199,38 @@ final class MasterKeyHandle {
   func decryptNameWithMime(fileId: String, nameEncrypted: String) throws -> DecryptedNameWithMime {
     throw FixtureCryptoError()
   }
+  /// Core reads only a name that carries the fixture's recorded pin ({"fixture_pin": 1|2}); anything else throws.
+  func decryptFileMetadata(fileId: String, nameEncrypted: String) throws -> NameMetadataDto {
+    guard let data = nameEncrypted.data(using: .utf8),
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          let pin = object["fixture_pin"] as? Int, pin == 1 || pin == 2 else { throw FixtureCryptoError() }
+    return NameMetadataDto(name: "fixture", mimeType: nil, chunkFormat: UInt8(pin))
+  }
+}
+
+struct NameMetadataDto { let name: String; let mimeType: String?; let chunkFormat: UInt8 }
+struct DecryptedChunkDto { let data: Data }
+struct ChunkDecryptorSummaryDto {}
+
+/// Stands in for c08defc's pin-aware decryptor: records the pin it was built with and whether finish ran.
+final class ChunkDecryptorHandle {
+  static var formats: [UInt8] = []
+  static var finished = 0
+  static var failFinish = false
+  private let key: FileKeyHandle
+  init(key: FileKeyHandle) { self.key = key }
+  static func forPush(masterKey: MasterKeyHandle, fileId: String, expectedChunkFormat: UInt8) throws -> ChunkDecryptorHandle {
+    formats.append(expectedChunkFormat)
+    return ChunkDecryptorHandle(key: FileKeyHandle(key: Data(SHA256.hash(data: masterKey.key + Data(fileId.utf8)))))
+  }
+  func pushFrame(frame: Data) throws -> DecryptedChunkDto {
+    DecryptedChunkDto(data: try key.decryptChunk(nonce: frame.prefix(12), ciphertext: frame.suffix(from: frame.startIndex + 12)))
+  }
+  func finish() throws -> ChunkDecryptorSummaryDto {
+    if Self.failFinish { throw FixtureCryptoError() }
+    Self.finished += 1
+    return ChunkDecryptorSummaryDto()
+  }
 }
 
 final class FileKeyHandle {
@@ -344,6 +376,7 @@ final class CacheManager {
 
 // ---- network: scripted responses, every call recorded ----
 __API_ERROR__
+__CLIENT_UPGRADE__
 __DOWNLOADED_FILE__
 __DEFAULT_CHUNK_SIZE__
 
@@ -502,6 +535,7 @@ final class ApiClient {
   .replace('__CACHED_ITEM__', declaration(cacheManager, 'struct CachedItem {'))
   .replace('__DISPLAY_NAMES__', declaration(cacheManager, 'enum FileProviderDisplayNames {'))
   .replace('__API_ERROR__', declaration(apiClient, 'enum ApiError: Error {'))
+  .replace('__CLIENT_UPGRADE__', declaration(apiClient, 'struct ClientUpgradeRequired: Error {'))
   .replace('__DOWNLOADED_FILE__', declaration(apiClient, 'struct DownloadedEncryptedFile {'))
   .replace('__DEFAULT_CHUNK_SIZE__', line(apiClient, 'let defaultPlaintextChunkSize'))
   .replace('__FILE_ENTRY_DTO__', declaration(apiClient, 'struct FileEntryDto: Decodable {'))
@@ -1124,8 +1158,9 @@ func digest(of url: URL) -> SHA256.Digest? {
   return hash.finalize()
 }
 
-func stage(_ id: String, size: Int, chunkSize: Int, pinned: Bool = false) -> (download: URL, digest: SHA256.Digest) {
-  var cachedRow = row(id, name: "\(id).dng", size: size)
+func stage(_ id: String, size: Int, chunkSize: Int, pinned: Bool = false, encrypted: String? = nil, noName: Bool = false) -> (download: URL, digest: SHA256.Digest) {
+  // Content is opened by the pin in the sealed name, so a staged row always has one (legacy = v1) unless a case says otherwise.
+  var cachedRow = row(id, name: "\(id).dng", encrypted: noName ? nil : (encrypted ?? legacyEncryptedName(id, "\(id).dng")), size: size)
   cachedRow.isPinned = pinned
   CacheManager.shared.rows[id] = cachedRow
   let download = AppGroupContainer.root.appendingPathComponent("download-\(id).bin")
@@ -1227,6 +1262,63 @@ func badChunkLeavesNoPlaintext() async {
     check(partialBeforeFailure.count == 1, "\(label): a partial plaintext file existed before the bad chunk, got \(partialBeforeFailure)")
     check(leftovers(id).isEmpty, "\(label): no partial plaintext left, got \(leftovers(id))")
     check(!FileManager.default.fileExists(atPath: staged.download.path), "\(label): the ciphertext file is deleted")
+  }
+}
+
+// CVC 31: Files opens content by the pin in the item's sealed name, through the pin-aware decryptor.
+func filesOpensContentByThePinInTheSealedName() async {
+  ChunkDecryptorHandle.formats = []; ChunkDecryptorHandle.finished = 0; ChunkDecryptorHandle.failFinish = false
+  func pinned(_ pin: Int) -> String { "{\"cipher_suite\":\"V1Aes256Gcm\",\"fixture_pin\":\(pin)}" }
+  let chunk = 16_384
+
+  reset()
+  var staged = stage("v2", size: 3 * chunk + 100, chunkSize: chunk, encrypted: pinned(2))
+  var (url, error) = await fetch("v2")
+  check(error == nil && url.flatMap(digest(of:)) == staged.digest, "a v2-pinned file opens, got \(describe(error))")
+  check(ChunkDecryptorHandle.formats == [2], "the decryptor gets the pin from the name, got \(ChunkDecryptorHandle.formats)")
+  check(ChunkDecryptorHandle.finished == 1, "the end-of-stream check runs, got \(ChunkDecryptorHandle.finished)")
+
+  ChunkDecryptorHandle.formats = []
+  reset()
+  staged = stage("v1", size: 2 * chunk, chunkSize: chunk, encrypted: pinned(1))
+  (url, error) = await fetch("v1")
+  check(error == nil && url.flatMap(digest(of:)) == staged.digest, "a v1-pinned file opens, got \(describe(error))")
+  check(ChunkDecryptorHandle.formats == [1], "a v1 pin is passed as v1, got \(ChunkDecryptorHandle.formats)")
+
+  ChunkDecryptorHandle.formats = []
+  reset()
+  staged = stage("legacy", size: 2 * chunk, chunkSize: chunk)
+  (url, error) = await fetch("legacy")
+  check(error == nil && url.flatMap(digest(of:)) == staged.digest, "a legacy name keeps reading v1, got \(describe(error))")
+  check(ChunkDecryptorHandle.formats.isEmpty, "a legacy name never builds the pin-aware decryptor, got \(ChunkDecryptorHandle.formats)")
+
+  let refused: [(String, String?, Bool)] = [
+    ("plain", "photo.jpg", false),
+    ("noname", nil, true),
+    ("opaque", "{\"cipher_suite\":\"V1Aes256Gcm\",\"nonce\":[1]}", false),
+    ("badpin", "{\"cipher_suite\":\"V1Aes256Gcm\",\"fixture_pin\":9}", false),
+  ]
+  for (id, name, none) in refused {
+    reset()
+    _ = stage(id, size: 2 * chunk, chunkSize: chunk, encrypted: name, noName: none)
+    let (refusedURL, refusedError) = await fetch(id)
+    check(refusedURL == nil && isProviderError(refusedError, .cannotSynchronize), "\(id): a name with no readable pin is an error, got \(describe(refusedError))")
+    check(leftovers(id).isEmpty, "\(id): no plaintext left")
+  }
+  check(ChunkDecryptorHandle.formats.isEmpty, "a refused name never reaches the decryptor, got \(ChunkDecryptorHandle.formats)")
+
+  reset()
+  ChunkDecryptorHandle.failFinish = true
+  _ = stage("cut", size: 2 * chunk, chunkSize: chunk, encrypted: pinned(2))
+  let (cutURL, cutError) = await fetch("cut")
+  ChunkDecryptorHandle.failFinish = false
+  check(cutURL == nil && isProviderError(cutError, .cannotSynchronize), "a v2 file that fails its end-of-stream check is an error, got \(describe(cutError))")
+  check(leftovers("cut").isEmpty, "a failed end-of-stream check leaves no plaintext")
+
+  for code in ["client_upgrade_required", "version_metadata_required"] {
+    let mapped = FileProviderExtension.mapError(ClientUpgradeRequired(code: code)) as NSError
+    check(isProviderError(mapped, .cannotSynchronize) && mapped.localizedDescription == FileProviderExtension.clientUpgradeMessage,
+          "\(code): a dead end with the update sentence, got \(describe(mapped))")
   }
 }
 
@@ -2699,6 +2791,7 @@ let scenarioTable: [(String, () async -> Void)] = [
   ("streamed-memory", contentStreamingStaysWithinTheExtensionBudget),
   ("registered-temp", contentLandsInTheRegisteredTempDirectory),
   ("bad-chunk", badChunkLeavesNoPlaintext),
+  ("open-by-pin", filesOpensContentByThePinInTheSealedName),
   ("leftover-sweep", leftoversFromAKilledExtensionAreDeletedAtStart),
   ("stream-abort", midStreamStopsDeleteThePartialFile),
   ("materialized-set", { await materializedSetFollowsTheSystem(); workingSetScenariosFinish() }),
@@ -2839,6 +2932,10 @@ describe('task 1722 (d): listings never vend placeholder names', () => {
   // Review round 2, item 3: `return prior == nil` passed too; a TF 236 row with no name is now in it.
   nativeSwiftHarnessTest('with no key, a folder with ONE name that needs the key is refused whole (no placeholder rows, TF 236 rows included)', () => {
     expectScenario('no-key-mixed', 7);
+  }, 300_000);
+
+  nativeSwiftHarnessTest('Files opens content by the pin in the sealed name through the pin-aware decryptor; no readable pin is an error; 426/400 upgrade refusals are a dead end', () => {
+    expectScenario('open-by-pin', 20);
   }, 300_000);
 
   nativeSwiftHarnessTest('an undecryptable name gets a unique id label and no rename capability', () => {
