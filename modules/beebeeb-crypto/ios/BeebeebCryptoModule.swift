@@ -682,10 +682,10 @@ func downloadDecryptedFileToDisk(
   var request = URLRequest(url: url)
   ProvenanceHeaders.apply(to: &request)
   request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-  let format = try SharedKeyOps.previewChunkFormat(master: master, fileId: fileId, nameEncrypted: nameEncrypted)
+  let sealedMetadata = try SharedKeyOps.previewMetadata(master: master, fileId: fileId, nameEncrypted: nameEncrypted)
   let progress = PreviewDownloadProgress(requestId: nil, fileId: fileId) { _ in }
   let delegate = PreviewStreamingDownloadDelegate(
-    progress: progress, fileId: fileId, outputURL: outputURL, master: master, expectedChunkFormat: format)
+    progress: progress, fileId: fileId, outputURL: outputURL, master: master, metadata: sealedMetadata)
   return try await delegate.download(request: request).plaintextSize
 }
 
@@ -699,14 +699,14 @@ private final class PreviewStreamingDownloadDelegate: NSObject, URLSessionDataDe
   private let fileId: String
   private let outputURL: URL
   private let master: MasterKeyHandle
-  private let expectedChunkFormat: UInt8
+  private let metadata: NameMetadataDto
 
-  init(progress: PreviewDownloadProgress, fileId: String, outputURL: URL, master: MasterKeyHandle, expectedChunkFormat: UInt8) {
+  init(progress: PreviewDownloadProgress, fileId: String, outputURL: URL, master: MasterKeyHandle, metadata: NameMetadataDto) {
     self.progress = progress
     self.fileId = fileId
     self.outputURL = outputURL
     self.master = master
-    self.expectedChunkFormat = expectedChunkFormat
+    self.metadata = metadata
   }
 
   func download(request: URLRequest) async throws -> PreviewChunkPipeline.Result {
@@ -776,7 +776,7 @@ private final class PreviewStreamingDownloadDelegate: NSObject, URLSessionDataDe
           ]
         )
       }
-      let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, expectedChunkFormat: expectedChunkFormat)
+      let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, metadata: metadata)
       pipeline = try PreviewChunkPipeline(
         plan: plan,
         outputURL: outputURL,
@@ -4776,7 +4776,11 @@ public class BeebeebCryptoModule: Module {
     // and writes in one call — no per-chunk JSI round-trips). The per-chunk
     // JS loop stays in place as the fallback path.
     AsyncFunction("decryptContiguousToFile") {
-      (fileKey: Data, body: Data, chunkSize: UInt64, outputPath: String) throws -> UInt64 in
+      (fileKey: Data, body: Data, chunkSize: UInt64, outputPath: String, fileId: String, nameEncrypted: String) throws -> UInt64 in
+      // Core binds the frames to the file id and the version's decrypted name metadata
+      // (v2 opens only as the upload its commitment names). The metadata is the file's own
+      // sealed name opened with this file key, never a record built here.
+      let metadata = try FileKeyHandle.fromKeyBytes(key: fileKey).decryptFileMetadata(nameEncrypted: nameEncrypted)
       // JS hands us an expo-file-system URI ("file:///var/.../preview/x.png").
       // Rust does File::create() on whatever string it gets, and a file:// URI
       // is not a POSIX path — it failed with
@@ -4788,7 +4792,7 @@ public class BeebeebCryptoModule: Module {
       // UniFFI emits this as a top-level function in `beebeeb_uniffi.swift`,
       // not under a namespace — call it directly.
       return try decryptContiguousToFile(
-        fileKey: fileKey, fileId: "", expectedChunkFormat: 0, body: body, chunkSize: chunkSize, outputPath: resolvedPath
+        fileKey: fileKey, fileId: fileId, metadata: metadata, body: body, chunkSize: chunkSize, outputPath: resolvedPath
       )
     }
 
@@ -5043,7 +5047,7 @@ public class BeebeebCryptoModule: Module {
                       userInfo: [NSLocalizedDescriptionKey: "Could not load encrypted file metadata"])
       }
       let metadata = try JSONDecoder().decode(PreviewFileMetadata.self, from: metadataData)
-      let expectedChunkFormat = try SharedKeyOps.previewChunkFormat(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)
+      let sealedMetadata = try SharedKeyOps.previewMetadata(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)
       guard !progress.isCancelled(), !Task.isCancelled else { throw CancellationError() }
       progress.emitProgress(stage: "downloading", bytesDownloaded: 0, bytesTotal: 0)
       let delegate = PreviewStreamingDownloadDelegate(
@@ -5051,7 +5055,7 @@ public class BeebeebCryptoModule: Module {
         fileId: fileId,
         outputURL: outputURL,
         master: master,
-        expectedChunkFormat: expectedChunkFormat
+        metadata: sealedMetadata
       )
       let result = try await delegate.download(request: request)
       progress.emitProgress(stage: "complete")
@@ -5393,8 +5397,10 @@ public class BeebeebCryptoModule: Module {
 
       // 4. Decrypt via Rust to a temp file
       let decryptedPath = tempDir + "decrypted"
+      guard let nameEncrypted = meta["name_encrypted"] as? String else { return false }
+      let sealedMetadata = try SharedKeyOps.previewMetadata(master: masterKey, fileId: fileId, nameEncrypted: nameEncrypted)
       let _ = try masterKey.decryptFile(
-        fileId: fileId, expectedChunkFormat: 0, chunkPaths: chunkPaths,
+        fileId: fileId, metadata: sealedMetadata, chunkPaths: chunkPaths,
         outputPath: decryptedPath, callback: nil
       )
 

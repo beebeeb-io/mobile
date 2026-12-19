@@ -199,7 +199,7 @@ enum CryptoBridge {
     let finish: () throws -> Void
   }
 
-  /// Picks the frame opener from the pin in the sealed name: c08defc's pin-aware decryptor for any
+  /// Picks the frame opener from the pin in the sealed name: core's metadata-taking decryptor for any
   /// name core reads, v1 for a legacy envelope that authenticates. A plaintext, missing or
   /// unreadable name throws.
   private static func openFrames(
@@ -210,7 +210,7 @@ enum CryptoBridge {
     guard let nameEncrypted, nameEncrypted.hasPrefix("{") else { throw CryptoBridgeError.decodeFailed }
     if let metadata = try? masterKeyHandle.decryptFileMetadata(fileId: fileId, nameEncrypted: nameEncrypted) {
       let decryptor = try ChunkDecryptorHandle.forPush(
-        masterKey: masterKeyHandle, fileId: fileId, expectedChunkFormat: metadata.chunkFormat)
+        masterKey: masterKeyHandle, fileId: fileId, metadata: metadata)
       return FrameOpener(
         decryptFrame: { try decryptor.pushFrame(frame: $0).data },
         finish: { _ = try decryptor.finish() }
