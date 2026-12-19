@@ -4813,7 +4813,7 @@ public class BeebeebCryptoModule: Module {
       // UniFFI emits this as a top-level function in `beebeeb_uniffi.swift`,
       // not under a namespace — call it directly.
       return try decryptContiguousToFile(
-        fileKey: fileKey, fileId: "", expectedChunkFormat: 0, body: body, chunkSize: chunkSize, outputPath: resolvedPath
+        fileKey: fileKey, fileId: "", metadata: SharedKeyOps.chunkFormatMetadata(expectedChunkFormat: 0), body: body, chunkSize: chunkSize, outputPath: resolvedPath
       )
     }
 
@@ -5419,7 +5419,7 @@ public class BeebeebCryptoModule: Module {
       // 4. Decrypt via Rust to a temp file
       let decryptedPath = tempDir + "decrypted"
       let _ = try masterKey.decryptFile(
-        fileId: fileId, expectedChunkFormat: 0, chunkPaths: chunkPaths,
+        fileId: fileId, metadata: SharedKeyOps.chunkFormatMetadata(expectedChunkFormat: 0), chunkPaths: chunkPaths,
         outputPath: decryptedPath, callback: nil
       )
 
