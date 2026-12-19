@@ -99,15 +99,7 @@ describe('DevicePairingShowScreen / ConstellationSendScreen — task 1564 scope 
   // already (`constellation`/`webview` styles, both files). This guard pins
   // that fact so a future edit that adds centering there gets caught, rather
   // than re-opening a bug this task's fix doesn't touch.
-  test('DevicePairingShowScreen\'s WebView parent is not centered', () => {
-    const src = readFileSync(
-      join(import.meta.dir, 'DevicePairingShowScreen.tsx'),
-      'utf-8',
-    );
-    const constellation = styleObjectBody(src, 'constellation');
-    expect(constellation).not.toMatch(/justifyContent:\s*'center'/);
-    expect(constellation).not.toMatch(/alignItems:\s*'center'/);
-  });
+  // DevicePairingShowScreen no longer has a WebView (account-signin 27: it shows the sign-in QR picture).
 
   test('ConstellationSendScreen\'s WebView parent is not centered', () => {
     const src = readFileSync(

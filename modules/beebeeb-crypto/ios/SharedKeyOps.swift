@@ -90,12 +90,16 @@ enum SharedKeyOps {
         }
         return try master.decryptFileMetadata(fileId: fileId, nameEncrypted: nameEncrypted).chunkFormat
     }
+    /// Core now takes the file's metadata; only the chunk format matters on this path (no version pin).
+    static func chunkFormatMetadata(expectedChunkFormat chunkFormat: UInt8) -> NameMetadataDto {
+        NameMetadataDto(name: "", mimeType: nil, chunkFormat: chunkFormat, versionId: nil, versionCounter: nil)
+    }
     static func chunkDecryptor(master: MasterKeyHandle, fileId: String, expectedChunkFormat: UInt8,
                                registry: SharedKeyRegistry<FileKeyHandle> = registry) throws -> ChunkDecryptorHandle {
         if let key = registry.file(fileId) {
-            return try ChunkDecryptorHandle.forPushWithFileKeyHandle(fileKey: key, fileId: fileId, expectedChunkFormat: expectedChunkFormat)
+            return try ChunkDecryptorHandle.forPushWithFileKeyHandle(fileKey: key, fileId: fileId, metadata: chunkFormatMetadata(expectedChunkFormat: expectedChunkFormat))
         }
-        return try ChunkDecryptorHandle.forPush(masterKey: master, fileId: fileId, expectedChunkFormat: expectedChunkFormat)
+        return try ChunkDecryptorHandle.forPush(masterKey: master, fileId: fileId, metadata: chunkFormatMetadata(expectedChunkFormat: expectedChunkFormat))
     }
     static func mintLink(master: MasterKeyHandle, folderId: Int, token: String, passphrase: String?, shareId: String,
                          registry: SharedKeyRegistry<FileKeyHandle> = registry) throws -> FolderLinkMintNative {

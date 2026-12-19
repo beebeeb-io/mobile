@@ -25,15 +25,21 @@ describe('settings information architecture', () => {
     expect(categories).toHaveLength(8);
     expect([...new Set(categories)].sort()).toEqual(['account', 'appearance', 'backups', 'help', 'notifications', 'privacy', 'security', 'storage']);
     expect(rows.length).toBeGreaterThan(30);
-    expect(rows.filter((row) => row.home === null)).toEqual([]);
+    // The one row above the categories is the account sign-in entry (account-signin 27, I6.4).
+    expect(rows.filter((row) => row.home === null)).toEqual([{ label: 'Sign in a new device', home: null }]);
   });
   test('backup policy, photo display and security controls have distinct homes', () => {
     for (const label of ['Back up camera roll', 'Include videos', 'Photo sources', 'Photo loading & quality', 'Trash']) {
       expect(rows.filter((row) => row.label === label)).toEqual([{ label, home: 'backups' }]);
     }
-    for (const label of ['App lock', 'Two-factor authentication', 'Add a device']) {
+    for (const label of ['App lock', 'Two-factor authentication']) {
       expect(rows.filter((row) => row.label === label)).toEqual([{ label, home: 'security' }]);
     }
+    // First row of Settings and first row of Devices (DR-03b, DR-03c).
+    expect(rows.filter((row) => row.label === 'Sign in a new device')).toEqual([
+      { label: 'Sign in a new device', home: null },
+      { label: 'Sign in a new device', home: 'security' },
+    ]);
     expect(rows.filter((row) => row.label === 'Sign out')).toEqual([{ label: 'Sign out', home: 'account' }]);
   });
   test('no generic Advanced entry or OS-specific names misdescribe shared actions', () => {

@@ -32,6 +32,16 @@ import { useAuth } from '../lib/auth';
 import { useTheme } from '../lib/theme-context';
 import * as Haptics from 'expo-haptics';
 import { markUnlocked } from '../lib/lock-state';
+import { useCrypto } from '../lib/crypto-context';
+import { appVersion } from '../lib/app-version';
+import * as Device from 'expo-device';
+import { getApiUrl, setToken } from '../lib/api';
+import {
+  adoptSignedIn,
+  endReasonMessage,
+  signInInBrowser,
+} from '../lib/account-signin';
+import DevicePairingShowScreen from './DevicePairingShowScreen';
 import type { RootStackParamList } from '../App';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -48,6 +58,13 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // I6.1: signed out offers two choices first. The password form stays behind a small link
+  // (offline unlock and the demo account for App Review use it).
+  const [mode, setMode] = useState<'choice' | 'password' | 'device'>('choice');
+  const [browserBusy, setBrowserBusy] = useState(false);
+  const crypto = useCrypto();
+  const cryptoRef = useRef(crypto);
+  cryptoRef.current = crypto;
   const createAccount = createAccountCopy(WEB_ACCOUNT_LINKS_ENABLED);
   // Task 1746: the server decides whether this build may sign up natively. Any failure
   // to ask (old server, offline, unknown schema) keeps the text-only line below.
@@ -113,6 +130,39 @@ export default function LoginScreen() {
     regionText: { fontSize: 11, color: c.ink4 },
   }), [c, resolved]);
 
+  // "Sign in": the account page in ASWebAuthenticationSession, back to beebeeb-drive://signin.
+  async function handleBrowserSignIn() {
+    setError(null);
+    setBrowserBusy(true);
+    try {
+      const outcome = await signInInBrowser(getApiUrl(), Device.deviceName ?? Device.modelName ?? 'iPhone', appVersion().version);
+      if (outcome.kind === 'cancelled') return;
+      if (outcome.kind === 'ended') {
+        setError(endReasonMessage(outcome.reason, 'new-device'));
+        return;
+      }
+      const result = await adoptSignedIn(outcome.done, {
+        adoptKey: async (key) => {
+          try {
+            await cryptoRef.current.unlock(undefined, 'new_account', key);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        setToken,
+        markUnlocked,
+        refreshAuth,
+      });
+      if (!result.ok) setError('This iPhone could not open your key. Try again.');
+    } catch (err) {
+      setError(friendlyError(err));
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      setBrowserBusy(false);
+    }
+  }
+
   async function handleLogin() {
     const trimmedEmail = email.trim().toLowerCase();
     if (!trimmedEmail || !password) {
@@ -162,6 +212,10 @@ export default function LoginScreen() {
     }
   }
 
+  if (mode === 'device') {
+    return <DevicePairingShowScreen onBack={() => setMode('choice')} />;
+  }
+
   return (
     <ScrollView
       style={styles.root}
@@ -196,6 +250,46 @@ export default function LoginScreen() {
           </View>
         )}
 
+        {mode === 'choice' ? (
+          <View testID="signin-choice">
+            <TouchableOpacity
+              style={[styles.button, browserBusy && styles.buttonDisabled]}
+              onPress={handleBrowserSignIn}
+              disabled={browserBusy}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Sign in"
+              testID="sign-in-browser-button"
+            >
+              {browserBusy ? <ActivityIndicator color={c.paper} size="small" /> : <Text style={styles.buttonText}>Sign in</Text>}
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.button, { backgroundColor: c.paper, borderWidth: 1, borderColor: c.line, marginTop: spacing.md }]}
+              onPress={() => setMode('device')}
+              disabled={browserBusy}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Sign in with another device"
+              testID="sign-in-device-button"
+            >
+              <Text style={[styles.buttonText, { color: c.ink }]}>Sign in with another device</Text>
+            </TouchableOpacity>
+            <Text style={[styles.footerText, { textAlign: 'center', marginTop: spacing.lg }]}>You sign in at account.beebeeb.io.</Text>
+            <TouchableOpacity
+              onPress={() => setMode('password')}
+              disabled={browserBusy}
+              accessibilityRole="button"
+              accessibilityLabel="Use email and password"
+              testID="sign-in-use-password"
+              style={{ alignItems: 'center', marginTop: spacing.md, minHeight: 44, justifyContent: 'center' }}
+            >
+              <Text style={styles.footerLink}>Use email and password</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {mode === 'password' ? (
+        <>
         {/* Email */}
         <Text style={styles.label}>Email</Text>
         <TextInput
@@ -252,6 +346,8 @@ export default function LoginScreen() {
             <Text style={styles.buttonText}>Sign in</Text>
           )}
         </TouchableOpacity>
+        </>
+        ) : null}
 
         {/* Task 1037: accounts are created on the web, not in the app. With
             WEB_ACCOUNT_LINKS_ENABLED off (task 1400, App Review 3.1.1(a):

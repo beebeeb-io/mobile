@@ -1,123 +1,191 @@
-import React, { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import * as Device from 'expo-device';
 import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { darkColors, spacing } from '../theme';
-import { generateConstellationHTML } from '../lib/constellation-renderer';
-import type { RootStackParamList } from '../App';
+import { radii, spacing } from '../theme';
+import { useTheme } from '../lib/theme-context';
+import { useAuth } from '../lib/auth';
+import { useCrypto } from '../lib/crypto-context';
+import { getApiUrl, setToken } from '../lib/api';
+import { appVersion } from '../lib/app-version';
+import { markUnlocked } from '../lib/lock-state';
+import {
+  adoptSignedIn,
+  cancelQrSignIn,
+  endReasonMessage,
+  pollQrSignIn,
+  restartsAtOnce,
+  startQrSignIn,
+  type AccountEndReason,
+  type AccountSignInShown,
+} from '../lib/account-signin';
 
-type Nav = NativeStackNavigationProp<RootStackParamList>;
-
-export default function DevicePairingShowScreen() {
-  const navigation = useNavigation<Nav>();
+/**
+ * "Sign in with another device" (I6.1, PD-02 for iOS): a QR and the 12 characters, polled until a
+ * signed-in device approves. LoginScreen embeds it (the signed-out stack has no second screen) and
+ * passes `onBack`; without it the screen goes back through the navigator.
+ * The QR text and the code are never logged; the QR text never leaves native memory (a picture only).
+ */
+export default function DevicePairingShowScreen({ onBack }: { onBack?: () => void }) {
+  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const { fontScale } = useWindowDimensions();
-  const accessibilityLayout = fontScale >= 1.3;
+  const { colors: c } = useTheme();
+  const { refreshAuth } = useAuth();
+  const crypto = useCrypto();
+  const cryptoRef = useRef(crypto);
+  cryptoRef.current = crypto;
+  const [shown, setShown] = useState<AccountSignInShown | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [ended, setEnded] = useState(false);
+  const alive = useRef(true);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const html = useMemo(() => generateConstellationHTML(), []);
+  const back = useCallback(() => {
+    void cancelQrSignIn().catch(() => {});
+    if (onBack) onBack();
+    else navigation.goBack();
+  }, [navigation, onBack]);
+
+  const begin = useCallback(async (note: string | null) => {
+    if (timer.current) clearTimeout(timer.current);
+    setShown(null);
+    setEnded(false);
+    setMessage(note);
+    try {
+      const name = Device.deviceName ?? Device.modelName ?? 'iPhone';
+      const next = await startQrSignIn(getApiUrl(), name, appVersion().version);
+      if (!alive.current) return;
+      setShown(next);
+      const tick = async () => {
+        if (!alive.current) return;
+        try {
+          const step = await pollQrSignIn();
+          if (!alive.current) return;
+          if (step.state === 'waiting') {
+            timer.current = setTimeout(tick, Math.max(1, step.secs) * 1000);
+          } else if (step.state === 'done') {
+            const result = await adoptSignedIn(step.signedIn, {
+              adoptKey: async (key) => {
+                try {
+                  await cryptoRef.current.unlock(undefined, 'new_account', key);
+                  return true;
+                } catch {
+                  return false;
+                }
+              },
+              setToken,
+              markUnlocked,
+              refreshAuth,
+            });
+            if (!result.ok && alive.current) {
+              setEnded(true);
+              setMessage('This iPhone could not open your key. Try again.');
+            }
+          } else {
+            handleEnd(step.reason);
+          }
+        } catch {
+          if (alive.current) {
+            setEnded(true);
+            setMessage(endReasonMessage('failed', 'new-device'));
+          }
+        }
+      };
+      timer.current = setTimeout(tick, 1000);
+    } catch {
+      if (alive.current) {
+        setEnded(true);
+        setMessage(endReasonMessage('failed', 'new-device'));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshAuth]);
+
+  function handleEnd(reason: AccountEndReason) {
+    if (restartsAtOnce(reason)) {
+      void begin(endReasonMessage(reason, 'new-device'));
+      return;
+    }
+    setShown(null);
+    setEnded(true);
+    setMessage(endReasonMessage(reason, 'new-device'));
+  }
+
+  useEffect(() => {
+    alive.current = true;
+    void begin(null);
+    return () => {
+      alive.current = false;
+      if (timer.current) clearTimeout(timer.current);
+      void cancelQrSignIn().catch(() => {});
+    };
+  }, [begin]);
 
   return (
     <ScrollView
-      style={styles.root}
-      contentContainerStyle={[styles.content, { paddingTop: insets.top, paddingBottom: insets.bottom }]}
-      scrollEnabled={accessibilityLayout}
+      style={{ flex: 1, backgroundColor: c.paper }}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + spacing.md, paddingBottom: insets.bottom + spacing.lg }]}
       showsVerticalScrollIndicator={false}
     >
-      <TouchableOpacity
-        style={styles.backRow}
-        onPress={() => navigation.goBack()}
-        activeOpacity={0.7}
-        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-      >
-        <Text style={styles.backText}>Back</Text>
+      <TouchableOpacity onPress={back} accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} testID="signin-device-back">
+        <Text style={[styles.back, { color: c.ink2 }]}>Back</Text>
       </TouchableOpacity>
+      <Text style={[styles.heading, { color: c.ink }]}>Sign in with another device</Text>
+      <Text style={[styles.body, { color: c.ink3 }]}>
+        On a device that is signed in to Beebeeb, open Settings, then Sign in a new device, and scan this code.
+      </Text>
 
-      <View style={[styles.constellation, accessibilityLayout && styles.constellationAccessibility]}>
-        <WebView
-          source={{ html }}
-          style={styles.webview}
-          containerStyle={styles.webviewContainer}
-          javaScriptEnabled
-          scrollEnabled={false}
-          bounces={false}
-          allowsInlineMediaPlayback
-          mediaPlaybackRequiresUserAction={false}
-          originWhitelist={['*']}
-          androidLayerType="hardware"
-          setSupportMultipleWindows={false}
-          overScrollMode="never"
-          showsHorizontalScrollIndicator={false}
-          showsVerticalScrollIndicator={false}
-        />
+      <View style={[styles.qrCard, { backgroundColor: '#ffffff', borderColor: c.line }]}>
+        {shown ? (
+          <Image source={{ uri: shown.qrImage }} style={styles.qr} accessibilityLabel="QR code to scan from a signed-in device" testID="signin-device-qr" />
+        ) : ended ? null : (
+          <ActivityIndicator color={c.ink3} />
+        )}
       </View>
 
-      <View style={styles.footer}>
-        <Text style={styles.status}>Waiting for another device…</Text>
+      {shown ? (
+        <View style={styles.codeBlock}>
+          <Text style={[styles.codeLabel, { color: c.ink3 }]}>No camera? Type this code instead</Text>
+          <Text style={[styles.code, { color: c.ink }]} selectable={false} testID="signin-device-code">
+            {shown.typedCode}
+          </Text>
+          <Text style={[styles.codeLabel, { color: c.ink3 }]}>Waiting for approval…</Text>
+        </View>
+      ) : null}
+
+      {message ? (
+        <Text style={[styles.note, { color: ended ? c.red : c.ink3 }]} testID="signin-device-message">
+          {message}
+        </Text>
+      ) : null}
+
+      {ended ? (
         <TouchableOpacity
-          style={styles.cancelButton}
-          onPress={() => navigation.goBack()}
-          activeOpacity={0.7}
+          style={[styles.primary, { backgroundColor: c.amber }]}
+          onPress={() => void begin(null)}
           accessibilityRole="button"
-          accessibilityLabel="Cancel pairing"
+          accessibilityLabel="Get a new code"
+          testID="signin-device-retry"
         >
-          <Text style={styles.cancelText}>Cancel</Text>
+          <Text style={[styles.primaryText, { color: '#1a1814' }]}>Get a new code</Text>
         </TouchableOpacity>
-      </View>
+      ) : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: darkColors.darkBg,
-  },
-  content: { flexGrow: 1 },
-  backRow: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-  },
-  backText: {
-    fontSize: 14,
-    color: darkColors.ink2,
-  },
-  constellation: {
-    flex: 1,
-    backgroundColor: darkColors.darkBg,
-  },
-  constellationAccessibility: { minHeight: 320 },
-  webview: {
-    flex: 1,
-    backgroundColor: darkColors.darkBg,
-  },
-  webviewContainer: {
-    backgroundColor: darkColors.darkBg,
-  },
-  footer: {
-    alignItems: 'center',
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.lg,
-  },
-  status: {
-    fontSize: 14,
-    color: darkColors.ink2,
-    letterSpacing: 0.3,
-    marginBottom: spacing.lg,
-    textAlign: 'center',
-  },
-  cancelButton: {
-    paddingHorizontal: spacing.xl,
-    paddingVertical: spacing.md,
-  },
-  cancelText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: darkColors.amber,
-    letterSpacing: 0.5,
-  },
+  content: { flexGrow: 1, paddingHorizontal: spacing.xl },
+  back: { fontSize: 15, marginBottom: spacing.lg },
+  heading: { fontSize: 28, fontWeight: '700', letterSpacing: -0.5, marginBottom: spacing.sm },
+  body: { fontSize: 15, lineHeight: 22, marginBottom: spacing.xl },
+  qrCard: { alignSelf: 'center', width: 264, height: 264, borderRadius: radii.xl, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  qr: { width: 232, height: 232 },
+  codeBlock: { alignItems: 'center', marginTop: spacing.xl, gap: 6 },
+  codeLabel: { fontSize: 13 },
+  code: { fontSize: 24, fontWeight: '600', letterSpacing: 2, fontVariant: ['tabular-nums'] },
+  note: { fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: spacing.lg },
+  primary: { minHeight: 50, borderRadius: radii.lg, alignItems: 'center', justifyContent: 'center', marginTop: spacing.xl },
+  primaryText: { fontSize: 16, fontWeight: '600' },
 });

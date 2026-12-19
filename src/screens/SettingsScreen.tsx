@@ -1892,6 +1892,15 @@ export default function SettingsScreen() {
 
         {activeCategory === null ? (
           <>
+            {/* Account sign-in (I6.4): the entry is the first row of Settings. */}
+            <View style={[layout.card, { backgroundColor: surfaces.groupedCell, marginBottom: 12 }]}>
+              <SettingsRow
+                label="Sign in a new device"
+                icon="add"
+                onPress={() => navigation.navigate('DevicePairing')}
+                c={c}
+              />
+            </View>
             <FinishSetupCard onContinue={() => { void continueFirstRunSetup(); }} />
             <SettingsCategoryList
               key={`settings-categories-${screenLayoutSignature}`}
@@ -2120,8 +2129,8 @@ export default function SettingsScreen() {
           <SectionHeader title="Devices" c={c} />
           <View style={[layout.card, { backgroundColor: surfaces.groupedCell, marginBottom: 8 }]}>
             <SettingsRow
-              label="Add a device"
-              icon="phone-portrait-outline"
+              label="Sign in a new device"
+              icon="add"
               onPress={() => navigation.navigate('DevicePairing')}
               c={c}
             />
