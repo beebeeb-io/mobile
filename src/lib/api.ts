@@ -384,7 +384,24 @@ export class UploadInitRefusedError extends ApiError {
   }
 }
 
-function firstInitRefusal(status: number, err: { error?: string; message?: string }): UploadInitRefusedError | null {
+/** A newer client's version commitment on the file: 426 (rename) or 400 (overwrite without version metadata). */
+export const CLIENT_UPGRADE_REQUIRED = 'client_upgrade_required'
+export const VERSION_METADATA_REQUIRED = 'version_metadata_required'
+const NEWER_CLIENT_COPY =
+  "This file was changed by a newer Beebeeb app. This version can't change it yet; it stays as it is. Use the web app for now, or update Beebeeb when an update is offered."
+
+function isNewerClientCode(code: string | undefined): boolean {
+  return code === CLIENT_UPGRADE_REQUIRED || code === VERSION_METADATA_REQUIRED
+}
+
+/**
+ * The refusal of a first init. A plain `forbidden` is an `UploadInitRefusedError`
+ * (replaceOrAdd may put the bytes up as a new file). The newer-client codes are a
+ * typed `ApiError` instead, deliberately NOT that class: the file must stay as it
+ * is, so no retry and no add-as-new fallback.
+ */
+function firstInitRefusal(status: number, err: { error?: string; message?: string }): ApiError | null {
+  if (isNewerClientCode(err.error)) return new ApiError(status, err.message ?? err.error!, err.error)
   return status === 403 && err.error === 'forbidden' ? new UploadInitRefusedError(err.message ?? 'forbidden') : null
 }
 
@@ -496,6 +513,7 @@ export function friendlyError(err: unknown): string {
     return 'Incorrect password. Please try again.';
   }
   if (err instanceof ApiError) {
+    if (isNewerClientCode(err.code)) return NEWER_CLIENT_COPY;
     // Typed quota errors come back with a machine-readable `code` so we don't
     // pattern-match the human message. Branch on these first, before the
     // generic status handling swallows them (server task 0670).
@@ -837,6 +855,7 @@ async function request<T>(
         err.error === STRICT_REGION_REFUSAL ||
         // Task 2237c L10/L11 (contract-2237-format-l7.md): the shared-folder key-write refusals.
         err.error === 'upgrade_required' ||
+        isNewerClientCode(err.error) ||
         err.error === 'invalid_format' ||
         // Account deletion request: a missing 2FA code is its own screen state.
         // (A wrong code, `invalid_totp_code`, stays code-less like the other 2FA screens: callers read the 400.)
