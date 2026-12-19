@@ -301,6 +301,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         try CryptoBridge.decryptDownloadedFile(
           masterKeyHandle: masterKey,
           fileId: serverId,
+          nameEncrypted: cached.nameEncrypted,
           encryptedFile: encrypted,
           plaintextSize: cached.sizeBytes,
           to: output,
@@ -1227,6 +1228,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     return mapped
   }
 
+  static let clientUpgradeMessage = "This file was changed by a newer Beebeeb app. This version can't change it yet. Open the Beebeeb app to update, or use the web app."
+
   private static func mappedError(_ error: Error) -> Error {
     // A stopped task or request is not a failure: reporting it as a sync error left an error
     // state on the item after the user (or the system) cancelled the transfer.
@@ -1249,6 +1252,13 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
       return NSFileProviderError(
         .cannotSynchronize,
         userInfo: [NSLocalizedDescriptionKey: mismatch.errorDescription ?? UploadItemIdEcho.message]
+      )
+    }
+    if error is ClientUpgradeRequired {
+      // Dead end on purpose: retrying cannot succeed until the app is updated.
+      return NSFileProviderError(
+        .cannotSynchronize,
+        userInfo: [NSLocalizedDescriptionKey: Self.clientUpgradeMessage]
       )
     }
     if let api = error as? ApiError {

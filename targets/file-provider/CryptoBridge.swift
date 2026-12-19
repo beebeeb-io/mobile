@@ -145,12 +145,14 @@ enum CryptoBridge {
   static func decryptDownloadedFile(
     masterKeyHandle: MasterKeyHandle,
     fileId: String,
+    nameEncrypted: String?,
     encryptedFile: DownloadedEncryptedFile,
     plaintextSize: Int,
     to destination: URL,
     shouldContinue: () -> Bool
   ) throws {
-    let fkh = try masterKeyHandle.deriveFileKey(fileId: Data(fileId.utf8))
+    // The chunk format is pinned inside the sealed name, never guessed from the bytes.
+    let opener = try openFrames(masterKeyHandle: masterKeyHandle, fileId: fileId, nameEncrypted: nameEncrypted)
     let safePlaintextSize = max(0, plaintextSize)
     let chunkSize = max(1, encryptedFile.chunkSize)
     let inferredChunkCount = max(1, Int(ceil(Double(safePlaintextSize) / Double(chunkSize))))
@@ -180,9 +182,7 @@ enum CryptoBridge {
       try autoreleasepool { () throws -> Void in
         let chunk = try readExactly(input, count: encryptedChunkSize)
         guard chunk.count == encryptedChunkSize else { throw CryptoBridgeError.decodeFailed }
-        let nonce = chunk.prefix(12)
-        let ciphertext = chunk.suffix(from: chunk.startIndex + 12)
-        try output.write(contentsOf: try fkh.decryptChunk(nonce: nonce, ciphertext: ciphertext))
+        try output.write(contentsOf: try opener.decryptFrame(chunk))
       }
     }
 
@@ -190,6 +190,46 @@ enum CryptoBridge {
     guard try readExactly(input, count: 1).isEmpty else {
       throw CryptoBridgeError.decodeFailed
     }
+    // v2: a file that ended before its last chunk is a truncation.
+    try opener.finish()
+  }
+
+  private struct FrameOpener {
+    let decryptFrame: (Data) throws -> Data
+    let finish: () throws -> Void
+  }
+
+  /// Picks the frame opener from the pin in the sealed name: c08defc's pin-aware decryptor for any
+  /// name core reads, v1 for a legacy envelope that authenticates. A plaintext, missing or
+  /// unreadable name throws.
+  private static func openFrames(
+    masterKeyHandle: MasterKeyHandle,
+    fileId: String,
+    nameEncrypted: String?
+  ) throws -> FrameOpener {
+    guard let nameEncrypted, nameEncrypted.hasPrefix("{") else { throw CryptoBridgeError.decodeFailed }
+    if let metadata = try? masterKeyHandle.decryptFileMetadata(fileId: fileId, nameEncrypted: nameEncrypted) {
+      let decryptor = try ChunkDecryptorHandle.forPush(
+        masterKey: masterKeyHandle, fileId: fileId, expectedChunkFormat: metadata.chunkFormat)
+      return FrameOpener(
+        decryptFrame: { try decryptor.pushFrame(frame: $0).data },
+        finish: { _ = try decryptor.finish() }
+      )
+    }
+    // Legacy JSON envelope with base64 fields (never a core envelope, which carries cipher_suite): v1
+    // only, and only if it authenticates.
+    guard let raw = nameEncrypted.data(using: .utf8),
+          let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
+          object["cipher_suite"] == nil else { throw CryptoBridgeError.decodeFailed }
+    let payload = try parseNamePayload(nameEncrypted)
+    let fkh = try masterKeyHandle.deriveFileKey(fileId: Data(fileId.utf8))
+    _ = try fkh.decryptMetadata(nonce: payload.nonce, ciphertext: payload.ciphertext)
+    return FrameOpener(
+      decryptFrame: { chunk in
+        try fkh.decryptChunk(nonce: chunk.prefix(12), ciphertext: chunk.suffix(from: chunk.startIndex + 12))
+      },
+      finish: {}
+    )
   }
 
   /// Reads `count` bytes, or fewer only at end of file.
