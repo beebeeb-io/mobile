@@ -28,7 +28,6 @@ import {
   THUMBNAIL_REPAIR_RETRY_MS,
 } from './thumbnail';
 import { getLocalIdentifier } from './local-identifier-map';
-import { getFile } from './api';
 
 // fileIds that have already succeeded this session — never re-attempt. The
 // Do not infer success from encoded byte size: a simple image can remain small
@@ -165,7 +164,11 @@ async function runSelfRepair(args: SelfRepairArgs): Promise<boolean> {
         getFileKeyBytes,
         'medium',
         sealThumbnail
-          ? async (plaintext) => sealThumbnail(fileId, (await getFile(fileId)).name_encrypted, plaintext)
+          ? async (plaintext) => {
+              // Loaded on use: api.ts pulls in react-native, which the plain repair path never needs.
+              const { getFile } = await import('./api');
+              return sealThumbnail(fileId, (await getFile(fileId)).name_encrypted, plaintext);
+            }
           : undefined,
       );
       if (ok) {
