@@ -88,7 +88,7 @@ final class StubProtocol: URLProtocol {
       StubProtocol.mode = "init-busy"
       do {
         _ = try await api.initUploadV2(fileId: UUID().uuidString, nameEncrypted: "name", fileSizeBytes: 1, mimeType: nil,
-          parentId: nil, isMedia: false, chunkSizeBytes: 1, chunkCount: 1, isReplacement: false, expectedUser: "user-1")
+          parentId: nil, isMedia: false, chunkSizeBytes: 1, chunkCount: 1, isReplacement: false, versionMetadataEncrypted: "name", expectedUser: "user-1")
         fatalError("busy upload lease accepted")
       } catch ApiError.retryableConflict {}
       catch { fatalError("busy upload lease misclassified: \(error)") }
@@ -96,7 +96,7 @@ final class StubProtocol: URLProtocol {
       do { try await api.uploadChunkV2(uploadSessionId: "s", index: 0, encryptedChunk: Data([1]), expectedUser: nil, timeout: 1); fatalError("gone chunk session accepted") }
       catch ApiError.uploadSessionUnavailable {} catch { fatalError("gone chunk misclassified: \(error)") }
       StubProtocol.mode = "complete-gone"
-      do { _ = try await api.completeUploadV2(uploadSessionId: "s", expectedUser: nil); fatalError("gone complete session accepted") }
+      do { _ = try await api.completeUploadV2(uploadSessionId: "s", nameEncrypted: "name", versionMetadataEncrypted: "name", expectedUser: nil); fatalError("gone complete session accepted") }
       catch ApiError.uploadSessionUnavailable {} catch { fatalError("gone completion misclassified: \(error)") }
       // Abandon is keyed by file id, carries the same account guard as init,
       // and treats 404 as already cleaned up by expiry.
@@ -110,13 +110,13 @@ final class StubProtocol: URLProtocol {
       StubProtocol.mode = "folder-parent-gone"
       do {
         _ = try await api.initUploadV2(fileId: UUID().uuidString, nameEncrypted: "name", fileSizeBytes: 1, mimeType: nil,
-          parentId: "parent", isMedia: false, chunkSizeBytes: 1, chunkCount: 1, isReplacement: true, expectedUser: nil)
+          parentId: "parent", isMedia: false, chunkSizeBytes: 1, chunkCount: 1, isReplacement: true, versionMetadataEncrypted: "name", expectedUser: nil)
         fatalError("replacement upload 404 accepted")
       } catch ApiError.uploadSessionUnavailable {}
       catch { fatalError("replacement upload 404 misclassified: \(error)") }
       do {
         _ = try await api.initUploadV2(fileId: UUID().uuidString, nameEncrypted: "name", fileSizeBytes: 1, mimeType: nil,
-          parentId: "parent", isMedia: false, chunkSizeBytes: 1, chunkCount: 1, isReplacement: false, expectedUser: nil)
+          parentId: "parent", isMedia: false, chunkSizeBytes: 1, chunkCount: 1, isReplacement: false, versionMetadataEncrypted: "name", expectedUser: nil)
         fatalError("new upload missing parent accepted")
       } catch ApiError.parentUnavailable(let id) where id == "parent" {}
       catch { fatalError("new upload parent misclassified: \(error)") }

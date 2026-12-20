@@ -468,11 +468,6 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         // `fileId.lowercased()` as `file_id`, and every reader derives from
         // that stored lowercase id, so mint it lowercase ONCE here.
         let fileId = UUID().uuidString.lowercased()
-        let nameEncrypted = try CryptoBridge.encryptFilename(
-          masterKeyHandle: masterKey,
-          fileId: fileId,
-          filename: itemTemplate.filename
-        )
         progress.completedUnitCount = 10
 
         let parentRaw = itemTemplate.parentItemIdentifier.rawValue
@@ -491,7 +486,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         let response = try await Self.streamUpload(
           sourceUrl: url,
           fileId: fileId,
-          nameEncrypted: nameEncrypted,
+          fileName: itemTemplate.filename,
+          currentNameEncrypted: nil,
           mimeType: mimeType,
           parentId: parentId,
             isMedia: Self.isMediaContent(itemTemplate.contentType),
@@ -670,7 +666,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     if cached.isProtectedBackupsRoot,
        changedFields.contains(.filename) || changedFields.contains(.parentItemIdentifier) {
       NSLog("[Beebeeb] modifyItem(\(cached.id)) refused: protected system folder")
-      completionHandler(nil, [], false, NSFileProviderError(.cannotSynchronize))
+      completionHandler(nil, [], false, Self.refusal("The Backups folder can't be renamed or moved."))
       return progress
     }
 
@@ -725,11 +721,23 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
 
         if renamesOnServer {
           nextName = item.filename
-          nextNameEncrypted = try CryptoBridge.encryptFilename(
-            masterKeyHandle: masterKey,
-            fileId: cached.id,
-            filename: item.filename
-          )
+          if cached.isFolder {
+            // A folder has no content version to carry.
+            nextNameEncrypted = try CryptoBridge.encryptFilename(
+              masterKeyHandle: masterKey,
+              fileId: cached.id,
+              filename: item.filename
+            )
+          } else {
+            // The new name carries the version of the one the file has now; an unreadable
+            // current name stops here, before any request.
+            nextNameEncrypted = try CryptoBridge.encryptRenamedFilename(
+              masterKeyHandle: masterKey,
+              fileId: cached.id,
+              filename: item.filename,
+              currentNameEncrypted: cached.nameEncrypted
+            )
+          }
         }
         if changedFields.contains(.parentItemIdentifier) {
           let parentRaw = item.parentItemIdentifier.rawValue
@@ -744,20 +752,15 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
           // Always derive upload metadata from the authoritative server name, never the
           // File Provider-only display alias (for example "report (2).txt"). This also upgrades
           // a legacy name envelope to the canonical write format on the next content update.
-          guard !nameIsUnresolved else { throw NSFileProviderError(.cannotSynchronize) }
+          guard !nameIsUnresolved else { throw CryptoBridge.CryptoBridgeError.versionUnreadable }
           let realName = nextName
             ?? cached.nameEncrypted.flatMap { $0.utf8.first == 123 ? nil : $0 }
-          guard let realName, !realName.isEmpty else { throw NSFileProviderError(.cannotSynchronize) }
-          let nameForUpload = try CryptoBridge.encryptFilename(
-            masterKeyHandle: masterKey,
-            fileId: cached.id,
-            filename: realName
-          )
-          nextNameEncrypted = nameForUpload
+          guard let realName, !realName.isEmpty else { throw CryptoBridge.CryptoBridgeError.versionUnreadable }
           let response = try await Self.streamUpload(
             sourceUrl: newContents,
             fileId: cached.id,
-            nameEncrypted: nameForUpload,
+            fileName: realName,
+            currentNameEncrypted: cached.nameEncrypted,
             mimeType: mimeType,
             parentId: nextParentId,
             isMedia: Self.isMediaContent(item.contentType),
@@ -993,7 +996,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
   private static func streamUpload(
     sourceUrl: URL,
     fileId: String,
-    nameEncrypted: String,
+    fileName: String,
+    currentNameEncrypted: String?,
     mimeType: String?,
     parentId: String?,
     isMedia: Bool,
@@ -1009,7 +1013,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         return try await streamUploadOneSession(
           sourceUrl: sourceUrl,
           fileId: fileId,
-          nameEncrypted: nameEncrypted,
+          fileName: fileName,
+          currentNameEncrypted: currentNameEncrypted,
           mimeType: mimeType,
           parentId: parentId,
           isMedia: isMedia,
@@ -1039,7 +1044,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
   private static func streamUploadOneSession(
     sourceUrl: URL,
     fileId: String,
-    nameEncrypted: String,
+    fileName: String,
+    currentNameEncrypted: String?,
     mimeType: String?,
     parentId: String?,
     isMedia: Bool,
@@ -1060,9 +1066,24 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     let chunkSize = min(Int(plan.chunkSizeBytes), Self.uploadChunkSizeCapBytes)
     let chunkCount = max(1, Int((fileSize + Int64(chunkSize) - 1) / Int64(chunkSize)))
 
+    // Core's encryptor reads the file itself, one chunk at a time. Frame 0 fixes the version id, so it
+    // is produced (and the name sealed with it) BEFORE init. A replaced file follows the pin and counter
+    // of its current name; an unreadable one throws here, before any request. Every attempt starts a
+    // new encryptor from chunk 0 (a v2 session cannot resume).
+    let upload = try CryptoBridge.VersionedUpload(
+      masterKeyHandle: masterKey,
+      fileId: fileId,
+      filename: fileName,
+      currentNameEncrypted: currentNameEncrypted,
+      isNew: !isReplacement,
+      inputPath: sourceUrl.path,
+      chunkSizeBytes: UInt64(chunkSize)
+    )
+    let sealedName = upload.sealedName
+
     let session = try await ApiClient.shared.initUploadV2(
       fileId: fileId,
-      nameEncrypted: nameEncrypted,
+      nameEncrypted: sealedName,
       fileSizeBytes: fileSize,
       mimeType: mimeType,
       parentId: parentId,
@@ -1070,10 +1091,11 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
       chunkSizeBytes: chunkSize,
       chunkCount: chunkCount,
       isReplacement: isReplacement,
+      versionMetadataEncrypted: sealedName,
       expectedUser: expectedUser
     )
     // Task SF-0001 (2275 L13/A7): the id this extension minted must be the id
-    // the init answer names — checked before a single chunk is sealed. On a
+    // the init answer names — checked before a single chunk is sent. On a
     // mismatch the session for the REQUESTED id is abandoned (mobile#259
     // review M5); nothing is ever sent to the echoed one.
     do {
@@ -1083,52 +1105,48 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
       throw error
     }
 
-    let handle = try FileHandle(forReadingFrom: sourceUrl)
-    defer { try? handle.close() }
-
-    var bytesRead: Int64 = 0
-    for index in 0..<chunkCount {
+    var uploaded = 0
+    var frame: EncryptedChunkDto? = upload.frameZero
+    while let current = frame {
       try Task.checkCancellation()
-
-      var plaintextLen = 0
-      var encrypted = Data()
-      try autoreleasepool { () throws -> Void in
-        let plaintext = try handle.read(upToCount: chunkSize) ?? Data()
-        plaintextLen = plaintext.count
-        if plaintextLen == 0 { return }
-        encrypted = try CryptoBridge.encryptChunkForUpload(
-          masterKeyHandle: masterKey,
-          fileId: fileId,
-          plaintext: plaintext
-        )
-      }
-
-      // File shrank under us between attributesOfItem and read — abort
-      // rather than upload a short version that won't decrypt.
-      guard plaintextLen > 0 else {
-        throw NSFileProviderError(.serverUnreachable)
-      }
+      // The file grew under us after init declared its chunk count: stop rather than send extra chunks.
+      guard uploaded < chunkCount else { throw NSFileProviderError(.serverUnreachable) }
 
       try await uploadChunkWithRetry(
         uploadSessionId: session.upload_session_id,
-        index: index,
-        encryptedChunk: encrypted,
+        index: Int(current.index),
+        encryptedChunk: current.data,
         expectedUser: expectedUser
       )
 
-      bytesRead += Int64(plaintextLen)
-      let advance = progressSpan * bytesRead / fileSize
+      uploaded += 1
+      let advance = progressSpan * Int64(uploaded) / Int64(chunkCount)
       progress.completedUnitCount = progressBase + min(progressSpan, advance)
+      // Read + encrypt the next chunk; the pool releases the previous frame between iterations.
+      frame = try autoreleasepool { try upload.nextChunk() }
     }
 
+    // File shrank under us between attributesOfItem and read — abort
+    // rather than complete a short version that won't decrypt.
+    guard uploaded == chunkCount else {
+      throw NSFileProviderError(.serverUnreachable)
+    }
+    // Integrity guard: throws when the source ended before its last chunk.
+    try upload.finish()
+
     try Task.checkCancellation()
-    let completed = try await ApiClient.shared.completeUploadV2(uploadSessionId: session.upload_session_id, expectedUser: expectedUser)
+    let completed = try await ApiClient.shared.completeUploadV2(
+      uploadSessionId: session.upload_session_id,
+      nameEncrypted: sealedName,
+      versionMetadataEncrypted: sealedName,
+      expectedUser: expectedUser
+    )
     // Task SF-0001 (2275 L13/A7): the completion answer must name the same id
     // — nothing is cached, listed or written under anything else.
     try UploadItemIdEcho.assertEchoedId(chosen: fileId, echoed: completed.id, stage: .completion)
     return ApiClient.UploadResponseDto(
       id: completed.id,
-      name_encrypted: completed.name_encrypted ?? nameEncrypted,
+      name_encrypted: completed.name_encrypted ?? sealedName,
       size_bytes: completed.size_bytes ?? Int(fileSize),
       chunk_count: completed.chunk_count ?? chunkCount,
       created_at: completed.created_at,
@@ -1228,6 +1246,11 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     return mapped
   }
 
+  /// A dead-end refusal that carries its reason, so Files shows text next to the Error badge.
+  static func refusal(_ message: String) -> NSError {
+    NSFileProviderError(.cannotSynchronize, userInfo: [NSLocalizedDescriptionKey: message])
+  }
+
   static let clientUpgradeMessage = "This file was changed by a newer Beebeeb app. This version can't change it yet. Open the Beebeeb app to update, or use the web app."
 
   private static func mappedError(_ error: Error) -> Error {
@@ -1311,6 +1334,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
       // Content that fails to decode is not a key problem; retrying the same
       // bytes cannot succeed.
       case .decodeFailed: return NSFileProviderError(.cannotSynchronize)
+      // The current name cannot be read here: nothing was sent, the file is unchanged.
+      case .versionUnreadable: return Self.refusal(CryptoBridge.versionUnreadableMessage)
       // Task 1594 round 2 (F3): the key exists but is not (yet, or no
       // longer) provably this account's — surface the same error Files.app
       // shows for "not authenticated", since using it would be exactly the
