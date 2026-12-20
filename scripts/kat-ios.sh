@@ -26,6 +26,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$DIR/.." && pwd)"
 SWIFT_TEST_FILE="$REPO_ROOT/targets/native-tests/CoreVectorsKATTests.swift"
+SWIFT_TEST_FILE_2="$REPO_ROOT/targets/native-tests/VersionSealBridgeV2Tests.swift"
 
 # Resolve the workspace root via git-common-dir, NOT a naive "../.." — this script must work both
 # from the primary checkout (repos/mobile) and from any `git worktree` (e.g.
@@ -70,7 +71,7 @@ if [ -n "${KAT_IOS_EXPECTED_TESTS:-}" ]; then
   EXPECTED_TESTS="$KAT_IOS_EXPECTED_TESTS"
 else
   # `grep -c` exits 1 on zero matches; with `set -e` that must not abort before the check below.
-  EXPECTED_TESTS="$(grep -cE '^[[:space:]]*func test[A-Za-z0-9_]*[[:space:]]*\(' "$SWIFT_TEST_FILE" || true)"
+  EXPECTED_TESTS="$(grep -cE '^[[:space:]]*func test[A-Za-z0-9_]*[[:space:]]*\(' "$SWIFT_TEST_FILE" "$SWIFT_TEST_FILE_2" | awk -F: '{s+=$2} END {print s+0}' || true)"
 fi
 
 if ! printf '%s' "$EXPECTED_TESTS" | grep -qE '^[1-9][0-9]*$'; then
