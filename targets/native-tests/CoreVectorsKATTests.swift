@@ -971,7 +971,7 @@ final class CoreVectorsKATTests: XCTestCase {
             if tableHeld { registry.storeFile(id, key) }
             // A v2 name carries its version commitment; core refuses v2 without one.
             let name = try key.encryptNameForNextVersion(
-                filename: "pinned.txt", mimeType: nil, currentNameEncrypted: nil, versionId: Data(repeating: 0x07, count: 12), versionCounter: 1)
+                filename: "pinned.txt", mimeType: nil, currentNameEncrypted: nil, versionId: Data(repeating: 0x07, count: 12), versionCounter: 1, extrasJson: nil)
             let sealed = try SharedKeyOps.previewMetadata(master: master, fileId: id, nameEncrypted: name, registry: registry)
             XCTAssertEqual(sealed.chunkFormat, 2)
             let legacy = try SharedKeyOps.wire(key.encryptChunk(plaintext: Data("replayed v1".utf8)))

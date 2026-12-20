@@ -111,9 +111,9 @@ internal object VersionSealBridge {
                 registry: VersionEncryptorRegistry = VersionEncryptorRegistry.shared): ByteArray =
     registry.entry(encryptorId).push(plaintext)
 
-  fun sealName(encryptorId: String, newName: String, mime: String?,
+  fun sealName(encryptorId: String, newName: String, mime: String?, extrasJson: String? = null,
                registry: VersionEncryptorRegistry = VersionEncryptorRegistry.shared): String =
-    registry.entry(encryptorId).sealName(newName, mime)
+    registry.entry(encryptorId).sealName(newName, mime, extrasJson)
 
   fun finish(encryptorId: String, registry: VersionEncryptorRegistry = VersionEncryptorRegistry.shared) {
     registry.entry(encryptorId).finish()
@@ -171,7 +171,10 @@ internal class VersionEncryptorEntry(
     encryptor.nextChunk()
   }
 
-  fun sealName(name: String, mime: String?): String = synchronized(lock) {
+  // extrasJson is accepted (the JS call sends 4 args) but NOT yet sealed: the vendored Android uniffi binding still has the
+  // 5-argument encryptNameForNextVersion. Pass it once the Android binding is re-vendored from core 7c629f05.
+  @Suppress("UNUSED_PARAMETER")
+  fun sealName(name: String, mime: String?, extrasJson: String? = null): String = synchronized(lock) {
     val c = commitment ?: throw VersionSealException("frame 0 has not been written yet")
     key.encryptNameForNextVersion(name, mime, currentNameEncrypted, c.versionId, c.versionCounter)
   }

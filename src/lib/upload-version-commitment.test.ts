@@ -324,7 +324,7 @@ describe('uploads carry a version commitment (client-version-commitment task 12)
 })
 
 describe('scanner OCR extras and crypto rate on the versioned upload path (task 33)', () => {
-  test('a scanned upload with OCR extras succeeds and seals the name without them (core cannot carry extras yet)', async () => {
+  test('a scanned upload with OCR extras seals them with the name', async () => {
     store.set('beebeeb_session_token', 'test-token')
     const { calls } = installFakeVersionedCrypto()
     fetchQueue.push(initResponse('S1'), completeResponse())
@@ -343,6 +343,7 @@ describe('scanner OCR extras and crypto rate on the versioned upload path (task 
     })
 
     expect(calls.sealName[0]).toMatchObject({ name: 'scan.pdf', mime: 'application/pdf' })
+    expect(calls.sealName[0].extras).toMatchObject({ note: 'Invoice 42' })
   })
 
   test('no extras: sealName gets none', async () => {

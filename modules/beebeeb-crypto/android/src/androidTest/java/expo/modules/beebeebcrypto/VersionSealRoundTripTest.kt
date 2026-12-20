@@ -30,7 +30,7 @@ class VersionSealRoundTripTest {
     )
     val id = opened["encryptorId"] as String
     VersionSealBridge.pushChunk(id, plain, registry)
-    val sealed = VersionSealBridge.sealName(id, name, "text/plain", registry)
+    val sealed = VersionSealBridge.sealName(id, name, "text/plain", registry = registry)
     VersionSealBridge.finish(id, registry)
     VersionSealBridge.release(id, registry)
     return sealed

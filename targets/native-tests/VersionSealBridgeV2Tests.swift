@@ -56,7 +56,7 @@ final class VersionSealBridgeV2Tests: XCTestCase {
         XCTAssertEqual(commitment.versionCounter, 1, "\(label): a new item starts at counter 1")
         let sealedName = try key.encryptNameForNextVersion(
             filename: "35.bin", mimeType: nil, currentNameEncrypted: nil,
-            versionId: commitment.versionId, versionCounter: commitment.versionCounter)
+            versionId: commitment.versionId, versionCounter: commitment.versionCounter, extrasJson: nil)
         let meta = try key.decryptFileMetadata(nameEncrypted: sealedName)
         XCTAssertEqual(meta.chunkFormat, 2, "\(label): sealed name must record chunk format 2")
         XCTAssertEqual(meta.versionId, commitment.versionId, "\(label): sealed name must carry the version id of frame 0")

@@ -34,6 +34,7 @@ import {
 } from './api'
 import type { FileEntry, UploadProgress } from './api'
 import type { FileMetadataExtras } from './encrypted-metadata'
+import { versionSealExtras } from './encrypted-metadata'
 import { isMedia } from './media'
 
 export interface EncryptedUploadOptions {
@@ -324,8 +325,8 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
     name,
     mime: mimeType ?? null,
     currentNameEncrypted: v2InitNameEncrypted ?? null,
-    // The scanner's OCR extras (metadataExtras) are NOT sealed: core's encryptNameForNextVersion takes no extras, and the native
-    // uploadEncryptorSealName takes exactly 3 arguments. Carrying the OCR note needs a core change; until then it is dropped here.
+    // The scanner's OCR extras are sealed with the name (core's extras_json), so search text is stored.
+    extras: versionSealExtras(metadataExtras),
   }
 
   // MIME type is now encrypted inside name_encrypted — never sent in plaintext.

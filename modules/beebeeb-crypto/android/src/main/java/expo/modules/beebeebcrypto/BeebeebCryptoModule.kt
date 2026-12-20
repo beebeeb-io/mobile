@@ -1326,8 +1326,8 @@ class BeebeebCryptoModule : Module() {
     AsyncFunction("uploadEncryptorPushChunk") { encryptorId: String, plaintext: ByteArray ->
       VersionSealBridge.pushChunk(encryptorId, plaintext)
     }
-    AsyncFunction("uploadEncryptorSealName") { encryptorId: String, newName: String, mime: String? ->
-      VersionSealBridge.sealName(encryptorId, newName, mime)
+    AsyncFunction("uploadEncryptorSealName") { encryptorId: String, newName: String, mime: String?, extrasJson: String? ->
+      VersionSealBridge.sealName(encryptorId, newName, mime, extrasJson)
     }
     AsyncFunction("uploadEncryptorFinish") { encryptorId: String ->
       VersionSealBridge.finish(encryptorId)

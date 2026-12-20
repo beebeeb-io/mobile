@@ -205,7 +205,8 @@ enum CryptoBridge {
         mimeType: nil,
         currentNameEncrypted: isNew ? nil : currentNameEncrypted,
         versionId: commitment.versionId,
-        versionCounter: commitment.versionCounter)
+        versionCounter: commitment.versionCounter,
+        extrasJson: nil)
       self.fileKey = key
       self.encryptor = encryptor
       self.frameZero = frameZero

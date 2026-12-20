@@ -75,10 +75,11 @@ export async function uploadEncryptorSealName(
   encryptorId: string,
   newName: string,
   mime: string | null,
-  // Accepted so callers compile, never sent: the native function takes exactly 3 arguments and Expo rejects more.
-  _extras?: Record<string, unknown>,
+  /** The scanner's OCR extras (snake_case); sent to native as a JSON string, null when none. */
+  extras?: Record<string, unknown>,
 ): Promise<string> {
-  return native('uploadEncryptorSealName')(encryptorId, newName, mime)
+  const extrasJson = extras && Object.keys(extras).length > 0 ? JSON.stringify(extras) : null
+  return native('uploadEncryptorSealName')(encryptorId, newName, mime, extrasJson)
 }
 
 export async function uploadEncryptorFinish(encryptorId: string): Promise<void> {

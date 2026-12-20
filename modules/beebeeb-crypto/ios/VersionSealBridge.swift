@@ -118,9 +118,9 @@ enum VersionSealBridge {
     return try entry.push(plaintext)
   }
 
-  static func sealName(encryptorId: String, newName: String, mime: String?,
+  static func sealName(encryptorId: String, newName: String, mime: String?, extrasJson: String? = nil,
                        registry: VersionEncryptorRegistry = .shared) throws -> String {
-    try registry.entry(encryptorId).sealName(newName, mime: mime)
+    try registry.entry(encryptorId).sealName(newName, mime: mime, extrasJson: extrasJson)
   }
 
   static func finish(encryptorId: String, registry: VersionEncryptorRegistry = .shared) throws {
@@ -189,12 +189,13 @@ final class VersionEncryptorEntry: @unchecked Sendable {
     return try encryptor.nextChunk()
   }
 
-  func sealName(_ name: String, mime: String?) throws -> String {
+  func sealName(_ name: String, mime: String?, extrasJson: String? = nil) throws -> String {
     lock.lock(); defer { lock.unlock() }
     guard let commitment else { throw VersionSealError.wrongState("frame 0 has not been written yet") }
     return try key.encryptNameForNextVersion(
       filename: name, mimeType: mime, currentNameEncrypted: currentNameEncrypted,
-      versionId: commitment.versionId, versionCounter: commitment.versionCounter)
+      versionId: commitment.versionId, versionCounter: commitment.versionCounter,
+      extrasJson: extrasJson)
   }
 
   /// Integrity guard; a second call is a no-op.
