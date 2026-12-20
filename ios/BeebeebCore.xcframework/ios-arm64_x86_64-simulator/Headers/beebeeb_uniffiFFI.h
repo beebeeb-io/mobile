@@ -243,9 +243,51 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_DOWNLOAD_PROGRESS_CALLBACK_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_DOWNLOAD_PROGRESS_CALLBACK_METHOD0
+typedef void (*UniffiCallbackInterfaceDownloadProgressCallbackMethod0)(uint64_t, uint32_t, uint32_t, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_DOWNLOAD_PROGRESS_CALLBACK_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_DOWNLOAD_PROGRESS_CALLBACK_METHOD1
+typedef void (*UniffiCallbackInterfaceDownloadProgressCallbackMethod1)(uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_DOWNLOAD_PROGRESS_CALLBACK_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_DOWNLOAD_PROGRESS_CALLBACK_METHOD2
+typedef void (*UniffiCallbackInterfaceDownloadProgressCallbackMethod2)(uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_PROGRESS_CALLBACK_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_FILE_PROGRESS_CALLBACK_METHOD0
 typedef void (*UniffiCallbackInterfaceFileProgressCallbackMethod0)(uint64_t, uint32_t, uint32_t, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_UPLOAD_PROGRESS_CALLBACK_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_UPLOAD_PROGRESS_CALLBACK_METHOD0
+typedef void (*UniffiCallbackInterfaceUploadProgressCallbackMethod0)(uint64_t, uint32_t, uint32_t, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_UPLOAD_PROGRESS_CALLBACK_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_UPLOAD_PROGRESS_CALLBACK_METHOD1
+typedef void (*UniffiCallbackInterfaceUploadProgressCallbackMethod1)(uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_UPLOAD_PROGRESS_CALLBACK_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_UPLOAD_PROGRESS_CALLBACK_METHOD2
+typedef void (*UniffiCallbackInterfaceUploadProgressCallbackMethod2)(uint64_t, RustBuffer, void* _Nonnull, 
         RustCallStatus *_Nonnull uniffiCallStatus
     );
 
@@ -369,6 +411,17 @@ typedef void (*UniffiCallbackInterfaceImageCodecCallbackMethod0)(uint64_t, RustB
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_DOWNLOAD_PROGRESS_CALLBACK
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_DOWNLOAD_PROGRESS_CALLBACK
+typedef struct UniffiVTableCallbackInterfaceDownloadProgressCallback {
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
+    UniffiCallbackInterfaceDownloadProgressCallbackMethod0 _Nonnull onChunkDecrypted;
+    UniffiCallbackInterfaceDownloadProgressCallbackMethod1 _Nonnull onComplete;
+    UniffiCallbackInterfaceDownloadProgressCallbackMethod2 _Nonnull onError;
+} UniffiVTableCallbackInterfaceDownloadProgressCallback;
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_FILE_PROGRESS_CALLBACK
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_FILE_PROGRESS_CALLBACK
 typedef struct UniffiVTableCallbackInterfaceFileProgressCallback {
@@ -376,6 +429,17 @@ typedef struct UniffiVTableCallbackInterfaceFileProgressCallback {
     UniffiCallbackInterfaceClone _Nonnull uniffiClone;
     UniffiCallbackInterfaceFileProgressCallbackMethod0 _Nonnull onProgress;
 } UniffiVTableCallbackInterfaceFileProgressCallback;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_UPLOAD_PROGRESS_CALLBACK
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_UPLOAD_PROGRESS_CALLBACK
+typedef struct UniffiVTableCallbackInterfaceUploadProgressCallback {
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
+    UniffiCallbackInterfaceUploadProgressCallbackMethod0 _Nonnull onChunkUploaded;
+    UniffiCallbackInterfaceUploadProgressCallbackMethod1 _Nonnull onComplete;
+    UniffiCallbackInterfaceUploadProgressCallbackMethod2 _Nonnull onError;
+} UniffiVTableCallbackInterfaceUploadProgressCallback;
 
 #endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_ACCOUNT_DATA_PURGER_CALLBACK
@@ -865,6 +929,11 @@ uint64_t uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_folder_link(Rus
 uint64_t uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_folder_link_passphrase(RustBuffer k_c, RustBuffer passphrase, RustBuffer token, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_FILEKEYHANDLE_FROM_KEY_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_FILEKEYHANDLE_FROM_KEY_BYTES
+uint64_t uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_from_key_bytes(RustBuffer key, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_FILEKEYHANDLE_GENERATE
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_FILEKEYHANDLE_GENERATE
 uint64_t uniffi_beebeeb_uniffi_fn_constructor_filekeyhandle_generate(RustCallStatus *_Nonnull out_status
@@ -1051,6 +1120,11 @@ uint64_t uniffi_beebeeb_uniffi_fn_clone_masterkeyhandle(uint64_t handle, RustCal
 void uniffi_beebeeb_uniffi_fn_free_masterkeyhandle(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_MASTERKEYHANDLE_FROM_KEYCHAIN_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_MASTERKEYHANDLE_FROM_KEYCHAIN_BYTES
+uint64_t uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_from_keychain_bytes(RustBuffer bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_MASTERKEYHANDLE_FROM_RECOVERY_PHRASE
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_MASTERKEYHANDLE_FROM_RECOVERY_PHRASE
 uint64_t uniffi_beebeeb_uniffi_fn_constructor_masterkeyhandle_from_recovery_phrase(RustBuffer phrase, RustCallStatus *_Nonnull out_status
@@ -1096,6 +1170,11 @@ RustBuffer uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_decrypt_names(uint64_
 uint64_t uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_derive_file_key(uint64_t ptr, RustBuffer file_id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_MASTERKEYHANDLE_DERIVE_X25519_PRIVATE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_MASTERKEYHANDLE_DERIVE_X25519_PRIVATE
+RustBuffer uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_derive_x25519_private(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_MASTERKEYHANDLE_ENCRYPT_FILE
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_MASTERKEYHANDLE_ENCRYPT_FILE
 RustBuffer uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_file(uint64_t ptr, RustBuffer file_id, RustBuffer input_path, RustBuffer output_dir, RustBuffer profile, RustBuffer callback, RustCallStatus *_Nonnull out_status
@@ -1114,6 +1193,11 @@ RustBuffer uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_name_with_chu
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_MASTERKEYHANDLE_ENCRYPT_NAME_WITH_VERSION
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_MASTERKEYHANDLE_ENCRYPT_NAME_WITH_VERSION
 RustBuffer uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_encrypt_name_with_version(uint64_t ptr, RustBuffer file_id, RustBuffer filename, RustBuffer mime_type, uint8_t chunk_format, RustBuffer version_id, uint64_t version_counter, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_MASTERKEYHANDLE_EXPORT_FOR_KEYCHAIN
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_MASTERKEYHANDLE_EXPORT_FOR_KEYCHAIN
+RustBuffer uniffi_beebeeb_uniffi_fn_method_masterkeyhandle_export_for_keychain(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_METHOD_MASTERKEYHANDLE_NEW_FOREIGN_ITEM_ID
@@ -2031,6 +2115,11 @@ void uniffi_beebeeb_uniffi_fn_free_chunkdecryptorhandle(uint64_t handle, RustCal
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_CHUNKDECRYPTORHANDLE_FOR_PUSH
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_CHUNKDECRYPTORHANDLE_FOR_PUSH
 uint64_t uniffi_beebeeb_uniffi_fn_constructor_chunkdecryptorhandle_for_push(uint64_t master_key, RustBuffer file_id, RustBuffer metadata, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_CHUNKDECRYPTORHANDLE_FOR_PUSH_WITH_FILE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_CHUNKDECRYPTORHANDLE_FOR_PUSH_WITH_FILE_KEY
+uint64_t uniffi_beebeeb_uniffi_fn_constructor_chunkdecryptorhandle_for_push_with_file_key(RustBuffer file_key, RustBuffer file_id, RustBuffer metadata, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_CONSTRUCTOR_CHUNKDECRYPTORHANDLE_FOR_PUSH_WITH_FILE_KEY_HANDLE
@@ -3363,9 +3452,19 @@ RustBuffer uniffi_beebeeb_uniffi_fn_method_signupflowhandle_verify_code(uint64_t
 void uniffi_beebeeb_uniffi_fn_method_signupflowhandle_wipe(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_INIT_CALLBACK_VTABLE_DOWNLOADPROGRESSCALLBACK
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_INIT_CALLBACK_VTABLE_DOWNLOADPROGRESSCALLBACK
+void uniffi_beebeeb_uniffi_fn_init_callback_vtable_downloadprogresscallback(const UniffiVTableCallbackInterfaceDownloadProgressCallback* _Nonnull vtable
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_INIT_CALLBACK_VTABLE_FILEPROGRESSCALLBACK
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_INIT_CALLBACK_VTABLE_FILEPROGRESSCALLBACK
 void uniffi_beebeeb_uniffi_fn_init_callback_vtable_fileprogresscallback(const UniffiVTableCallbackInterfaceFileProgressCallback* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_INIT_CALLBACK_VTABLE_UPLOADPROGRESSCALLBACK
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_INIT_CALLBACK_VTABLE_UPLOADPROGRESSCALLBACK
+void uniffi_beebeeb_uniffi_fn_init_callback_vtable_uploadprogresscallback(const UniffiVTableCallbackInterfaceUploadProgressCallback* _Nonnull vtable
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_INIT_CALLBACK_VTABLE_ACCOUNTDATAPURGERCALLBACK
@@ -3439,6 +3538,11 @@ RustBuffer uniffi_beebeeb_uniffi_fn_func_ceremony_step_spec_id(RustBuffer step, 
 RustBuffer uniffi_beebeeb_uniffi_fn_func_classify_direct_answer(RustBuffer call, uint16_t status, RustBuffer content_type, RustBuffer body, RustBuffer retry_after, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_COMPUTE_RECOVERY_CHECK
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_COMPUTE_RECOVERY_CHECK
+RustBuffer uniffi_beebeeb_uniffi_fn_func_compute_recovery_check(RustBuffer master_key, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_CONSTELLATION_ENCODE
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_CONSTELLATION_ENCODE
 RustBuffer uniffi_beebeeb_uniffi_fn_func_constellation_encode(RustBuffer payload, uint32_t frame_index, RustCallStatus *_Nonnull out_status
@@ -3452,6 +3556,66 @@ RustBuffer uniffi_beebeeb_uniffi_fn_func_constellation_new_session(uint32_t expi
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_CONSTELLATION_VERIFY_CODE
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_CONSTELLATION_VERIFY_CODE
 int8_t uniffi_beebeeb_uniffi_fn_func_constellation_verify_code(RustBuffer payload, RustBuffer code, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_BLOB
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_BLOB
+RustBuffer uniffi_beebeeb_uniffi_fn_func_decrypt_blob(RustBuffer key, RustBuffer ciphertext, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_CHUNK
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_CHUNK
+RustBuffer uniffi_beebeeb_uniffi_fn_func_decrypt_chunk(RustBuffer key, RustBuffer nonce, RustBuffer ciphertext, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_METADATA
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_METADATA
+RustBuffer uniffi_beebeeb_uniffi_fn_func_decrypt_metadata(RustBuffer key, RustBuffer nonce, RustBuffer ciphertext, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_NAME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_NAME
+RustBuffer uniffi_beebeeb_uniffi_fn_func_decrypt_name(RustBuffer master_key, RustBuffer file_id, RustBuffer name_encrypted, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_NAME_WITH_MIME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_NAME_WITH_MIME
+RustBuffer uniffi_beebeeb_uniffi_fn_func_decrypt_name_with_mime(RustBuffer master_key, RustBuffer file_id, RustBuffer name_encrypted, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_FILE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_FILE_KEY
+RustBuffer uniffi_beebeeb_uniffi_fn_func_derive_file_key(RustBuffer master_key, RustBuffer file_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_MASTER_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_MASTER_KEY
+RustBuffer uniffi_beebeeb_uniffi_fn_func_derive_master_key(RustBuffer password, RustBuffer salt, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_REQUEST_WRAP_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_REQUEST_WRAP_KEY
+RustBuffer uniffi_beebeeb_uniffi_fn_func_derive_request_wrap_key(RustBuffer master_key, RustBuffer request_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_SAS_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_SAS_BYTES
+RustBuffer uniffi_beebeeb_uniffi_fn_func_derive_sas_bytes(RustBuffer shared_secret, RustBuffer info, uint32_t length, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_SHARE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_SHARE_KEY
+RustBuffer uniffi_beebeeb_uniffi_fn_func_derive_share_key(RustBuffer shared_secret, RustBuffer file_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_X25519_PRIVATE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_X25519_PRIVATE
+RustBuffer uniffi_beebeeb_uniffi_fn_func_derive_x25519_private(RustBuffer master_key, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_X25519_PUBLIC
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DERIVE_X25519_PUBLIC
+RustBuffer uniffi_beebeeb_uniffi_fn_func_derive_x25519_public(RustBuffer private_key, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DIRECT_BACKGROUND_PUT_RESOURCE_TIMEOUT_MS
@@ -3536,6 +3700,31 @@ RustBuffer uniffi_beebeeb_uniffi_fn_func_direct_transfer_constants(RustCallStatu
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DOWNLOAD_AND_DECRYPT_FILE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DOWNLOAD_AND_DECRYPT_FILE
+RustBuffer uniffi_beebeeb_uniffi_fn_func_download_and_decrypt_file(RustBuffer api_url, RustBuffer token, uint64_t master_key_handle, RustBuffer file_id, RustBuffer metadata, RustBuffer output_path, RustBuffer callback, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_ENCRYPT_BLOB
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_ENCRYPT_BLOB
+RustBuffer uniffi_beebeeb_uniffi_fn_func_encrypt_blob(RustBuffer key, RustBuffer plaintext, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_ENCRYPT_CHUNK
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_ENCRYPT_CHUNK
+RustBuffer uniffi_beebeeb_uniffi_fn_func_encrypt_chunk(RustBuffer key, RustBuffer plaintext, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_ENCRYPT_METADATA
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_ENCRYPT_METADATA
+RustBuffer uniffi_beebeeb_uniffi_fn_func_encrypt_metadata(RustBuffer key, RustBuffer metadata, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_ENCRYPT_NAME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_ENCRYPT_NAME
+RustBuffer uniffi_beebeeb_uniffi_fn_func_encrypt_name(RustBuffer master_key, RustBuffer file_id, RustBuffer filename, RustBuffer mime_type, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_EVALUATE_PASSWORD
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_EVALUATE_PASSWORD
 RustBuffer uniffi_beebeeb_uniffi_fn_func_evaluate_password(RustBuffer password, uint32_t min_length, RustCallStatus *_Nonnull out_status
@@ -3546,9 +3735,20 @@ RustBuffer uniffi_beebeeb_uniffi_fn_func_evaluate_password(RustBuffer password, 
 RustBuffer uniffi_beebeeb_uniffi_fn_func_fit_for_seal(RustBuffer s, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_FOLDER_KEY_ID
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_FOLDER_KEY_ID
+RustBuffer uniffi_beebeeb_uniffi_fn_func_folder_key_id(RustBuffer folder_key, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_GENERATE_RECOVERY_PDF
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_GENERATE_RECOVERY_PDF
 RustBuffer uniffi_beebeeb_uniffi_fn_func_generate_recovery_pdf(RustBuffer title, RustBuffer words, RustBuffer metadata_keys, RustBuffer metadata_values, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_GENERATE_RECOVERY_PHRASE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_GENERATE_RECOVERY_PHRASE
+RustBuffer uniffi_beebeeb_uniffi_fn_func_generate_recovery_phrase(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_GENERATE_SHARE_TOKEN
@@ -3580,6 +3780,31 @@ int8_t uniffi_beebeeb_uniffi_fn_func_is_previewable(RustBuffer mime_type, RustCa
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_IS_PREVIEWABLE_BY_EXTENSION
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_IS_PREVIEWABLE_BY_EXTENSION
 int8_t uniffi_beebeeb_uniffi_fn_func_is_previewable_by_extension(RustBuffer filename, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPAQUE_LOGIN_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPAQUE_LOGIN_FINISH
+RustBuffer uniffi_beebeeb_uniffi_fn_func_opaque_login_finish(RustBuffer client_state, RustBuffer password, RustBuffer server_response, uint32_t ksf_version, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPAQUE_LOGIN_START
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPAQUE_LOGIN_START
+RustBuffer uniffi_beebeeb_uniffi_fn_func_opaque_login_start(RustBuffer password, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPAQUE_REGISTRATION_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPAQUE_REGISTRATION_FINISH
+RustBuffer uniffi_beebeeb_uniffi_fn_func_opaque_registration_finish(RustBuffer client_state, RustBuffer password, RustBuffer server_response, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPAQUE_REGISTRATION_START
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPAQUE_REGISTRATION_START
+RustBuffer uniffi_beebeeb_uniffi_fn_func_opaque_registration_start(RustBuffer password, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPEN_REQUEST_UPLOAD
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_OPEN_REQUEST_UPLOAD
+RustBuffer uniffi_beebeeb_uniffi_fn_func_open_request_upload(RustBuffer r_priv, RustBuffer e_pub, RustBuffer file_id, RustBuffer wrapped_key, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_PARSE_DIRECT_DISCOVERY
@@ -3622,9 +3847,19 @@ int64_t uniffi_beebeeb_uniffi_fn_func_plan_max_extra_tb(RustBuffer plan_slug, Ru
 int64_t uniffi_beebeeb_uniffi_fn_func_plan_monthly_cost_cents(RustBuffer plan_slug, int64_t extra_tb, int64_t extra_users, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_RECOVER_FROM_PHRASE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_RECOVER_FROM_PHRASE
+RustBuffer uniffi_beebeeb_uniffi_fn_func_recover_from_phrase(RustBuffer phrase, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_RESIZE_FOR_THUMBNAIL
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_RESIZE_FOR_THUMBNAIL
 RustBuffer uniffi_beebeeb_uniffi_fn_func_resize_for_thumbnail(RustBuffer rgba, uint32_t src_width, uint32_t src_height, uint32_t max_dimension, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_SEAL_TO_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_SEAL_TO_REQUEST
+RustBuffer uniffi_beebeeb_uniffi_fn_func_seal_to_request(RustBuffer r_pub, RustBuffer file_id, RustBuffer content_key, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_SEARCH_INDEX_SYNC_PLAN
@@ -3645,6 +3880,41 @@ RustBuffer uniffi_beebeeb_uniffi_fn_func_sha256(RustBuffer data, RustCallStatus 
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_STORAGE_FORMAT_SI
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_STORAGE_FORMAT_SI
 RustBuffer uniffi_beebeeb_uniffi_fn_func_storage_format_si(int64_t bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_TRANSFER_DERIVE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_TRANSFER_DERIVE_KEY
+RustBuffer uniffi_beebeeb_uniffi_fn_func_transfer_derive_key(RustBuffer shared_secret, RustBuffer session_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_TRANSFER_DERIVE_SAS_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_TRANSFER_DERIVE_SAS_BYTES
+RustBuffer uniffi_beebeeb_uniffi_fn_func_transfer_derive_sas_bytes(RustBuffer shared_secret, RustBuffer session_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_TRANSFER_SAS_TO_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_TRANSFER_SAS_TO_WORDS
+RustBuffer uniffi_beebeeb_uniffi_fn_func_transfer_sas_to_words(RustBuffer sas_bytes, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_UNWRAP_REQUEST_PRIVATE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_UNWRAP_REQUEST_PRIVATE
+RustBuffer uniffi_beebeeb_uniffi_fn_func_unwrap_request_private(RustBuffer master_key, RustBuffer request_id, RustBuffer wrapped, RustBuffer nonce, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_UPLOAD_ENCRYPTED_FILE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_UPLOAD_ENCRYPTED_FILE
+RustBuffer uniffi_beebeeb_uniffi_fn_func_upload_encrypted_file(RustBuffer api_url, RustBuffer token, RustBuffer file_id, RustBuffer name_encrypted, RustBuffer parent_id, RustBuffer mime_type, int8_t is_media, RustBuffer chunk_paths, uint64_t original_size, RustBuffer created_at, RustBuffer callback, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_WRAP_REQUEST_PRIVATE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_WRAP_REQUEST_PRIVATE
+RustBuffer uniffi_beebeeb_uniffi_fn_func_wrap_request_private(RustBuffer master_key, RustBuffer request_id, RustBuffer r_priv, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_X25519_SHARED_SECRET
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_X25519_SHARED_SECRET
+RustBuffer uniffi_beebeeb_uniffi_fn_func_x25519_shared_secret(RustBuffer my_private, RustBuffer their_public, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_ARCHIVE_COUNT_LABEL
@@ -3806,6 +4076,16 @@ RustBuffer uniffi_beebeeb_uniffi_fn_func_backup_stop_v2(RustBuffer notices, int6
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_BACKUP_STOP_WORDS
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_BACKUP_STOP_WORDS
 RustBuffer uniffi_beebeeb_uniffi_fn_func_backup_stop_words(RustBuffer reason, RustBuffer device, RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_CHUNKS_TO_FILE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_CHUNKS_TO_FILE
+uint64_t uniffi_beebeeb_uniffi_fn_func_decrypt_chunks_to_file(RustBuffer key, RustBuffer file_id, RustBuffer metadata, RustBuffer chunks, RustBuffer output_path, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_CONTIGUOUS_TO_FILE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_DECRYPT_CONTIGUOUS_TO_FILE
+uint64_t uniffi_beebeeb_uniffi_fn_func_decrypt_contiguous_to_file(RustBuffer file_key, RustBuffer file_id, RustBuffer metadata, RustBuffer body, uint64_t chunk_size, RustBuffer output_path, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_FN_FUNC_NORMALIZE_EMAIL
@@ -4222,6 +4502,12 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_classify_direct_answer(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_COMPUTE_RECOVERY_CHECK
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_COMPUTE_RECOVERY_CHECK
+uint16_t uniffi_beebeeb_uniffi_checksum_func_compute_recovery_check(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_CONSTELLATION_ENCODE
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_CONSTELLATION_ENCODE
 uint16_t uniffi_beebeeb_uniffi_checksum_func_constellation_encode(void
@@ -4237,6 +4523,78 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_constellation_new_session(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_CONSTELLATION_VERIFY_CODE
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_CONSTELLATION_VERIFY_CODE
 uint16_t uniffi_beebeeb_uniffi_checksum_func_constellation_verify_code(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_BLOB
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_BLOB
+uint16_t uniffi_beebeeb_uniffi_checksum_func_decrypt_blob(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_CHUNK
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_CHUNK
+uint16_t uniffi_beebeeb_uniffi_checksum_func_decrypt_chunk(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_METADATA
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_METADATA
+uint16_t uniffi_beebeeb_uniffi_checksum_func_decrypt_metadata(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_NAME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_NAME
+uint16_t uniffi_beebeeb_uniffi_checksum_func_decrypt_name(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_NAME_WITH_MIME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_NAME_WITH_MIME
+uint16_t uniffi_beebeeb_uniffi_checksum_func_decrypt_name_with_mime(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_FILE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_FILE_KEY
+uint16_t uniffi_beebeeb_uniffi_checksum_func_derive_file_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_MASTER_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_MASTER_KEY
+uint16_t uniffi_beebeeb_uniffi_checksum_func_derive_master_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_REQUEST_WRAP_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_REQUEST_WRAP_KEY
+uint16_t uniffi_beebeeb_uniffi_checksum_func_derive_request_wrap_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_SAS_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_SAS_BYTES
+uint16_t uniffi_beebeeb_uniffi_checksum_func_derive_sas_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_SHARE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_SHARE_KEY
+uint16_t uniffi_beebeeb_uniffi_checksum_func_derive_share_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_X25519_PRIVATE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_X25519_PRIVATE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_derive_x25519_private(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_X25519_PUBLIC
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DERIVE_X25519_PUBLIC
+uint16_t uniffi_beebeeb_uniffi_checksum_func_derive_x25519_public(void
     
 );
 #endif
@@ -4336,6 +4694,36 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_direct_transfer_constants(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DOWNLOAD_AND_DECRYPT_FILE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DOWNLOAD_AND_DECRYPT_FILE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_download_and_decrypt_file(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_ENCRYPT_BLOB
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_ENCRYPT_BLOB
+uint16_t uniffi_beebeeb_uniffi_checksum_func_encrypt_blob(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_ENCRYPT_CHUNK
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_ENCRYPT_CHUNK
+uint16_t uniffi_beebeeb_uniffi_checksum_func_encrypt_chunk(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_ENCRYPT_METADATA
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_ENCRYPT_METADATA
+uint16_t uniffi_beebeeb_uniffi_checksum_func_encrypt_metadata(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_ENCRYPT_NAME
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_ENCRYPT_NAME
+uint16_t uniffi_beebeeb_uniffi_checksum_func_encrypt_name(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_EVALUATE_PASSWORD
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_EVALUATE_PASSWORD
 uint16_t uniffi_beebeeb_uniffi_checksum_func_evaluate_password(void
@@ -4348,9 +4736,21 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_fit_for_seal(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_FOLDER_KEY_ID
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_FOLDER_KEY_ID
+uint16_t uniffi_beebeeb_uniffi_checksum_func_folder_key_id(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_GENERATE_RECOVERY_PDF
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_GENERATE_RECOVERY_PDF
 uint16_t uniffi_beebeeb_uniffi_checksum_func_generate_recovery_pdf(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_GENERATE_RECOVERY_PHRASE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_GENERATE_RECOVERY_PHRASE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_generate_recovery_phrase(void
     
 );
 #endif
@@ -4387,6 +4787,36 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_is_previewable(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_IS_PREVIEWABLE_BY_EXTENSION
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_IS_PREVIEWABLE_BY_EXTENSION
 uint16_t uniffi_beebeeb_uniffi_checksum_func_is_previewable_by_extension(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPAQUE_LOGIN_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPAQUE_LOGIN_FINISH
+uint16_t uniffi_beebeeb_uniffi_checksum_func_opaque_login_finish(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPAQUE_LOGIN_START
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPAQUE_LOGIN_START
+uint16_t uniffi_beebeeb_uniffi_checksum_func_opaque_login_start(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPAQUE_REGISTRATION_FINISH
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPAQUE_REGISTRATION_FINISH
+uint16_t uniffi_beebeeb_uniffi_checksum_func_opaque_registration_finish(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPAQUE_REGISTRATION_START
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPAQUE_REGISTRATION_START
+uint16_t uniffi_beebeeb_uniffi_checksum_func_opaque_registration_start(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPEN_REQUEST_UPLOAD
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_OPEN_REQUEST_UPLOAD
+uint16_t uniffi_beebeeb_uniffi_checksum_func_open_request_upload(void
     
 );
 #endif
@@ -4438,9 +4868,21 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_plan_monthly_cost_cents(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_RECOVER_FROM_PHRASE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_RECOVER_FROM_PHRASE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_recover_from_phrase(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_RESIZE_FOR_THUMBNAIL
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_RESIZE_FOR_THUMBNAIL
 uint16_t uniffi_beebeeb_uniffi_checksum_func_resize_for_thumbnail(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_SEAL_TO_REQUEST
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_SEAL_TO_REQUEST
+uint16_t uniffi_beebeeb_uniffi_checksum_func_seal_to_request(void
     
 );
 #endif
@@ -4465,6 +4907,48 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_sha256(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_STORAGE_FORMAT_SI
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_STORAGE_FORMAT_SI
 uint16_t uniffi_beebeeb_uniffi_checksum_func_storage_format_si(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_TRANSFER_DERIVE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_TRANSFER_DERIVE_KEY
+uint16_t uniffi_beebeeb_uniffi_checksum_func_transfer_derive_key(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_TRANSFER_DERIVE_SAS_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_TRANSFER_DERIVE_SAS_BYTES
+uint16_t uniffi_beebeeb_uniffi_checksum_func_transfer_derive_sas_bytes(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_TRANSFER_SAS_TO_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_TRANSFER_SAS_TO_WORDS
+uint16_t uniffi_beebeeb_uniffi_checksum_func_transfer_sas_to_words(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_UNWRAP_REQUEST_PRIVATE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_UNWRAP_REQUEST_PRIVATE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_unwrap_request_private(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_UPLOAD_ENCRYPTED_FILE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_UPLOAD_ENCRYPTED_FILE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_upload_encrypted_file(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_WRAP_REQUEST_PRIVATE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_WRAP_REQUEST_PRIVATE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_wrap_request_private(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_X25519_SHARED_SECRET
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_X25519_SHARED_SECRET
+uint16_t uniffi_beebeeb_uniffi_checksum_func_x25519_shared_secret(void
     
 );
 #endif
@@ -4651,6 +5135,18 @@ uint16_t uniffi_beebeeb_uniffi_checksum_func_backup_stop_v2(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_BACKUP_STOP_WORDS
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_BACKUP_STOP_WORDS
 uint16_t uniffi_beebeeb_uniffi_checksum_func_backup_stop_words(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_CHUNKS_TO_FILE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_CHUNKS_TO_FILE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_decrypt_chunks_to_file(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_CONTIGUOUS_TO_FILE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_FUNC_DECRYPT_CONTIGUOUS_TO_FILE
+uint16_t uniffi_beebeeb_uniffi_checksum_func_decrypt_contiguous_to_file(void
     
 );
 #endif
@@ -5296,6 +5792,12 @@ uint16_t uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_derive_file_key(v
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_MASTERKEYHANDLE_DERIVE_X25519_PRIVATE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_MASTERKEYHANDLE_DERIVE_X25519_PRIVATE
+uint16_t uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_derive_x25519_private(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_MASTERKEYHANDLE_ENCRYPT_FILE
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_MASTERKEYHANDLE_ENCRYPT_FILE
 uint16_t uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_file(void
@@ -5317,6 +5819,12 @@ uint16_t uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_name_with
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_MASTERKEYHANDLE_ENCRYPT_NAME_WITH_VERSION
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_MASTERKEYHANDLE_ENCRYPT_NAME_WITH_VERSION
 uint16_t uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_encrypt_name_with_version(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_MASTERKEYHANDLE_EXPORT_FOR_KEYCHAIN
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_MASTERKEYHANDLE_EXPORT_FOR_KEYCHAIN
+uint16_t uniffi_beebeeb_uniffi_checksum_method_masterkeyhandle_export_for_keychain(void
     
 );
 #endif
@@ -7330,6 +7838,12 @@ uint16_t uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_folder_li
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_FILEKEYHANDLE_FROM_KEY_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_FILEKEYHANDLE_FROM_KEY_BYTES
+uint16_t uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_from_key_bytes(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_FILEKEYHANDLE_GENERATE
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_FILEKEYHANDLE_GENERATE
 uint16_t uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_generate(void
@@ -7339,6 +7853,12 @@ uint16_t uniffi_beebeeb_uniffi_checksum_constructor_filekeyhandle_generate(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_FILEPROVIDERCACHEHANDLE_OPEN
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_FILEPROVIDERCACHEHANDLE_OPEN
 uint16_t uniffi_beebeeb_uniffi_checksum_constructor_fileprovidercachehandle_open(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_MASTERKEYHANDLE_FROM_KEYCHAIN_BYTES
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_MASTERKEYHANDLE_FROM_KEYCHAIN_BYTES
+uint16_t uniffi_beebeeb_uniffi_checksum_constructor_masterkeyhandle_from_keychain_bytes(void
     
 );
 #endif
@@ -7405,6 +7925,12 @@ uint16_t uniffi_beebeeb_uniffi_checksum_constructor_stepupflow_new(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_CHUNKDECRYPTORHANDLE_FOR_PUSH
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_CHUNKDECRYPTORHANDLE_FOR_PUSH
 uint16_t uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for_push(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_CHUNKDECRYPTORHANDLE_FOR_PUSH_WITH_FILE_KEY
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_CONSTRUCTOR_CHUNKDECRYPTORHANDLE_FOR_PUSH_WITH_FILE_KEY
+uint16_t uniffi_beebeeb_uniffi_checksum_constructor_chunkdecryptorhandle_for_push_with_file_key(void
     
 );
 #endif
@@ -7498,9 +8024,45 @@ uint16_t uniffi_beebeeb_uniffi_checksum_constructor_signupflowhandle_new(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_DOWNLOADPROGRESSCALLBACK_ON_CHUNK_DECRYPTED
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_DOWNLOADPROGRESSCALLBACK_ON_CHUNK_DECRYPTED
+uint16_t uniffi_beebeeb_uniffi_checksum_method_downloadprogresscallback_on_chunk_decrypted(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_DOWNLOADPROGRESSCALLBACK_ON_COMPLETE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_DOWNLOADPROGRESSCALLBACK_ON_COMPLETE
+uint16_t uniffi_beebeeb_uniffi_checksum_method_downloadprogresscallback_on_complete(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_DOWNLOADPROGRESSCALLBACK_ON_ERROR
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_DOWNLOADPROGRESSCALLBACK_ON_ERROR
+uint16_t uniffi_beebeeb_uniffi_checksum_method_downloadprogresscallback_on_error(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_FILEPROGRESSCALLBACK_ON_PROGRESS
 #define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_FILEPROGRESSCALLBACK_ON_PROGRESS
 uint16_t uniffi_beebeeb_uniffi_checksum_method_fileprogresscallback_on_progress(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_UPLOADPROGRESSCALLBACK_ON_CHUNK_UPLOADED
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_UPLOADPROGRESSCALLBACK_ON_CHUNK_UPLOADED
+uint16_t uniffi_beebeeb_uniffi_checksum_method_uploadprogresscallback_on_chunk_uploaded(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_UPLOADPROGRESSCALLBACK_ON_COMPLETE
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_UPLOADPROGRESSCALLBACK_ON_COMPLETE
+uint16_t uniffi_beebeeb_uniffi_checksum_method_uploadprogresscallback_on_complete(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_UPLOADPROGRESSCALLBACK_ON_ERROR
+#define UNIFFI_FFIDEF_UNIFFI_BEEBEEB_UNIFFI_CHECKSUM_METHOD_UPLOADPROGRESSCALLBACK_ON_ERROR
+uint16_t uniffi_beebeeb_uniffi_checksum_method_uploadprogresscallback_on_error(void
     
 );
 #endif

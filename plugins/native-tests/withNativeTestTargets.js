@@ -39,7 +39,6 @@ const CORE_VECTORS_KAT_TESTS = {
     { path: '../targets/native-tests/CoreVectorsKATTests.swift', name: 'CoreVectorsKATTests.swift' },
     { path: '../targets/native-tests/VersionSealBridgeV2Tests.swift', name: 'VersionSealBridgeV2Tests.swift' },
     { path: '../targets/native-tests/MoveNameTests.swift', name: 'MoveNameTests.swift' },
-    { path: '../targets/file-provider/MoveName.swift', name: 'MoveName.swift' },
     {
       name: 'Vectors',
       files: [
