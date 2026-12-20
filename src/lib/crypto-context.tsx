@@ -1663,13 +1663,14 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
         decryptChunkFn: decryptChunkFn,
         encryptMetadataFn: encryptMetadataFn,
         decryptMetadataFn: decryptMetadataFn,
+        sealRenameName: sealRenameNameFn,
       })
       // Know which folder is the protected Backups root before any screen offers actions.
       void resolveProtectedBackupsRoot().catch(() => {})
     } else {
       setBackupEncryption(null)
     }
-  }, [isUnlocked, encryptChunkFn, decryptChunkFn, encryptMetadataFn, decryptMetadataFn])
+  }, [isUnlocked, encryptChunkFn, decryptChunkFn, encryptMetadataFn, decryptMetadataFn, sealRenameNameFn])
 
   // Push session credentials to the native ThumbnailService so its actor can
   // fetch + decrypt remote thumbnails without crossing back to JS. Best-effort:

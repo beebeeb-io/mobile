@@ -31,6 +31,8 @@ export interface DuplicateCrypto {
   isUnlocked: boolean
   getFileKeyBytes: (fileId: string) => Promise<Uint8Array>
   getMasterKeyHandleId: () => number
+  /** Context `sealThumbnail`: seals a thumbnail under the pin the file's sealed name records. */
+  sealThumbnail?: (fileId: string, nameEncrypted: string, plaintext: Uint8Array) => Promise<Uint8Array>
   getRequestContentKey: (file: FileEntry) => Promise<Uint8Array>
   encryptChunk: Parameters<typeof encryptedUpload>[0]['encryptChunkFn']
   encryptMetadata: Parameters<typeof encryptedUpload>[0]['encryptMetadataFn']
@@ -131,7 +133,16 @@ export function createDuplicateDeps(
       await Promise.allSettled(
         (['medium', 'small', 'large'] as const).map((variant) =>
           thumbnailUploadQueue.run(() =>
-            generateAndUploadThumbnail(entry.id, uri, mimeType, crypto.getFileKeyBytes, variant),
+            generateAndUploadThumbnail(
+              entry.id,
+              uri,
+              mimeType,
+              crypto.getFileKeyBytes,
+              variant,
+              crypto.sealThumbnail
+                ? (plaintext) => crypto.sealThumbnail!(entry.id, entry.name_encrypted ?? '', plaintext)
+                : undefined,
+            ),
           ),
         ),
       )

@@ -54,6 +54,8 @@ describe('version-commitment bridge, iOS side (task 07)', () => {
     expect((ctx.match(/registerVersionedUploadCrypto\(null\)/g) ?? []).length).toBeGreaterThanOrEqual(3)
     expect(ctx).toContain('sealRenameName: sealRenameNameFn')
     expect(ctx).toContain('sealThumbnail: sealThumbnailFn')
+    // Backup self-heal rename needs the sealer too, or it skips every file.
+    expect(ctx).toMatch(/setBackupEncryption\(\{[\s\S]{0,400}sealRenameName: sealRenameNameFn/)
     expect(ctx).toContain('toVersionError')
   })
 })
