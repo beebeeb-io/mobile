@@ -400,8 +400,12 @@ class BeebeebCryptoModule : Module() {
       val tempDir = File(reactContext.cacheDir, "beebeeb-preview-$fileId-${UUID.randomUUID()}")
       try {
         tempDir.mkdirs()
+        // Resolve the recorded pin from the file's own sealed name. A missing or
+        // unreadable name is an error, never permission to use unrecorded detection.
+        val nameEncrypted = fetchNameEncrypted(apiUrl, token, fileId)
+        val sealedMetadata = SharedKeyOps.previewMetadata(master, fileId, nameEncrypted)
         val encFile = streamEncryptedDownload(progress, apiUrl, token, fileId, tempDir)
-        return decryptPreviewChunks(progress, master, fileId, encFile, outputFile)
+        return decryptPreviewChunks(progress, master, fileId, encFile, outputFile, sealedMetadata)
       } catch (t: Throwable) {
         // Task 1593 parity — never leave a partial plaintext behind (JS deletes
         // outputPath on native errors too; the .tmp sibling is swept here).
@@ -415,6 +419,28 @@ class BeebeebCryptoModule : Module() {
     } finally {
       removePreviewDownloadCancellation(requestId)
       clearPreviewProgress(requestId ?: "")
+    }
+  }
+
+  /** GET /api/v1/files/{id} -> name_encrypted (the sealed record that carries the version pin). */
+  private fun fetchNameEncrypted(apiUrl: String, token: String, fileId: String): String {
+    val request = Request.Builder()
+      .url("${apiUrl.trimEnd('/')}/api/v1/files/$fileId")
+      .header("Authorization", "Bearer $token")
+      .header("X-Beebeeb-Client", "mobile-android")
+      .header("X-Beebeeb-Client-Version", clientVersion())
+      .build()
+    OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).build().newCall(request).execute().use { resp ->
+      if (!resp.isSuccessful) {
+        throw CodedException("ERR_METADATA_HTTP", "Could not load encrypted file metadata (HTTP ${resp.code})", null)
+      }
+      val text = resp.body?.string()
+        ?: throw CodedException("ERR_METADATA_HTTP", "Could not load encrypted file metadata", null)
+      val name = org.json.JSONObject(text).optString("name_encrypted", "")
+      if (name.isEmpty()) {
+        throw CodedException("ERR_METADATA_HTTP", "File has no readable sealed name", null)
+      }
+      return name
     }
   }
 
@@ -534,6 +560,7 @@ class BeebeebCryptoModule : Module() {
     fileId: String,
     downloaded: DownloadedEncryptedFile,
     outputFile: File,
+    sealedMetadata: uniffi.beebeeb_uniffi.NameMetadataDto,
   ): Map<String, Any?> {
     val encFile = downloaded.file
     val meta = downloaded
@@ -547,8 +574,7 @@ class BeebeebCryptoModule : Module() {
       chunksTotal = meta.chunkCount,
     )
 
-    val keyAccess = SharedKeyOps.borrowFileKey(master, fileId)
-    val fileKey = keyAccess.handle
+    val decryptor = SharedKeyOps.chunkDecryptor(master, fileId, sealedMetadata)
     try {
       RandomAccessFile(encFile, "r").use { raf ->
         FileOutputStream(tmpFile).use { out ->
@@ -579,16 +605,15 @@ class BeebeebCryptoModule : Module() {
             val window = ByteArray(windowSize.toInt())
             raf.seek(chunkStart)
             raf.readFully(window)
-            val nonce = window.copyOfRange(0, NONCE_BYTES)
-            val ciphertext = window.copyOfRange(NONCE_BYTES, window.size)
-            val plaintext = fileKey.decryptChunk(nonce, ciphertext)
-            out.write(plaintext)
+            // A frame is nonce || ciphertext || tag; core checks the version commitment.
+            out.write(decryptor.pushFrame(window).data)
             chunkStart += windowSize
             progress.onChunkDecrypted(index + 1, meta.chunkCount)
           }
           if (chunkStart != meta.encryptedSize) {
             throw CodedException("ERR_TRAILING", "Encrypted payload has trailing bytes", null)
           }
+          decryptor.finish()
           out.flush()
         }
       }
@@ -596,7 +621,7 @@ class BeebeebCryptoModule : Module() {
         throw CodedException("ERR_RENAME", "Could not finalize decrypted output", null)
       }
     } finally {
-      keyAccess.close()
+      decryptor.close()
     }
 
     progress.onComplete()
