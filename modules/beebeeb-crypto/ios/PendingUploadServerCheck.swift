@@ -261,6 +261,93 @@ enum PendingUploadServerCheck {
     return try await fetch()
   }
 
+  /// fixall M1 (production, 2026-12-14): the rebuild's map, from
+  /// `GET /photo-backup/identifiers` or, when that GET fails, from
+  /// `POST /photo-backup/check`.
+  ///
+  /// The GET returns the device's WHOLE map in one response. On a phone with
+  /// 1,798 backed-up photos that response was cut by the proxy on every try:
+  /// the gate deferred every 30 s for good, no upload ever started, and
+  /// `/check` answered 200 all along. `/check` gives the same association
+  /// (per device, files in the Trash left out, with file ids) for the
+  /// identifiers it is asked about, so asking about every row the map could
+  /// promote (`localIdentifiers`: `BackupManifestStore.rebuildCandidateIds`),
+  /// 500 at a time, yields the map `applyServerMap` needs.
+  ///
+  /// Fail closed as before: a failed chunk throws (a server without
+  /// `backed_up` included), and so does an account change between chunks;
+  /// the gate then defers and no upload starts. The GET's own error is
+  /// rethrown when the fallback cannot run: `fallsBack` refuses it (a
+  /// confirmed account mismatch) or the manifest cannot be read (nil).
+  ///
+  /// No candidate row (an empty library, or every row staged / in flight): the
+  /// map is empty and the rebuild is COMPLETE, not deferred. That is exactly
+  /// what `applyServerMap` would do with the server's real map on such a
+  /// manifest (it only promotes rows the rebuild form selects, and there are
+  /// none), so nothing is marked backed up and nothing uploads because of the
+  /// failed read: every row the scan inserts later is a fresh row and still
+  /// goes through the bulk pass and the per-batch `/check` guard (the dedupe
+  /// authority), and a failed `/check` defers that batch. Before this the
+  /// gate re-sent the failing GET every 30 s for good on such a phone.
+  static func identifierMapOrCheck(
+    identifiers: () async throws -> [String: String],
+    fallsBack: (Error) -> Bool = { _ in true },
+    localIdentifiers: () -> [String]?,
+    check: ([String]) async throws -> [String: String],
+    isStillCurrent: () -> Bool,
+    onFallback: (_ error: Error, _ candidates: Int) -> Void = { _, _ in }
+  ) async throws -> [String: String] {
+    do {
+      return try await identifiers()
+    } catch {
+      guard fallsBack(error), let local = localIdentifiers() else { throw error }
+      let ids = deduplicated(local)
+      guard !ids.isEmpty else { return [:] }
+      onFallback(error, ids.count)
+      var map: [String: String] = [:]
+      for chunk in chunks(ids) {
+        guard isStillCurrent() else { throw error }
+        map.merge(try await check(chunk)) { _, new in new }
+      }
+      return map
+    }
+  }
+
+  /// fixall M1: the engine's whole rebuild fetch in one place, so
+  /// `NativeBackupEngine.ensureManifestReadyForUploads` and the swiftc driver
+  /// run the SAME code: the `backed_up` capability probe first
+  /// (`rebuildFetch`), then the identifiers GET with the `/check` fallback.
+  /// The fallback policy lives here: everything falls back except a confirmed
+  /// account mismatch (`isAccountMismatch`, the engine's `BackupError`, which
+  /// signs out) and a cancellation.
+  static func rebuildMap(
+    backedUpSupported: () -> Bool?,
+    takeProbeSlot: () -> Bool,
+    probe: () async throws -> Void,
+    identifiers: @escaping () async throws -> [String: String],
+    isAccountMismatch: @escaping (Error) -> Bool,
+    localIdentifiers: @escaping () -> [String]?,
+    check: @escaping ([String]) async throws -> [String: String],
+    isStillCurrent: @escaping () -> Bool,
+    onFallback: @escaping (_ error: Error, _ candidates: Int) -> Void = { _, _ in }
+  ) async throws -> [String: String] {
+    try await rebuildFetch(
+      backedUpSupported: backedUpSupported,
+      takeProbeSlot: takeProbeSlot,
+      probe: probe,
+      fetch: {
+        try await identifierMapOrCheck(
+          identifiers: identifiers,
+          fallsBack: { error in !isAccountMismatch(error) && !(error is CancellationError) },
+          localIdentifiers: localIdentifiers,
+          check: check,
+          isStillCurrent: isStillCurrent,
+          onFallback: onFallback
+        )
+      }
+    )
+  }
+
   /// Round 13 (item 7): the rebuild needs the server's `backed_up` support
   /// and this process does not know it yet (its probe slot is taken for this
   /// period). A failed fetch: the gate defers with the fetch backoff.

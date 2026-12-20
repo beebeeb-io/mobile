@@ -37,12 +37,14 @@ import {
   DEFAULT_SCREEN_REQUEST_TIMEOUT_MS,
   fetchWithDeadline,
   readResponseArrayBufferWithDeadline,
-  readResponseJsonWithDeadline,
   RequestTimeoutError,
   settleWithDeadline,
   TRANSFER_REQUEST_TIMEOUT_MS,
   UPLOAD_CONTROL_REQUEST_TIMEOUT_MS,
 } from './fetch-deadline';
+// Task ir-17: response bodies are streamed and bounded, never one native string.
+import { JsonStreamError, readBoundedBodyText, readJsonRowBatches, readJsonRowsBody, type JsonRowBatchesResult } from './json-stream';
+import { LARGE_VAULT_ROWS, VAULT_TOO_LARGE, VAULT_TOO_LARGE_MESSAGE } from './vault-size';
 // Task 1594 fix 4: the unlocked key's owner, sent on authenticated mutations.
 import { expectedUserHeaders, isMutatingMethod } from './expected-user';
 // Task 1589 — recognizing a swept v2 upload session + the typed error for a
@@ -579,6 +581,8 @@ export function friendlyError(err: unknown): string {
       }
       return 'This account has reached its storage limit. Free up space to keep uploading.';
     }
+    // Not a connection problem: the whole-index view does not run on a vault this large.
+    if (err.code === VAULT_TOO_LARGE) return VAULT_TOO_LARGE_MESSAGE;
     if (err.status === 0) return 'Could not reach the server. Check your connection and try again.';
     if (err.status === 401) {
       // The message is set by the caller's path: login/signup => "Wrong email or password",
@@ -725,7 +729,12 @@ async function throwUploadError(
 }
 
 async function headers(auth = true, extra?: Record<string, string>): Promise<RequestHeaders> {
-  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  // Every `request()` names its client (fixall M5): without this the API logged
+  // most of a phone's requests as `client=-`, which hid the iOS traffic from
+  // every client-based log search on 2026-12-14. `extra` still wins below.
+  // (Requests that do not go through `request()` — thumbnails, downloads, chunk
+  // PUTs, the sync stream — are not covered by this line.)
+  const h: Record<string, string> = { 'Content-Type': 'application/json', ...mobileClientHeaders() };
   let authSnapshot: RequestAuthSnapshot | null = null;
   if (auth) {
     const generation = sessionGeneration;
@@ -737,18 +746,167 @@ async function headers(auth = true, extra?: Record<string, string>): Promise<Req
   return { headers: h, authSnapshot };
 }
 
-async function boundedResponseJson<T>(
-  response: Response,
-  timeoutMs: number = DEFAULT_SCREEN_REQUEST_TIMEOUT_MS,
-): Promise<T> {
+/**
+ * Task ir-17: the largest response body `request()` reads into one string.
+ * Expo 57's native fetch resolves `text()`/`json()` as ONE native string, and
+ * Hermes traps (uncatchable) on a string above 268,435,456 characters, so no
+ * body is ever read with them: it is streamed with a running byte count and
+ * refused above this cap. The two unbounded listings (/files/index,
+ * /files/media) are parsed row by row instead (`json-stream.ts`).
+ */
+export const MAX_RESPONSE_BODY_BYTES = 32 * 1024 * 1024;
+/** ApiError.code of a body above `MAX_RESPONSE_BODY_BYTES` (status 0: callers treat it like a network failure). */
+export const RESPONSE_TOO_LARGE = 'response_too_large';
+/**
+ * ApiError.code of a successful response whose body stopped arriving or is not
+ * a whole document (status 0). Production, 2026-12-14: the connection dropped
+ * at the end of every streamed list and iOS's own text ("The network
+ * connection was lost.") reached the Photos screen.
+ */
+export const RESPONSE_INTERRUPTED = 'response_interrupted';
+const RESPONSE_INTERRUPTED_MESSAGE = 'The connection was lost before the server finished its response. Please try again.';
+
+/**
+ * fix-all 2026-12-14: an API server from before `stream-body-fused` drops the
+ * connection at the end of every STREAMED list when the body is compressed
+ * (its compression layer asks the ended stream for more; production did this
+ * on 2026-12-14). Asked for uncompressed, the same list arrives whole.
+ *
+ * So: after a streamed list broke off, the streamed lists of this app run are
+ * asked for with `Accept-Encoding: identity`. Paged and buffered answers are
+ * not affected by that server fault and keep their compression.
+ */
+let streamedListsUncompressed = false;
+
+function streamedListHeaders(): Record<string, string> | undefined {
+  return streamedListsUncompressed ? { 'Accept-Encoding': 'identity' } : undefined;
+}
+
+function isInterruptedBody(err: unknown): boolean {
+  return err instanceof ApiError && err.code === RESPONSE_INTERRUPTED;
+}
+
+/**
+ * Read a streamed list. When its body breaks off and it was asked for
+ * compressed, it is asked for once more, uncompressed.
+ */
+async function streamedList<T>(read: (headers: Record<string, string> | undefined) => Promise<T>): Promise<T> {
+  const headers = streamedListHeaders();
   try {
-    return await readResponseJsonWithDeadline<T>(response, timeoutMs);
+    return await read(headers);
+  } catch (err) {
+    if (headers !== undefined || !isInterruptedBody(err)) throw err;
+    streamedListsUncompressed = true;
+    return read(streamedListHeaders());
+  }
+}
+
+function cancelBodyQuietly(response: Response): void {
+  try {
+    void response.body?.cancel().catch(() => {});
+  } catch {
+    // Not every response body is cancellable.
+  }
+}
+
+/** Read a body under a deadline; map timeouts and size refusals to ApiError. */
+async function readBodyWithDeadline<T>(
+  response: Response,
+  timeoutMs: number,
+  read: (register: (cancel: () => void) => void) => Promise<T>,
+): Promise<T> {
+  const holder: { cancel: (() => void) | null } = { cancel: null };
+  try {
+    return await settleWithDeadline(
+      () => read((cancel) => { holder.cancel = cancel; }),
+      timeoutMs,
+      () => (holder.cancel ? holder.cancel() : cancelBodyQuietly(response)),
+    );
   } catch (error) {
     if (error instanceof RequestTimeoutError) {
       throw new ApiError(0, 'The server took too long to finish its response. Please try again.');
     }
+    if (error instanceof JsonStreamError && (error.code === 'body_too_large' || error.code === 'row_too_large')) {
+      throw new ApiError(0, 'The server response was too large to read. Please try again.', RESPONSE_TOO_LARGE);
+    }
+    if (error instanceof ApiError) throw error;
+    const name = (error as { name?: unknown } | null)?.name;
+    // The caller's own cancel, or the account changed: not a failed response.
+    if (name === 'AbortError' || name === 'StaleAccountError') throw error;
+    // The body stopped arriving (a dropped connection, a cut stream) or what
+    // arrived is not a whole document. One typed error, with the app's own
+    // sentence: the transport's text never reaches a screen.
+    const interrupted = new ApiError(0, RESPONSE_INTERRUPTED_MESSAGE, RESPONSE_INTERRUPTED);
+    const delivered = (error as { rowsDelivered?: unknown } | null)?.rowsDelivered;
+    if (typeof delivered === 'number') (interrupted as ApiError & { rowsDelivered?: number }).rowsDelivered = delivered;
+    throw interrupted;
+  }
+}
+
+async function boundedResponseJson<T>(
+  response: Response,
+  timeoutMs: number = DEFAULT_SCREEN_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const text = await readBodyWithDeadline(response, timeoutMs, (register) =>
+    readBoundedBodyText(response, MAX_RESPONSE_BODY_BYTES, register),
+  );
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    // A body that is not JSON (a proxy's error page, a cut stream): same typed error.
+    throw new ApiError(0, RESPONSE_INTERRUPTED_MESSAGE, RESPONSE_INTERRUPTED);
+  }
+}
+
+/**
+ * A successful body as text, for callers that hand it on unparsed (a snapshot
+ * page goes into SQLite as it is). Same size cap as every other body.
+ */
+function textBody(timeoutMs: number): (response: Response) => Promise<string> {
+  return (response) =>
+    readBodyWithDeadline(response, timeoutMs, (register) =>
+      readBoundedBodyText(response, MAX_RESPONSE_BODY_BYTES, register),
+    );
+}
+
+/**
+ * Task ir-19: the bounded twin of fetch-deadline's `readResponseJsonWithDeadline`
+ * for the readers outside request(). Same deadline and the same
+ * `RequestTimeoutError` on timeout, but the body is streamed with a byte count:
+ * above `MAX_RESPONSE_BODY_BYTES` it fails with ApiError `response_too_large`
+ * and `text()`/`json()` are never called.
+ */
+async function readBoundedJsonWithDeadline<T = unknown>(
+  response: Response,
+  timeoutMs: number = DEFAULT_SCREEN_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const holder: { cancel: (() => void) | null } = { cancel: null };
+  let text: string;
+  try {
+    text = await settleWithDeadline(
+      () => readBoundedBodyText(response, MAX_RESPONSE_BODY_BYTES, (cancel) => { holder.cancel = cancel; }),
+      timeoutMs,
+      () => (holder.cancel ? holder.cancel() : cancelBodyQuietly(response)),
+    );
+  } catch (error) {
+    if (error instanceof JsonStreamError && error.code === 'body_too_large') {
+      throw new ApiError(0, 'The server response was too large to read. Please try again.', RESPONSE_TOO_LARGE);
+    }
     throw error;
   }
+  return JSON.parse(text) as T;
+}
+
+/**
+ * Task ir-17: a listing whose size has no limit (every file of the account) is
+ * parsed row by row, so the largest string built is one row (at most 1 MB).
+ * It gets the transfer deadline: 200,000 rows are ~240 MB on the wire.
+ */
+function rowListingBody<T>(arrayKey: string): (response: Response) => Promise<T> {
+  return (response) =>
+    readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
+      readJsonRowsBody<T>(response, arrayKey, register),
+    );
 }
 
 // Writer-provenance (task 1436, the mobile half of 1392): the app version the
@@ -779,6 +937,8 @@ async function request<T>(
   auth = true,
   extraHeaders?: Record<string, string>,
   signal?: AbortSignal,
+  /** Task ir-17: how to read a successful body (default: `boundedResponseJson`). */
+  readBody?: (response: Response) => Promise<T>,
 ): Promise<T> {
   let res: Response;
   let authSnapshot: RequestAuthSnapshot | null = null;
@@ -927,7 +1087,7 @@ async function request<T>(
   // don't reject on an empty res.json().
   if (res.status === 204) return undefined as T;
 
-  return boundedResponseJson<T>(res);
+  return readBody ? readBody(res) : boundedResponseJson<T>(res);
 }
 
 // ---------------------------------------------------------------------------
@@ -1135,7 +1295,7 @@ export async function confirmAction(password: string): Promise<ConfirmActionResp
   //    409 { opaque_unavailable: true }. Fall back to the plaintext path, which
   //    still works for these accounts (incl. the session-freshness fallback).
   if (startRes.status === 409) {
-    const body = await readResponseJsonWithDeadline<Record<string, unknown>>(startRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const body = await readBoundedJsonWithDeadline<Record<string, unknown>>(startRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, unknown> => ({}));
     if (body.opaque_unavailable === true) {
       return confirmActionPlaintext(password, token);
@@ -1162,7 +1322,7 @@ export async function confirmAction(password: string): Promise<ConfirmActionResp
   }
 
   if (!startRes.ok) {
-    const body = await readResponseJsonWithDeadline<Record<string, unknown>>(startRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const body = await readBoundedJsonWithDeadline<Record<string, unknown>>(startRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, unknown> => ({ error: startRes.statusText }));
     throw new ApiError(
       startRes.status,
@@ -1170,7 +1330,7 @@ export async function confirmAction(password: string): Promise<ConfirmActionResp
     );
   }
 
-  const startBody = await readResponseJsonWithDeadline<{
+  const startBody = await readBoundedJsonWithDeadline<{
     server_message: string;
     server_state: string;
     ksf_version: number;
@@ -1219,14 +1379,14 @@ export async function confirmAction(password: string): Promise<ConfirmActionResp
     throw new IncorrectPasswordError();
   }
   if (!finishRes.ok) {
-    const body = await readResponseJsonWithDeadline<Record<string, unknown>>(finishRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const body = await readBoundedJsonWithDeadline<Record<string, unknown>>(finishRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, unknown> => ({ error: finishRes.statusText }));
     throw new ApiError(
       finishRes.status,
       (body.message ?? body.error ?? finishRes.statusText) as string,
     );
   }
-  return readResponseJsonWithDeadline<ConfirmActionResponse>(finishRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
+  return readBoundedJsonWithDeadline<ConfirmActionResponse>(finishRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
 }
 
 /**
@@ -1264,7 +1424,7 @@ async function confirmActionPlaintext(
     //   - "session_too_old_for_confirmation": session is OK but older than the
     //     step-up freshness window — re-typing the password cannot fix it.
     //   - everything else: the password was wrong.
-    const body = await readResponseJsonWithDeadline<Record<string, unknown>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const body = await readBoundedJsonWithDeadline<Record<string, unknown>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, unknown> => ({}));
     if (body.error === 'session_too_old_for_confirmation') {
       throw new SessionTooOldForConfirmationError(
@@ -1281,7 +1441,7 @@ async function confirmActionPlaintext(
     // 7) — this direct-fetch path had the two swapped.
     throw new ApiError(res.status, err.message ?? err.error ?? res.statusText);
   }
-  return readResponseJsonWithDeadline<ConfirmActionResponse>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
+  return readBoundedJsonWithDeadline<ConfirmActionResponse>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
 }
 
 export type DeviceOwnerConfirmationMethod = 'biometric' | 'device_passcode' | 'device_owner';
@@ -1619,7 +1779,21 @@ export async function getFileIndex(hash?: string): Promise<FileIndexResponse> {
     ? `/api/v1/files/index?hash=${encodeURIComponent(hash)}`
     : '/api/v1/files/index';
 
-  return request<FileIndexResponse>('GET', path);
+  // The answer names its row count before its rows. Above the line the body is
+  // refused there (and cancelled), so a 341,379-row index costs one response
+  // head, not 400 MB of JSON and a heap of the same size.
+  const refuseLarge = (fields: Record<string, unknown>) => {
+    if (typeof fields.count === 'number' && fields.count > LARGE_VAULT_ROWS) {
+      throw new ApiError(0, VAULT_TOO_LARGE_MESSAGE, VAULT_TOO_LARGE);
+    }
+  };
+  return streamedList((headers) =>
+    request<FileIndexResponse>('GET', path, undefined, true, headers, undefined, (response) =>
+      readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
+        readJsonRowsBody<FileIndexResponse>(response, 'files', register, refuseLarge),
+      ),
+    ),
+  );
 }
 
 /**
@@ -1628,7 +1802,9 @@ export async function getFileIndex(hash?: string): Promise<FileIndexResponse> {
  */
 export async function getAllImages(): Promise<FileEntry[]> {
   try {
-    const data = await request<ListFilesResponse>('GET', '/api/v1/files/media');
+    const data = await streamedList((headers) =>
+      request<ListFilesResponse>('GET', '/api/v1/files/media', undefined, true, headers, undefined, rowListingBody<ListFilesResponse>('files')),
+    );
     return data.files;
   } catch (err) {
     if (!(err instanceof ApiError) || (err.status !== 404 && err.status !== 405)) {
@@ -1636,8 +1812,77 @@ export async function getAllImages(): Promise<FileEntry[]> {
     }
   }
 
-  const data = await request<ListFilesResponse>('GET', '/api/v1/files/all-images');
+  const data = await streamedList((headers) =>
+    request<ListFilesResponse>('GET', '/api/v1/files/all-images', undefined, true, headers, undefined, rowListingBody<ListFilesResponse>('files')),
+  );
   return data.files;
+}
+
+export interface MediaListingRead {
+  /**
+   * The cursor of the next page; `null` on the last page; `undefined` when the
+   * server does not page (it ignored `limit` and answered the whole listing in
+   * this one body).
+   */
+  nextCursor: string | null | undefined;
+  /** The account's index version when the page was read (paged servers only). */
+  version: number | null;
+  /** Rows handed to `onRows`. */
+  rows: number;
+}
+
+/** Rows per batch handed on while a media listing body is still arriving. */
+const MEDIA_LISTING_BATCH_ROWS = 1_000;
+
+/**
+ * `GET /api/v1/files/media?limit=N[&cursor=C]`: the account's media rows,
+ * newest first. Rows are handed to `onRows` as JSON array text, in batches,
+ * while the body arrives; nothing is accumulated here.
+ *
+ * A server with the paged form answers `{version, files:[<= N], next_cursor}`.
+ * An older server ignores the query and streams every row in one body; the
+ * same reader takes it, and `nextCursor` comes back `undefined`.
+ *
+ * On a body that breaks off, the rejection is an `ApiError`
+ * (`response_interrupted`) whose `rowsDelivered` says how many rows had
+ * already been handed on (they are whole rows, newest first). The caller asks
+ * again; when it was the FIRST request of a listing that broke off (the one
+ * an older server answers with its whole, streamed listing), the next request
+ * goes out uncompressed (see `streamedListsUncompressed`). Rows are handed on
+ * as they arrive, so this function does not repeat the request itself.
+ */
+export async function readMediaListing(
+  cursor: string | null,
+  limit: number,
+  onRows: (rowsJson: string, count: number) => Promise<void> | void,
+): Promise<MediaListingRead> {
+  const query = `limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+  let result: JsonRowBatchesResult;
+  try {
+    result = await request<JsonRowBatchesResult>(
+      'GET',
+      `/api/v1/files/media?${query}`,
+      undefined,
+      true,
+      // Only the first request can be answered by a stream; a server that gave out a cursor pages.
+      cursor === null ? streamedListHeaders() : undefined,
+      undefined,
+      (response) =>
+        readBodyWithDeadline(response, TRANSFER_REQUEST_TIMEOUT_MS, (register) =>
+          readJsonRowBatches(response, 'files', onRows, { register, batchRows: MEDIA_LISTING_BATCH_ROWS }),
+        ),
+    );
+  } catch (err) {
+    if (cursor === null && isInterruptedBody(err)) streamedListsUncompressed = true;
+    throw err;
+  }
+  const fields = result.fields;
+  return {
+    nextCursor:
+      'next_cursor' in fields ? (typeof fields.next_cursor === 'string' ? fields.next_cursor : null) : undefined,
+    version: typeof fields.version === 'number' && Number.isFinite(fields.version) ? fields.version : null,
+    rows: result.rows,
+  };
 }
 
 /**
@@ -1701,7 +1946,7 @@ async function putBinaryBytes(url: string, token: string | null, bytes: Uint8Arr
   return {
     ok: res.ok,
     status: res.status,
-    error: async () => readResponseJsonWithDeadline<{ error?: string }>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    error: async () => readBoundedJsonWithDeadline<{ error?: string }>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch(() => ({ error: res.statusText })),
   };
 }
@@ -2954,13 +3199,13 @@ async function uploadFileChunked(
     }),
   }, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS);
   if (!initRes.ok) {
-    const err = await readResponseJsonWithDeadline<{ error?: string; message?: string }>(initRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
+    const err = await readBoundedJsonWithDeadline<{ error?: string; message?: string }>(initRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
       .catch(() => ({ error: initRes.statusText }));
     // Task 1594 round 2 (F5) / round 3 (T5): route account_mismatch the same
     // as request(), guarded against a session that has since moved on.
     await throwUploadError(initRes.status, err, initRes.statusText, authSnapshot);
   }
-  const { file_id } = await readResponseJsonWithDeadline<{ file_id: string; chunk_count: number }>(
+  const { file_id } = await readBoundedJsonWithDeadline<{ file_id: string; chunk_count: number }>(
     initRes,
     UPLOAD_CONTROL_REQUEST_TIMEOUT_MS,
   );
@@ -2977,7 +3222,7 @@ async function uploadFileChunked(
       body: chunk,
     }, TRANSFER_REQUEST_TIMEOUT_MS);
     if (!chunkRes.ok) {
-      const err = await readResponseJsonWithDeadline<{ error?: string; message?: string }>(chunkRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+      const err = await readBoundedJsonWithDeadline<{ error?: string; message?: string }>(chunkRes, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
         .catch(() => ({ error: chunkRes.statusText }));
       // Task 1594 round 2 (F5) / round 3 (T5): see the sibling chunk-upload
       // path above.
@@ -3005,13 +3250,13 @@ async function uploadFileChunked(
     body: JSON.stringify({}),
   }, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS);
   if (!completeRes.ok) {
-    const err = await readResponseJsonWithDeadline<{ error?: string; message?: string }>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
+    const err = await readBoundedJsonWithDeadline<{ error?: string; message?: string }>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
       .catch(() => ({ error: completeRes.statusText }));
     // Task 1594 round 2 (F5) / round 3 (T5): route account_mismatch the same
     // as request(), guarded against a session that has since moved on.
     await throwUploadError(completeRes.status, err, 'Failed to finalize upload', authSnapshot);
   }
-  return readResponseJsonWithDeadline<FileEntry>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS);
+  return readBoundedJsonWithDeadline<FileEntry>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS);
 }
 
 export type ThumbnailVariant = 'small' | 'medium' | 'large';
@@ -3619,14 +3864,14 @@ export async function verifySharePassphrase(token: string, passphrase: string): 
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.');
   }
   if (!res.ok) {
-    const err: Record<string, any> = await readResponseJsonWithDeadline<Record<string, any>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const err: Record<string, any> = await readBoundedJsonWithDeadline<Record<string, any>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, any> => ({ error: res.statusText }));
     // message-over-error precedence matches task 1540's convention (PR #108,
     // request()/downloadSharedFileBlob) — see the comment there.
     const raw = err.message ?? err.error ?? `Passphrase verification failed: ${res.status}`;
     throw new ApiError(res.status, shareAuthErrorMessage(res.status, raw));
   }
-  return readResponseJsonWithDeadline<ShareInfo>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
+  return readBoundedJsonWithDeadline<ShareInfo>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS);
 }
 
 /**
@@ -3662,7 +3907,7 @@ export async function downloadSharedFileBlob(
     throw new ApiError(0, 'Could not reach the server. Check your connection and try again.');
   }
   if (!res.ok) {
-    const err: Record<string, any> = await readResponseJsonWithDeadline<Record<string, any>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
+    const err: Record<string, any> = await readBoundedJsonWithDeadline<Record<string, any>>(res, DEFAULT_SCREEN_REQUEST_TIMEOUT_MS)
       .catch((): Record<string, any> => ({ error: res.statusText }));
     // Task 1540 continuation (PR #108): prefer the server's human-readable
     // `message` over the machine `error` code, same as request() (finding
@@ -4260,8 +4505,8 @@ export async function fetchBreachRange(endpointTemplate: string, prefix: string)
     if (!res.ok) return null;
     const declared = Number(res.headers.get('content-length') ?? '0');
     if (declared > BREACH_MAX_BODY_BYTES) return null;
-    const text = await res.text();
-    return text.length > BREACH_MAX_BODY_BYTES ? null : text;
+    // Task ir-19: streamed with a byte count, never text() on an unbounded body.
+    return await readBoundedBodyText(res, BREACH_MAX_BODY_BYTES);
   } catch {
     return null;
   } finally {
@@ -4338,7 +4583,27 @@ export interface StreamTokenResponse {
 }
 
 export async function getSnapshot(): Promise<SyncSnapshot> {
-  return request<SyncSnapshot>('GET', '/api/v1/sync/snapshot');
+  return streamedList((headers) => request<SyncSnapshot>('GET', '/api/v1/sync/snapshot', undefined, true, headers));
+}
+
+/**
+ * One page of `GET /api/v1/sync/snapshot?limit=N[&cursor=C]`, as the response
+ * text: `{"seq_id","user_seq","nodes":[<= N],"next_cursor": string | null}`.
+ * The server clamps N to 5,000 and every page repeats the first page's heads.
+ * The text is not parsed here: the vault mirror stores it in one statement
+ * (vault-mirror.ts `ingestTreePage`), so a page's rows never become JS objects.
+ */
+export async function getSnapshotPageText(cursor: string | null, limit: number): Promise<string> {
+  const query = `limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+  return request<string>(
+    'GET',
+    `/api/v1/sync/snapshot?${query}`,
+    undefined,
+    true,
+    undefined,
+    undefined,
+    textBody(TRANSFER_REQUEST_TIMEOUT_MS),
+  );
 }
 
 export async function getSyncOps(since: number): Promise<SyncOp[]> {

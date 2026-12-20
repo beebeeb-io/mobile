@@ -26,6 +26,18 @@ describe('computeFreshnessLine', () => {
     }
   });
 
+  test('the first read of a large file tree says what is happening', () => {
+    // fix-all 2026-12-14: on a 341,379-row account the first read takes a minute.
+    for (const syncStatus of ['connecting', 'reconnecting', 'disconnected']) {
+      const line = computeFreshnessLine({ online: true, syncStatus, lastFreshAt: null, now: NOW, firstReadRows: 135_000 });
+      expect(line).toEqual({ kind: 'reconnecting', text: `Reading your files… ${(135_000).toLocaleString()} so far` });
+    }
+    // Not while offline, not once the stream is up, not when no read is running.
+    expect(computeFreshnessLine({ online: false, syncStatus: 'connecting', lastFreshAt: null, now: NOW, firstReadRows: 5 })?.kind).toBe('offline');
+    expect(computeFreshnessLine({ online: true, syncStatus: 'connected', lastFreshAt: NOW, now: NOW, firstReadRows: 5 })).toBeNull();
+    expect(computeFreshnessLine({ online: true, syncStatus: 'connecting', lastFreshAt: NOW, now: NOW, firstReadRows: 0 })?.text).toBe('Reconnecting…');
+  });
+
   test('connected and recent shows nothing', () => {
     expect(computeFreshnessLine({ online: true, syncStatus: 'connected', lastFreshAt: NOW - 10 * MIN, now: NOW })).toBeNull();
   });

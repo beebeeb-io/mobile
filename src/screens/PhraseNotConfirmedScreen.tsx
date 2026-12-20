@@ -41,7 +41,6 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { usePreventScreenCapture } from 'expo-screen-capture';
 import * as Haptics from 'expo-haptics';
 import { fonts, radii, spacing } from '../theme';
 import { useTheme } from '../lib/theme-context';
@@ -58,7 +57,6 @@ type Step = 'choice' | 'verify';
 export default function PhraseNotConfirmedScreen() {
   // Words get typed back in on the verify step — same capture risk as every
   // other recovery-phrase screen.
-  usePreventScreenCapture('phrase-not-confirmed');
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const { colors: c, resolved } = useTheme();

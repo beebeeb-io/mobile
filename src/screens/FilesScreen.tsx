@@ -1,6 +1,7 @@
 import { sharedFileKeyIsLoaded, sharedKeyOutcome, getSharedKeyResolver } from '../lib/shared-folder-keys';
 import { sharedOutcomeMessage } from '../lib/preview-load-error';
 import { loadFileIndex } from '../lib/file-index-loader';
+import { LARGE_VAULT_ROWS } from '../lib/vault-size';
 import { bottomAnchorInset } from '../components/glass/tab-bar-inset';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1444,10 +1445,13 @@ function FreshnessLine({
   status,
   syncedAt,
   fetchedAt,
+  firstReadRows,
 }: {
   status: ConnectionStatus;
   syncedAt: number | null;
   fetchedAt: number | null;
+  /** Rows of the first tree read stored so far; 0 when none is running. */
+  firstReadRows: number;
 }) {
   const { colors: c } = useTheme();
   const [online, setOnline] = useState(true);
@@ -1468,6 +1472,7 @@ function FreshnessLine({
     syncStatus: status,
     lastFreshAt: Math.max(fetchedAt ?? 0, syncedAt ?? 0) || null,
     now,
+    firstReadRows,
   });
   if (!line) return null;
   return (
@@ -1863,11 +1868,19 @@ export default function FilesScreen() {
       let byId: Map<string, SyncNode>;
       try {
         const indexed = getIndexedIds();
-        missing = sync
-          .allNodes()
-          .filter(
-            (n) => !n.is_trashed && !indexed.has(n.id) && (n.name_encrypted ?? '').startsWith('{'),
-          );
+        const found: SyncNode[] = [];
+        // fix-all 2026-12-14: the tree is walked a batch at a time, never as one
+        // array. A vault above the size line is not decrypted and indexed as a
+        // whole on the phone (341,379 names in one in-memory index): search then
+        // covers what was indexed as it was opened, uploaded or renamed.
+        if (sync.nodeCount() <= LARGE_VAULT_ROWS) {
+          sync.forEachNodeBatch(2_000, (nodes) => {
+            for (const n of nodes) {
+              if (!n.is_trashed && !indexed.has(n.id) && (n.name_encrypted ?? '').startsWith('{')) found.push(n);
+            }
+          });
+        }
+        missing = found;
         byId = new Map(missing.map((node) => [node.id, node]));
       } finally {
         endScanPhase();
@@ -1920,7 +1933,7 @@ export default function FilesScreen() {
       cancelled = true;
       searchReconciledRef.current = false;
     };
-  }, [isUnlocked, isFocused, loading, currentFolder.id, searchIndexReady, sync.ready, sync.allNodes, getIndexedIds, indexFiles, decryptNames, parentIdOf]);
+  }, [isUnlocked, isFocused, loading, currentFolder.id, searchIndexReady, sync.ready, sync.nodeCount, sync.forEachNodeBatch, getIndexedIds, indexFiles, decryptNames, parentIdOf]);
 
   // 0789 — Sort + "+" add menus are now the real iOS UIMenu pull-down (MenuView),
   // anchored under the button. Only the file-row long-press still routes through the
@@ -4087,7 +4100,8 @@ export default function FilesScreen() {
   // decrypt → display fallback. The moved items and their entire subtree are
   // excluded so a folder can never be moved into itself or a descendant.
   const buildPickerFolders = useCallback(async (movingIds: string[]): Promise<PickerFolder[]> => {
-    let folderNodes: SyncNode[] = sync.allNodes().filter((n) => n.is_folder && !n.is_trashed);
+    // The folder skeleton only (a query on a mirrored tree), not every file of the vault.
+    let folderNodes: SyncNode[] = sync.folderNodes();
     if (folderNodes.length === 0) {
       // Sync not ready — fall back to a flat root listing (better than nothing).
       try {
@@ -4309,34 +4323,30 @@ export default function FilesScreen() {
     });
   }, []);
 
-  // Parent→children index of the whole (non-trashed) vault, rebuilt only when
-  // the sync tree changes — lets a folder's descendant files be gathered cheaply
-  // for recursive offline (0794).
-  const nodesByParent = useMemo(() => {
-    const map = new Map<string | null, SyncNode[]>();
-    if (!isFocused) return map;
-    for (const n of sync.allNodes()) {
-      if (n.is_trashed) continue;
-      const list = map.get(n.parent_id) ?? [];
-      list.push(n);
-      map.set(n.parent_id, list);
-    }
-    return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isFocused, sync, sync.treeVersion]);
-
+  // A folder's descendant files, for recursive offline (0794). fix-all
+  // 2026-12-14: gathered when asked, one folder's children at a time, instead
+  // of a parent→children index of the WHOLE vault rebuilt on every tree change
+  // (341,379 nodes copied per sync op on the account that failed).
   const folderDescendantFileIds = useCallback((folderId: string): string[] => {
     const out: string[] = [];
+    const seen = new Set<string>([folderId]);
     const stack: string[] = [folderId];
     while (stack.length > 0) {
       const pid = stack.pop()!;
-      for (const child of nodesByParent.get(pid) ?? []) {
-        if (child.is_folder) stack.push(child.id);
-        else out.push(child.id);
+      for (const child of sync.children(pid)) {
+        if (child.is_trashed) continue;
+        if (child.is_folder) {
+          if (!seen.has(child.id)) {
+            seen.add(child.id);
+            stack.push(child.id);
+          }
+        } else out.push(child.id);
       }
     }
     return out;
-  }, [nodesByParent]);
+    // `sync.children` is stable; the tree version makes callers re-ask after a change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sync.children, sync.treeVersion]);
 
   // 0793 — toggle a single FILE offline. The offlineManager owns the queued →
   // downloading N% → available pipeline (with real byte progress); the row
@@ -5755,7 +5765,7 @@ export default function FilesScreen() {
           floating header so the list's top padding and the pull spinner's offset
           (both headerHeight) grow with it instead of being covered. */}
       {!selectMode && !searchActive ? (
-        <FreshnessLine status={sync.status} syncedAt={sync.lastSyncAt} fetchedAt={fetchedAt} />
+        <FreshnessLine status={sync.status} syncedAt={sync.lastSyncAt} fetchedAt={fetchedAt} firstReadRows={sync.walkRows} />
       ) : null}
       </View>{/* end headerArea */}
 

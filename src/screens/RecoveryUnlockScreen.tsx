@@ -17,7 +17,6 @@ import { CommonActions, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import { usePreventScreenCapture } from 'expo-screen-capture';
 import { fonts, radii, spacing } from '../theme';
 import { useAuth } from '../lib/auth';
 import { useCrypto } from '../lib/crypto-context';
@@ -45,8 +44,6 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 const UNLOCK_TIMEOUT_MS = 20_000;
 
 export default function RecoveryUnlockScreen() {
-  // Block screenshots/screen recording — user types their master key here.
-  usePreventScreenCapture('recovery-unlock');
   const navigation = useNavigation<Nav>();
   const insets = useSafeAreaInsets();
   const { signOut } = useAuth();

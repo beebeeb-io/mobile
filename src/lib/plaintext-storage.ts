@@ -59,6 +59,8 @@ export const PROTECTED_LEAF_NAMES = [
   'SQLite',
   'beebeeb-name-cache-v1.json',
   'beebeeb-file-index-cache-v1.json',
+  // Task ir-17 — the file index cache in bounded parts (file-index-cache.ts).
+  'beebeeb-file-index-cache-v2',
   'local-id-map.json',
   'thumbnail_queue.sqlite',
   // Task 1962 round 4 (7g) — the queue's WAL sidecars.

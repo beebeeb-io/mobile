@@ -26,6 +26,7 @@ import { serverSupportsPhotoPreviews, type FileEntry } from '../lib/api';
 import { useCrypto } from '../lib/crypto-context';
 import { encryptedMetadataPayloadToBytes } from '../lib/encrypted-metadata';
 import { loadFileIndex } from '../lib/file-index-loader';
+import { activeMediaLibrary } from '../lib/media-library';
 import { formatBytes } from '../lib/format';
 import { ensurePhotoPermission } from '../lib/photo-permissions';
 import { encodePreviewSample } from '../lib/photo-compare-samples';
@@ -294,7 +295,14 @@ export default function PhotoPreviewsScreen() {
       try {
         const [loaded, map] = await Promise.all([
           withPreviewTimeout(
-            loadFileIndex(scopeTick.force ? { force: true } : undefined),
+            // fix-all 2026-12-14: the media rows from the on-disk listing when
+            // there is one, not every row of the account.
+            (async (): Promise<{ files: FileEntry[] | null }> => {
+              const library = activeMediaLibrary();
+              const listed = library ? await library.load(scopeTick.force ? { force: true } : {}) : null;
+              if (listed) return { files: listed.rows };
+              return loadFileIndex(scopeTick.force ? { force: true } : undefined);
+            })(),
             SCREEN_LOAD_TIMEOUT_MS,
             'Photo list',
           ),

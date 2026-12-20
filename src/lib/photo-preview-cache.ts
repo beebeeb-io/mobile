@@ -5,6 +5,7 @@ import { onAccountEpochAdvance } from './account-epoch';
 import { getApiUrl, getToken } from './api';
 import { withPlaintextLease, writePlaintext } from './plaintext-gate';
 import { sharedMasterHandleId } from './shared-folder-keys';
+import { readBoundedCacheFile } from './bounded-read';
 
 /**
  * Local cache of decrypted photo previews. Plaintext, so it lives only under
@@ -94,7 +95,9 @@ async function loadIndex(): Promise<Map<string, IndexEntry>> {
   if (index) return index;
   const map = new Map<string, IndexEntry>();
   try {
-    const raw = JSON.parse(await FileSystem.readAsStringAsync(`${previewCacheDir()}${INDEX_NAME}`));
+    // ir-16: an over-limit index is deleted and read as empty.
+    const text = await readBoundedCacheFile(`${previewCacheDir()}${INDEX_NAME}`);
+    const raw = text === null ? null : JSON.parse(text);
     if (raw && typeof raw === 'object') {
       for (const [k, v] of Object.entries(raw)) {
         const entry = parseEntry(v);

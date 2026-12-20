@@ -4,8 +4,29 @@ import type { FileEntry } from './api';
 import { notePlaintextPathCreated } from './plaintext-storage';
 import { accountEpoch, advanceAccountEpoch, isCurrentAccountEpoch, type AccountEpoch } from './account-epoch';
 
+/** Legacy single-value AsyncStorage copy (read once, migrated, removed). */
 const FILE_INDEX_CACHE_KEY = 'beebeeb:file-index-cache:v1';
+/** Legacy single-file cache (task ir-17: read only when at most `MAX_CACHE_STRING_BYTES`). */
 const FILE_INDEX_CACHE_PATH = `${FileSystem.documentDirectory ?? ''}beebeeb-file-index-cache-v1.json`;
+/**
+ * Task ir-17: the cache in parts. A directory holding `index.json` (hash,
+ * storedAt, seq, the part names) and `part-<write>-<n>.json` files, each a JSON
+ * array of rows. Without a documents directory the same names are AsyncStorage
+ * keys under `FILE_INDEX_CACHE_KEY_V2`.
+ */
+const FILE_INDEX_CACHE_DIR = `${FileSystem.documentDirectory ?? ''}beebeeb-file-index-cache-v2/`;
+const FILE_INDEX_CACHE_KEY_V2 = 'beebeeb:file-index-cache:v2:';
+const MANIFEST_NAME = 'index.json';
+
+/**
+ * Task ir-17: no cache string above 8 MB is ever written or read (Hermes traps
+ * on a string above 268,435,456 characters; a 200,000-row cache was ~240 MB).
+ */
+export const MAX_CACHE_STRING_BYTES = 8 * 1024 * 1024;
+/** Characters per part. A UTF-16 unit is at most 3 UTF-8 bytes, so 2 Mi characters stay under 8 MB on disk. */
+const MAX_PART_CHARS = 2 * 1024 * 1024;
+/** Rows per part, so a load parses bounded arrays. */
+export const MAX_ROWS_PER_PART = 5_000;
 
 export interface CachedFileIndex {
   hash: string;
@@ -77,8 +98,16 @@ export async function loadCachedFileIndex(): Promise<CachedFileIndex | null> {
 }
 
 async function loadCachedFileIndexUntagged(scope: FileIndexCacheWriteScope): Promise<CachedFileIndex | null> {
-  const disk = await loadFromDisk();
-  if (disk) return disk;
+  const parted = await loadFromStore();
+  if (parted) return parted;
+
+  const legacyFile = await loadLegacyFile();
+  if (legacyFile) {
+    // Task ir-17: move it into parts under the scope the read STARTED with
+    // (same rule as the AsyncStorage migration below).
+    await saveCachedFileIndex(legacyFile.hash, legacyFile.files, legacyFile.storedAt, legacyFile.seq, scope).catch(() => {});
+    return legacyFile;
+  }
 
   try {
     const raw = await AsyncStorage.getItem(FILE_INDEX_CACHE_KEY);
@@ -101,15 +130,15 @@ async function loadCachedFileIndexUntagged(scope: FileIndexCacheWriteScope): Pro
   }
 }
 
-// Ensure FileSystem.documentDirectory exists. On a fresh iOS install the
-// Documents folder is created lazily by the system on first access, and an
-// immediate writeAsStringAsync there raises "folder doesn't exist" with the
-// filename as the offending path. Idempotent makeDirectoryAsync({intermediates:
-// true}) is the documented expo-file-system pattern for this guard.
-async function ensureDocumentDirectory(): Promise<void> {
+// Ensure the cache directory exists. On a fresh iOS install the Documents
+// folder is created lazily by the system on first access, and an immediate
+// writeAsStringAsync there raises "folder doesn't exist" with the filename as
+// the offending path. Idempotent makeDirectoryAsync({intermediates: true}) is
+// the documented expo-file-system pattern for this guard.
+async function ensureCacheDirectory(): Promise<void> {
   if (!FileSystem.documentDirectory) return;
   try {
-    await FileSystem.makeDirectoryAsync(FileSystem.documentDirectory, {
+    await FileSystem.makeDirectoryAsync(FILE_INDEX_CACHE_DIR, {
       intermediates: true,
     });
   } catch {
@@ -156,6 +185,116 @@ function isCurrentWriteScope(scope: FileIndexCacheWriteScope): boolean {
   return scope.generation === cacheGeneration && isCurrentAccountEpoch(scope.epoch);
 }
 
+
+// ---------------------------------------------------------------------------
+// Parts (task ir-17)
+// ---------------------------------------------------------------------------
+
+interface CacheManifest {
+  v: 2;
+  hash: string;
+  storedAt: number;
+  seq?: number;
+  count: number;
+  parts: string[];
+}
+
+class CacheStringTooLargeError extends Error {}
+
+/** Where the parts live: files in the cache directory, or AsyncStorage keys. */
+interface PartStore {
+  /** The stored string, null when absent. Throws for one above the size cap. */
+  read(name: string): Promise<string | null>;
+  write(name: string, value: string): Promise<void>;
+  remove(name: string): Promise<void>;
+  /** Remove every part and the manifest. */
+  removeAll(manifest: CacheManifest | null): Promise<void>;
+}
+
+const diskStore: PartStore = {
+  async read(name) {
+    const uri = `${FILE_INDEX_CACHE_DIR}${name}`;
+    const info = await FileSystem.getInfoAsync(uri);
+    if (!info.exists) return null;
+    const size = (info as { size?: unknown }).size;
+    if (typeof size === 'number' && size > MAX_CACHE_STRING_BYTES) throw new CacheStringTooLargeError(name);
+    return FileSystem.readAsStringAsync(uri);
+  },
+  async write(name, value) {
+    await FileSystem.writeAsStringAsync(`${FILE_INDEX_CACHE_DIR}${name}`, value);
+  },
+  async remove(name) {
+    await FileSystem.deleteAsync(`${FILE_INDEX_CACHE_DIR}${name}`, { idempotent: true }).catch(() => {});
+  },
+  async removeAll() {
+    await FileSystem.deleteAsync(FILE_INDEX_CACHE_DIR, { idempotent: true }).catch(() => {});
+  },
+};
+
+const asyncStorageStore: PartStore = {
+  read: (name) => AsyncStorage.getItem(`${FILE_INDEX_CACHE_KEY_V2}${name}`),
+  write: (name, value) => AsyncStorage.setItem(`${FILE_INDEX_CACHE_KEY_V2}${name}`, value),
+  remove: (name) => AsyncStorage.removeItem(`${FILE_INDEX_CACHE_KEY_V2}${name}`).catch(() => {}),
+  async removeAll(manifest) {
+    let known = manifest;
+    if (!known) known = await readManifest(asyncStorageStore).catch(() => null);
+    for (const name of known?.parts ?? []) await asyncStorageStore.remove(name);
+    await asyncStorageStore.remove(MANIFEST_NAME);
+  },
+};
+
+function cacheStore(): PartStore {
+  return FileSystem.documentDirectory ? diskStore : asyncStorageStore;
+}
+
+const PART_NAME_RE = /^part-[A-Za-z0-9]+-\d+\.json$/;
+
+async function readManifest(store: PartStore): Promise<CacheManifest | null> {
+  const raw = await store.read(MANIFEST_NAME);
+  if (raw === null) return null;
+  if (raw.length > MAX_PART_CHARS) throw new CacheStringTooLargeError(MANIFEST_NAME);
+  const parsed = JSON.parse(raw) as Partial<CacheManifest>;
+  if (
+    parsed.v !== 2 ||
+    typeof parsed.hash !== 'string' ||
+    typeof parsed.storedAt !== 'number' ||
+    typeof parsed.count !== 'number' ||
+    (parsed.seq !== undefined && typeof parsed.seq !== 'number') ||
+    !Array.isArray(parsed.parts) ||
+    !parsed.parts.every((name) => typeof name === 'string' && PART_NAME_RE.test(name))
+  ) {
+    throw new Error('invalid file index cache manifest');
+  }
+  return parsed as CacheManifest;
+}
+
+/**
+ * Rows as JSON arrays of at most `MAX_ROWS_PER_PART` rows and `MAX_PART_CHARS`
+ * characters each. Null when one row alone is above the part cap (not cached).
+ */
+export function buildCacheParts(files: FileEntry[]): string[] | null {
+  const parts: string[] = [];
+  let current: string[] = [];
+  let chars = 2;
+  for (const row of files) {
+    const json = JSON.stringify(row);
+    if (json.length + 2 > MAX_PART_CHARS) return null;
+    if (current.length > 0 && (current.length >= MAX_ROWS_PER_PART || chars + 1 + json.length > MAX_PART_CHARS)) {
+      parts.push(`[${current.join(',')}]`);
+      current = [];
+      chars = 2;
+    }
+    chars += json.length + (current.length > 0 ? 1 : 0);
+    current.push(json);
+  }
+  if (current.length > 0) parts.push(`[${current.join(',')}]`);
+  return parts;
+}
+
+function newWriteId(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export async function saveCachedFileIndex(
   hash: string,
   files: FileEntry[],
@@ -168,19 +307,52 @@ export async function saveCachedFileIndex(
   if (!scope || typeof scope.generation !== 'number' || !scope.epoch) {
     throw new TypeError('saveCachedFileIndex: a write scope is required (fileIndexCacheWriteScope())');
   }
-  const payload: CachedFileIndex = { hash, files, storedAt, ...(seq !== undefined ? { seq } : {}) };
-  const serializedPayload = JSON.stringify(payload);
+  const parts = buildCacheParts(files);
   await serialized(async () => {
-    if (FileSystem.documentDirectory) await ensureDocumentDirectory();
+    if (FileSystem.documentDirectory) await ensureCacheDirectory();
     // Checked synchronously right before the write: a clear queued after this
     // write runs after it (and deletes it); a clear that ran before it wins.
     if (!isCurrentWriteScope(scope)) return;
-    if (FileSystem.documentDirectory) {
-      await FileSystem.writeAsStringAsync(FILE_INDEX_CACHE_PATH, serializedPayload);
-      notePlaintextPathCreated();
+    const store = cacheStore();
+    const previous = await readManifest(store).catch(() => null);
+    if (!parts) {
+      // A row too large to cache: keep no cache rather than a stale one.
+      await store.removeAll(previous);
       return;
     }
-    await AsyncStorage.setItem(FILE_INDEX_CACHE_KEY, serializedPayload);
+    const writeId = newWriteId();
+    const names: string[] = [];
+    for (let i = 0; i < parts.length; i += 1) {
+      // An account switch mid-write (the epoch is not queued): leave nothing.
+      if (!isCurrentWriteScope(scope)) {
+        for (const name of names) await store.remove(name);
+        return;
+      }
+      const name = `part-${writeId}-${i}.json`;
+      await store.write(name, parts[i]);
+      names.push(name);
+    }
+    if (!isCurrentWriteScope(scope)) {
+      for (const name of names) await store.remove(name);
+      return;
+    }
+    const manifest: CacheManifest = {
+      v: 2,
+      hash,
+      storedAt,
+      ...(seq !== undefined ? { seq } : {}),
+      count: files.length,
+      parts: names,
+    };
+    await store.write(MANIFEST_NAME, JSON.stringify(manifest));
+    if (FileSystem.documentDirectory) notePlaintextPathCreated();
+    for (const name of previous?.parts ?? []) {
+      if (!names.includes(name)) await store.remove(name);
+    }
+    // The pre-parts single file is superseded.
+    if (FileSystem.documentDirectory) {
+      await FileSystem.deleteAsync(FILE_INDEX_CACHE_PATH, { idempotent: true }).catch(() => {});
+    }
   });
 }
 
@@ -192,6 +364,7 @@ export async function clearCachedFileIndex(): Promise<void> {
   await serialized(() =>
     Promise.all([
       AsyncStorage.removeItem(FILE_INDEX_CACHE_KEY),
+      cacheStore().removeAll(null),
       FileSystem.documentDirectory
         ? FileSystem.deleteAsync(FILE_INDEX_CACHE_PATH, { idempotent: true }).catch(() => {})
         : Promise.resolve(),
@@ -199,18 +372,58 @@ export async function clearCachedFileIndex(): Promise<void> {
   );
 }
 
-async function loadFromDisk(): Promise<CachedFileIndex | null> {
+/** The parted cache, or null (absent, or damaged: then removed). */
+async function loadFromStore(): Promise<CachedFileIndex | null> {
+  const store = cacheStore();
+  let manifest: CacheManifest | null;
+  try {
+    manifest = await readManifest(store);
+  } catch {
+    await store.removeAll(null).catch(() => {});
+    return null;
+  }
+  if (!manifest) return null;
+  try {
+    const files: FileEntry[] = [];
+    for (const name of manifest.parts) {
+      const raw = await store.read(name);
+      if (raw === null) throw new Error(`missing file index cache part ${name}`);
+      if (raw.length > MAX_PART_CHARS) throw new CacheStringTooLargeError(name);
+      const rows = JSON.parse(raw) as unknown;
+      if (!Array.isArray(rows) || !rows.every(isFileEntry)) throw new Error('invalid file index cache part');
+      for (const row of rows) files.push(row);
+    }
+    if (files.length !== manifest.count) throw new Error('file index cache row count mismatch');
+    return {
+      hash: manifest.hash,
+      files,
+      storedAt: manifest.storedAt,
+      ...(manifest.seq !== undefined ? { seq: manifest.seq } : {}),
+    };
+  } catch {
+    await store.removeAll(manifest).catch(() => {});
+    return null;
+  }
+}
+
+/**
+ * The pre-parts single file. Task ir-17: above `MAX_CACHE_STRING_BYTES` (or
+ * of unknown size) it is deleted without being read; otherwise read once and
+ * deleted (the caller migrates it into parts).
+ */
+async function loadLegacyFile(): Promise<CachedFileIndex | null> {
   if (!FileSystem.documentDirectory) return null;
   try {
     const info = await FileSystem.getInfoAsync(FILE_INDEX_CACHE_PATH);
     if (!info.exists) return null;
-    const raw = await FileSystem.readAsStringAsync(FILE_INDEX_CACHE_PATH);
-    const parsed = parseCachedFileIndex(raw);
-    if (!parsed) {
+    const size = (info as { size?: unknown }).size;
+    if (typeof size !== 'number' || size > MAX_CACHE_STRING_BYTES) {
       await FileSystem.deleteAsync(FILE_INDEX_CACHE_PATH, { idempotent: true }).catch(() => {});
       return null;
     }
-    return parsed;
+    const raw = await FileSystem.readAsStringAsync(FILE_INDEX_CACHE_PATH);
+    await FileSystem.deleteAsync(FILE_INDEX_CACHE_PATH, { idempotent: true }).catch(() => {});
+    return raw.length > MAX_CACHE_STRING_BYTES ? null : parseCachedFileIndex(raw);
   } catch {
     await FileSystem.deleteAsync(FILE_INDEX_CACHE_PATH, { idempotent: true }).catch(() => {});
     return null;
