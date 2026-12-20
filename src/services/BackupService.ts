@@ -1,4 +1,5 @@
 import { appVersion } from '../lib/app-version';
+import { VersionUnreadableError } from '../lib/versioned-upload-crypto';
 /**
  * BackupService — manages the backup folder hierarchy and the per-device
  * `.device.json` manifest.
@@ -145,6 +146,8 @@ export interface BackupEncryption {
   decryptChunkFn: (fileId: string, nonce: Uint8Array, ciphertext: Uint8Array) => Promise<Uint8Array>;
   encryptMetadataFn: (fileId: string, metadata: string) => Promise<EncryptedData>;
   decryptMetadataFn: (fileId: string, nonce: Uint8Array, ciphertext: Uint8Array) => Promise<string>;
+  /** Crypto context `sealRenameName`: seals a file name carrying the version commitment of the row's current name. */
+  sealRenameName?: (fileId: string, currentNameEncrypted: string, newName: string, mime: string | null) => Promise<string>;
 }
 
 // Module-level encryption handle set by callers via setBackupEncryption().
@@ -364,12 +367,26 @@ async function encryptFolderName(folderId: string, name: string): Promise<string
   return encryptedMetadataToJson(encrypted);
 }
 
-/** Encrypt a file name into the canonical JSON envelope the server expects. */
-async function encryptFileName(fileId: string, name: string, mimeType?: string): Promise<string> {
-  const enc = requireEncryption();
-  const metadataPlain = fileMetadataPlaintext(name, mimeType ?? null);
-  const encrypted = await enc.encryptMetadataFn(fileId, metadataPlain);
-  return encryptedMetadataToJson(encrypted);
+/**
+ * Seal a file's new name through the version commitment, from the row's current `name_encrypted`.
+ * Returns null when the current name is unreadable (VersionUnreadableError) or the seam is absent:
+ * the caller skips the item. The log line never carries a name.
+ */
+async function sealFileRename(entry: FileEntry, newName: string, mime: string | null): Promise<string | null> {
+  const seal = requireEncryption().sealRenameName;
+  if (!seal) {
+    console.warn('[BackupService] rename skipped: sealRenameName not available');
+    return null;
+  }
+  try {
+    return await seal(entry.id, entry.name_encrypted, newName, mime);
+  } catch (err) {
+    if (err instanceof VersionUnreadableError) {
+      console.warn('[BackupService] rename skipped: current name unreadable');
+      return null;
+    }
+    throw err;
+  }
 }
 
 function parseNameMetadata(plaintext: string): { name: string; mimeType: string | null; canonical: boolean } {
@@ -467,7 +484,8 @@ async function normalizeBackupNameMetadata(entry: FileEntry, expectedName?: stri
 
   const nameEncrypted = entry.is_folder
     ? await encryptFolderName(entry.id, nextName)
-    : await encryptFileName(entry.id, nextName, nextMimeType);
+    : await sealFileRename(entry, nextName, nextMimeType ?? null);
+  if (nameEncrypted === null) return false;
   await renameFile(entry.id, nameEncrypted);
   return true;
 }
@@ -572,8 +590,10 @@ async function moveLegacyItem(item: FileEntry, parentId: string, newPlaintextNam
     if (newPlaintextName) {
       const decrypted = await decryptName(item);
       if (decrypted !== newPlaintextName) {
-        const nameEncrypted = await encryptFileName(item.id, newPlaintextName);
-        await renameFile(item.id, nameEncrypted);
+        const nameEncrypted = item.is_folder
+          ? await encryptFolderName(item.id, newPlaintextName)
+          : await sealFileRename(item, newPlaintextName, null);
+        if (nameEncrypted !== null) await renameFile(item.id, nameEncrypted);
       }
     }
     return true;
