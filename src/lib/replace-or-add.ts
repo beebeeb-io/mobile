@@ -8,7 +8,18 @@
  * same bytes go up as a NEW file under a freshly minted id. Nothing was sealed
  * or sent under the listed id yet.
  */
-import { UploadInitRefusedError } from './api';
+import { UploadInitRefusedError, getFile } from './api';
+
+/**
+ * Client-version-commitment (task 14): the CURRENT sealed name of the row an overwrite replaces, read from the
+ * server right before the upload. A list copy can be stale (a rename or another device moved it on).
+ */
+export async function readCurrentNameEncrypted(
+  fileId: string,
+  readRow: (id: string) => Promise<{ name_encrypted: string }> = getFile,
+): Promise<string> {
+  return (await readRow(fileId)).name_encrypted;
+}
 
 export async function replaceOrAdd<T>(params: {
   existingId: string;
@@ -29,14 +40,23 @@ export async function replaceOrAdd<T>(params: {
 /**
  * `replaceOrAdd` when the user chose to overwrite `existingId`, a plain upload
  * under `fileId` otherwise. `run` gets the id to upload under and whether it is
- * the replace (only then may the listed row's name bytes be reused).
+ * the replace (only then is `currentNameEncrypted`, read fresh, passed).
  */
 export function uploadReplacingOrAdding<T>(
   existingId: string | undefined,
   fileId: string,
   mint: () => Promise<string>,
-  run: (fileId: string, replacing: boolean) => Promise<T>,
+  run: (fileId: string, replacing: boolean, currentNameEncrypted?: string) => Promise<T>,
+  readRow?: (id: string) => Promise<{ name_encrypted: string }>,
 ): Promise<T> {
   if (!existingId) return run(fileId, false);
-  return replaceOrAdd({ existingId, mint, upload: (target) => run(target.fileId, target.replacing) });
+  return replaceOrAdd({
+    existingId,
+    mint,
+    upload: async (target) => {
+      if (!target.replacing) return run(target.fileId, false);
+      // Read fresh on every attempt: the name the upload succeeds is the row's name NOW.
+      return run(target.fileId, true, await readCurrentNameEncrypted(target.fileId, readRow));
+    },
+  });
 }

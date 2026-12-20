@@ -300,12 +300,35 @@ async function resolveLocalMediaUri(sourceUri: string): Promise<string> {
  * Supports all media types: standard images, DNG (RAW), and video (MP4/MOV).
  * Fire-and-forget: never throws, never blocks the caller's success flow.
  */
+/** Seals a thumbnail for one file: the context's `sealThumbnail` with the file id and sealed name already bound. */
+export type ThumbnailSealer = (plaintext: Uint8Array) => Promise<Uint8Array>;
+
+/** Client-version-commitment (task 14): a sealer sealed under the pin the file's name records. No sealer → legacy raw-key path. */
+async function sealThumbnailWire(
+  fileId: string,
+  thumb: Uint8Array,
+  getFileKeyBytes: (fileId: string) => Promise<Uint8Array>,
+  seal?: ThumbnailSealer,
+  knownKey?: Uint8Array,
+): Promise<Uint8Array> {
+  if (seal) return seal(thumb);
+  const fileKey = knownKey ?? await getFileKeyBytes(fileId);
+  const { nonce, ciphertext } = await encryptChunk(fileKey, thumb);
+  // Wire format: nonce(12) || ciphertext — matches the web client.
+  const wire = new Uint8Array(nonce.length + ciphertext.length);
+  wire.set(nonce, 0);
+  wire.set(ciphertext, nonce.length);
+  return wire;
+}
+
 export async function generateAndUploadThumbnail(
   fileId: string,
   sourceUri: string,
   mimeType: string | null | undefined,
   getFileKeyBytes: (fileId: string) => Promise<Uint8Array>,
   variant: ThumbnailVariant = 'medium',
+  /** The context's `sealThumbnail` bound to this file's id and sealed name (pin from the name). Preferred over the raw key. */
+  seal?: ThumbnailSealer,
 ): Promise<boolean> {
   if (!isThumbnailable(mimeType)) return false;
   try {
@@ -327,13 +350,7 @@ export async function generateAndUploadThumbnail(
       blurhash = await encodeBlurhashFromUri(previewPath).catch(() => null);
     }
 
-    const fileKey = await getFileKeyBytes(fileId);
-    const { nonce, ciphertext } = await encryptChunk(fileKey, thumb);
-
-    // Wire format: nonce(12) || ciphertext — matches the web client.
-    const wire = new Uint8Array(nonce.length + ciphertext.length);
-    wire.set(nonce, 0);
-    wire.set(ciphertext, nonce.length);
+    const wire = await sealThumbnailWire(fileId, thumb, getFileKeyBytes, seal);
     if (wire.byteLength > MAX_ENCRYPTED_THUMB_BYTES_BY_SIZE[variant]) {
       warnThumbnailOnce('[thumbnail] generated thumbnail exceeded upload limit', {
         fileId,
@@ -458,6 +475,7 @@ export async function ensureThumbnailForImage(
   chunkCount: number | null | undefined,
   mimeType: string | null | undefined,
   getFileKeyBytes: (fileId: string) => Promise<Uint8Array>,
+  seal?: ThumbnailSealer,
 ): Promise<boolean> {
   if (Platform.OS === 'ios') {
     throw new Error('thumbnail.ts iOS path replaced by BeebeebThumbnails — caller should use useThumbnail()');
@@ -532,10 +550,7 @@ export async function ensureThumbnailForImage(
       const thumb = await generateThumbnailForMedia(sourceUri, mimeType);
       if (!thumb) return false;
 
-      const { nonce, ciphertext } = await encryptChunk(fileKey, thumb);
-      const wire = new Uint8Array(nonce.length + ciphertext.length);
-      wire.set(nonce, 0);
-      wire.set(ciphertext, nonce.length);
+      const wire = await sealThumbnailWire(fileId, thumb, getFileKeyBytes, seal, fileKey);
 
       await uploadThumbnail(fileId, wire);
       return true;

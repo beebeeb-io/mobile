@@ -27,9 +27,9 @@ describe('uploads create the small thumbnail variant', () => {
   });
 
   test('every JS manual-upload site queues medium, small and large', () => {
-    const mediums = filesScreen.match(/generateAndUploadThumbnail\([^\n]*getFileKeyBytes\)\)/g) ?? [];
-    const smalls = filesScreen.match(/getFileKeyBytes, 'small'\)\)/g) ?? [];
-    const larges = filesScreen.match(/getFileKeyBytes, 'large'\)\)/g) ?? [];
+    const mediums = filesScreen.match(/generateAndUploadThumbnail\([^\n]*getFileKeyBytes, 'medium', thumbSealer\([^\n]*\)\)\)/g) ?? [];
+    const smalls = filesScreen.match(/getFileKeyBytes, 'small', thumbSealer\(/g) ?? [];
+    const larges = filesScreen.match(/getFileKeyBytes, 'large', thumbSealer\(/g) ?? [];
     expect(mediums.length).toBe(3);
     expect(smalls.length).toBe(3);
     expect(larges.length).toBe(3);
