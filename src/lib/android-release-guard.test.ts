@@ -187,6 +187,11 @@ describe('android-release-guard.sh (task 1943 M1 / S6, D15 amendment 2026-10-30)
     // Android verification run has happened, so the sentinel keeps every Android EAS build refused.
     expect(scriptPin()).toBe('unverified');
     for (const { rel, sha } of pinnedFiles()) {
+      // A checkout without Git LFS files holds pointer stubs: their hash can never match the binary's pin.
+      if (rel.endsWith('.so') && readFileSync(join(ROOT, MOD, rel)).subarray(0, LFS_PREFIX.length).toString() === LFS_PREFIX) {
+        console.log(`SKIP ${rel}: Git LFS pointer stub (run \`git lfs pull\` to check this hash)`);
+        continue;
+      }
       expect({ rel, sha256: sha256(join(ROOT, MOD, rel)) }).toEqual({ rel, sha256: sha });
     }
   });
