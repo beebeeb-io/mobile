@@ -9,6 +9,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import uniffi.beebeeb_uniffi.CryptoException
 import uniffi.beebeeb_uniffi.MasterKeyHandle
 
 /**
@@ -21,7 +22,8 @@ class VersionSealRoundTripTest {
   private val master = MasterKeyHandle.fromKeychainBytes(ByteArray(32) { (it + 7).toByte() })
 
   /** New file or replacement: open, push frame 0, seal the successor name, finish, release. */
-  private fun write(registry: VersionEncryptorRegistry, fileId: String, current: String?, name: String): String {
+  private fun write(registry: VersionEncryptorRegistry, fileId: String, current: String?, name: String,
+                    extrasJson: String? = null): String {
     val plain = ByteArray(1024) { it.toByte() }
     val opened = VersionSealBridge.open(
       master,
@@ -30,10 +32,13 @@ class VersionSealRoundTripTest {
     )
     val id = opened["encryptorId"] as String
     VersionSealBridge.pushChunk(id, plain, registry)
-    val sealed = VersionSealBridge.sealName(id, name, "text/plain", registry = registry)
-    VersionSealBridge.finish(id, registry)
-    VersionSealBridge.release(id, registry)
-    return sealed
+    try {
+      val sealed = VersionSealBridge.sealName(id, name, "text/plain", extrasJson, registry)
+      VersionSealBridge.finish(id, registry)
+      return sealed
+    } finally {
+      VersionSealBridge.release(id, registry)
+    }
   }
 
   @Test
@@ -58,6 +63,22 @@ class VersionSealRoundTripTest {
     val m3 = key.decryptFileMetadata(replaced)
     assertEquals(c1 + 1u, m3.versionCounter)
     assertTrue(!m1.versionId!!.contentEquals(m3.versionId!!))
+    assertEquals(0, registry.count)
+  }
+
+  /** cvc 46: the scanner's OCR extras reach core's seal; core refuses a key it owns, so a reserved key proves the path. */
+  @Test
+  fun ocrExtrasAreSealedWithTheName() {
+    val registry = VersionEncryptorRegistry()
+    val fileId = UUID.randomUUID().toString()
+    val key = SharedKeyOps.fileKey(master, fileId)
+
+    val sealed = write(registry, fileId, null, "scan.pdf", """{"note":"Invoice 42"}""")
+    assertEquals("scan.pdf", key.decryptFileMetadata(sealed).name)
+
+    assertThrows(CryptoException::class.java) {
+      write(registry, UUID.randomUUID().toString(), null, "scan.pdf", """{"name":"clobber"}""")
+    }
     assertEquals(0, registry.count)
   }
 

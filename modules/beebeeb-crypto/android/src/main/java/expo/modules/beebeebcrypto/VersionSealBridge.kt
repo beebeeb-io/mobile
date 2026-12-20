@@ -171,12 +171,10 @@ internal class VersionEncryptorEntry(
     encryptor.nextChunk()
   }
 
-  // extrasJson is accepted (the JS call sends 4 args) but NOT yet sealed: the vendored Android uniffi binding still has the
-  // 5-argument encryptNameForNextVersion. Pass it once the Android binding is re-vendored from core 7c629f05.
-  @Suppress("UNUSED_PARAMETER")
+  /** extrasJson (the scanner's OCR note, summary) is sealed inside the name envelope; null or {} seals the name alone. */
   fun sealName(name: String, mime: String?, extrasJson: String? = null): String = synchronized(lock) {
     val c = commitment ?: throw VersionSealException("frame 0 has not been written yet")
-    key.encryptNameForNextVersion(name, mime, currentNameEncrypted, c.versionId, c.versionCounter)
+    key.encryptNameForNextVersion(name, mime, currentNameEncrypted, c.versionId, c.versionCounter, extrasJson)
   }
 
   /** Integrity guard; a second call is a no-op. */

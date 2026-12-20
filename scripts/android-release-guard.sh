@@ -47,9 +47,9 @@ set -euo pipefail
 ANDROID_VERIFIED_CORE_REV="unverified"
 # "<path under modules/beebeeb-crypto> <sha256>", one per line.
 ANDROID_VERIFIED_FILES="
-android/src/main/java/uniffi/beebeeb_uniffi/beebeeb_uniffi.kt 0e76812e30cdb9e51431b3d68bf71b282d50115dae6369b8e62ab4c639784b52
-android/src/main/jniLibs/arm64-v8a/libbeebeeb_uniffi.so c807fdde8ed9b6bc97d17400949b206d8054e8f2956f42f69d98ea59146b9b97
-android/src/main/jniLibs/x86_64/libbeebeeb_uniffi.so 949564f3d515e8a854947d8f573aa5e9b06c1437a36230997f52febdb696fc95
+android/src/main/java/uniffi/beebeeb_uniffi/beebeeb_uniffi.kt 84433ec9da2772097ee991fba9d442d9560b128ef05d8a5fbfa5c84df7476b73
+android/src/main/jniLibs/arm64-v8a/libbeebeeb_uniffi.so df2cf237616db1a261b005d0af3fa4ffc61168da7a9aa04ec657ad4aff363f38
+android/src/main/jniLibs/x86_64/libbeebeeb_uniffi.so 874bf6f2e252ff2ce60fd44b487e20e04eb45f89bd11dbec3a6845f2945aac72
 android/src/main/java/expo/modules/beebeebcrypto/BeebeebCryptoModule.kt adef2ca5b60fa3da2885c94ec65734d91f14c2fbd8048b98b3157b5bd949b00f
 android/src/main/java/expo/modules/beebeebcrypto/VideoStreamer.kt e51bc23e5ecf28001dc19e3ef358bdec821fe63970d2f6745276a61b57f71cf5
 android/src/main/java/expo/modules/beebeebcrypto/VideoChunkMath.kt b20937abdbe00416f22845bf5c6ce6894e860bdfba3342bea77d86093ba2edf3
@@ -58,7 +58,7 @@ android/src/main/java/expo/modules/beebeebcrypto/SharedKeyOps.kt 8701b3d6b07a5bc
 android/src/main/java/expo/modules/beebeebcrypto/SharedKeyRegistry.kt 714b8dfea48a7960784ce0cfec5ee68866163321a462945288ca39d699515427
 android/src/main/java/expo/modules/beebeebcrypto/BeebeebCryptoHandleRegistry.kt 6534d83e1d453ac26a72139e208fa4ea823236f187ade8739ca3d8aa31e69c4b
 android/src/main/java/expo/modules/beebeebcrypto/NativeManualUploader.kt 98d785cdf7da7195f81ab046d11d538ab9d26aa05d10e76961dc8113b903968c
-android/src/main/java/expo/modules/beebeebcrypto/VersionSealBridge.kt 92973472310997d9e3d491eb838fcb4cc3efa751126aa34d4608a346efc7c897
+android/src/main/java/expo/modules/beebeebcrypto/VersionSealBridge.kt ded13d331c23571b10bebb3dc8a20bbd553bec00fb8a0a8b3fc62764722a7c52
 "
 # ----------------------------------------------------------------------------------------------------------
 
