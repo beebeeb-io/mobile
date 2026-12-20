@@ -739,6 +739,20 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             )
           }
         }
+        if movesOnServer && !renamesOnServer {
+          // A move re-sends the name: read it now, never the cached copy (cvc 41).
+          nextNameEncrypted = try await MoveName.nameEncryptedForMove(
+            isFolder: cached.isFolder,
+            cachedNameEncrypted: cached.nameEncrypted,
+            readCurrent: {
+              let row = try await ApiClient.shared.getFile(fileId: cached.id, expectedUser: owned.owner)
+              guard let name = row.name_encrypted, name.hasPrefix("{") else {
+                throw CryptoBridge.CryptoBridgeError.versionUnreadable
+              }
+              return name
+            }
+          )
+        }
         if changedFields.contains(.parentItemIdentifier) {
           let parentRaw = item.parentItemIdentifier.rawValue
           nextParentId = (parentRaw == NSFileProviderItemIdentifier.rootContainer.rawValue)
