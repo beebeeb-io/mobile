@@ -14,7 +14,11 @@ nativeTest('legacy backup uploader forwards a typed refusal and stops subsequent
   const methods = engine.slice(engine.indexOf('  func recordAuxiliaryAccountRefusal('), engine.indexOf('  // MARK: - Lifecycle', engine.indexOf('  func recordAuxiliaryAccountRefusal(')));
   writeFileSync(join(dir, 'main.swift'), String.raw`
 import Foundation
-final class MasterKeyHandle { func encryptName(fileId: String, filename: String, mimeType: String) throws -> String { "encrypted" } }
+struct VersionCommitmentDto { let versionId = Data([1]); let versionCounter: UInt64 = 1 }
+final class MasterKeyHandle {
+  func encryptName(fileId: String, filename: String, mimeType: String) throws -> String { "encrypted" }
+  func encryptNameWithVersion(fileId: String, filename: String, mimeType: String?, chunkFormat: UInt8, versionId: Data, versionCounter: UInt64) throws -> String { "encrypted" }
+}
 enum BeebeebCryptoBridge { static func cachedMasterKeyIfAvailable() -> MasterKeyHandle? { MasterKeyHandle() } }
 enum RuntimeTrace { static func event(_ name: String, _ fields: [String: Any] = [:]) {} }
 enum ProvenanceHeaders { static func apply(to request: inout URLRequest) {} }
@@ -25,6 +29,7 @@ final class ChunkEncryptorHandle {
   static func forPush(masterKey: MasterKeyHandle, fileId: String, fileSize: UInt64, profile: String) throws -> ChunkEncryptorHandle { Self() }
   func chunkPlan() throws -> Plan { Plan() }
   func pushChunk(plaintext: Data) throws -> Chunk { Chunk() }
+  func versionCommitment(previousCounter: UInt64?) throws -> VersionCommitmentDto { VersionCommitmentDto() }
   func finish() throws -> Bool { true }
 }
 final class NativeBackupEngine {

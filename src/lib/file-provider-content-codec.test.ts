@@ -51,6 +51,44 @@ struct DecryptedNameWithMime {
   let mimeType: String?
 }
 
+struct NameMetadataDto {
+  var name: String
+  var mimeType: String?
+  var chunkFormat: UInt8
+  var versionId: Data?
+  var versionCounter: UInt64?
+}
+struct EncryptedChunkDto { var index: UInt32; var data: Data }
+struct DecryptedChunkDto { var index: UInt32; var data: Data }
+struct VersionCommitmentDto { var versionId: Data; var versionCounter: UInt64 }
+struct ChunkSummaryDto {}
+
+// Stand-in for core's pin-aware decryptor: frames are nonce || ciphertext || tag under the file key,
+// which is what the real-AES-GCM fixture handles seal. It keys on the sealed name's metadata only.
+final class ChunkDecryptorHandle {
+  let fileKey: FileKeyHandle
+  var index: UInt32 = 0
+  init(fileKey: FileKeyHandle) { self.fileKey = fileKey }
+  static func forPush(masterKey: MasterKeyHandle, fileId: String, metadata: NameMetadataDto) throws -> ChunkDecryptorHandle {
+    ChunkDecryptorHandle(fileKey: try masterKey.deriveFileKey(fileId: Data(fileId.utf8)))
+  }
+  func pushFrame(frame: Data) throws -> DecryptedChunkDto {
+    defer { index += 1 }
+    let plain = try fileKey.decryptChunk(nonce: frame.prefix(12), ciphertext: frame.suffix(from: frame.startIndex + 12))
+    return DecryptedChunkDto(index: index, data: plain)
+  }
+  func finish() throws -> ChunkSummaryDto { ChunkSummaryDto() }
+}
+
+// Only compiled, never called here: the versioned upload path is not part of this codec test.
+final class ChunkEncryptorHandle {
+  static func fromFileWithFileKey(fileKey: FileKeyHandle, fileId: String, inputPath: String, chunkSizeBytes: UInt64) throws -> ChunkEncryptorHandle { ChunkEncryptorHandle() }
+  func applyRecordedPin(recordedPin: UInt8) throws {}
+  func nextChunk() throws -> EncryptedChunkDto? { nil }
+  func versionCommitment(previousCounter: UInt64?) throws -> VersionCommitmentDto { VersionCommitmentDto(versionId: Data(), versionCounter: 1) }
+  func finish() throws -> ChunkSummaryDto { ChunkSummaryDto() }
+}
+
 final class MasterKeyHandle {
   let key: Data
   init(key: Data) { self.key = key }
@@ -75,6 +113,18 @@ final class MasterKeyHandle {
   }
   func decryptNameWithMime(fileId: String, nameEncrypted: String) throws -> DecryptedNameWithMime {
     throw CryptoBridge.CryptoBridgeError.decodeFailed
+  }
+  // Core reads only its own envelope (cipher_suite) and only when it authenticates under this file id.
+  func decryptFileMetadata(fileId: String, nameEncrypted: String) throws -> NameMetadataDto {
+    guard let raw = nameEncrypted.data(using: .utf8),
+          let object = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
+          object["cipher_suite"] != nil,
+          let nonce = object["nonce"] as? [Int], let ciphertext = object["ciphertext"] as? [Int] else {
+      throw CryptoBridge.CryptoBridgeError.decodeFailed
+    }
+    let name = try deriveFileKey(fileId: Data(fileId.utf8)).decryptMetadata(
+      nonce: Data(nonce.map { UInt8($0) }), ciphertext: Data(ciphertext.map { UInt8($0) }))
+    return NameMetadataDto(name: name, mimeType: nil, chunkFormat: 2, versionId: nil, versionCounter: nil)
   }
 }
 
@@ -104,6 +154,11 @@ final class FileKeyHandle {
   func encryptMetadata(metadata: String) throws -> EncryptedData {
     try encryptChunk(plaintext: Data(metadata.utf8))
   }
+  func decryptFileMetadata(nameEncrypted: String) throws -> NameMetadataDto {
+    throw CryptoBridge.CryptoBridgeError.decodeFailed
+  }
+  func encryptNameCarryingVersion(filename: String, mimeType: String?, currentNameEncrypted: String) throws -> String { filename }
+  func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64, extrasJson: String?) throws -> String { filename }
   func decryptMetadata(nonce: Data, ciphertext: Data) throws -> String {
     guard let text = String(data: try decryptChunk(nonce: nonce, ciphertext: ciphertext), encoding: .utf8) else {
       throw CryptoBridge.CryptoBridgeError.decodeFailed
@@ -132,6 +187,8 @@ let master = try CryptoBridge.loadMasterKeyHandle()
 let fileId = "9D330814-8553-47B2-8389-68470D9ED6AF"
 let payload = Data((0..<100_003).map { UInt8($0 % 251) })
 let chunkSize = 16_384
+// The chunk format is pinned inside the sealed name; Files opens content only through it.
+let sealedName = try CryptoBridge.encryptFilename(masterKeyHandle: master, fileId: fileId, filename: "photo.jpg")
 var wire = Data()
 var offset = 0
 var chunks = 0
@@ -149,7 +206,7 @@ let scratch = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).
 try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
 var files = 0
 func decryptFile(_ wire: Data, chunkSize: Int, chunkCount: Int, plaintextSize: Int, fileId: String = fileId,
-                 shouldContinue: () -> Bool = { true }) throws -> Data {
+                 nameEncrypted: String? = sealedName, shouldContinue: () -> Bool = { true }) throws -> Data {
   files += 1
   let input = scratch.appendingPathComponent("in-\(files).bin")
   let output = scratch.appendingPathComponent("out-\(files).bin")
@@ -157,6 +214,7 @@ func decryptFile(_ wire: Data, chunkSize: Int, chunkCount: Int, plaintextSize: I
   try CryptoBridge.decryptDownloadedFile(
     masterKeyHandle: master,
     fileId: fileId,
+    nameEncrypted: nameEncrypted,
     encryptedFile: DownloadedEncryptedFile(url: input, chunkCount: chunkCount, chunkSize: chunkSize),
     plaintextSize: plaintextSize,
     to: output,
@@ -213,6 +271,14 @@ expectThrows("zero cached size rejects a non-empty stream", count: &count) {
   _ = try decryptFile(try wireFor([[90, 91, 92, 93]]), chunkSize: 4, chunkCount: 1, plaintextSize: 0)
 }
 
+// A name that does not pin the format (plaintext, missing, or a legacy envelope that does not authenticate) never opens content.
+expectThrows("plaintext name rejected", count: &count) {
+  _ = try decryptFile(wire, chunkSize: chunkSize, chunkCount: chunks, plaintextSize: payload.count, nameEncrypted: "photo.jpg")
+}
+expectThrows("missing name rejected", count: &count) {
+  _ = try decryptFile(wire, chunkSize: chunkSize, chunkCount: chunks, plaintextSize: payload.count, nameEncrypted: nil)
+}
+
 // The per-chunk stop: checked before every chunk, and a stop throws instead of returning a prefix.
 var checks = 0
 _ = try decryptFile(wire, chunkSize: chunkSize, chunkCount: chunks, plaintextSize: payload.count, shouldContinue: { checks += 1; return true })
@@ -257,7 +323,7 @@ FileHandle.standardOutput.write(Data("PASS FileProvider codec cases=\\(count)\\n
   const text = readFileSync(output, 'utf8');
   // eslint-disable-next-line no-console
   if (!text.includes('PASS')) console.log(text);
-  expect(text).toContain('PASS FileProvider codec cases=18');
+  expect(text).toContain('PASS FileProvider codec cases=20');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
