@@ -112,3 +112,51 @@ export function createRefreshScheduler(
     },
   };
 }
+
+/**
+ * fix-all 2026-12-14: one read of the Photos list at a time.
+ *
+ * The list is re-read on focus, when a backup lands items, when the listing
+ * changed, on a return to the foreground. Each trigger used to start its own
+ * read, and reads that take longer than the triggers are apart piled up: on a
+ * 46,000-photo library during a backup, hundreds ran at once, each holding its
+ * own copy of the rows (4 GB resident, the app unusable).
+ *
+ * `enter` says whether a read may start. While one runs, a background trigger
+ * starts nothing: it is remembered, and `leave` hands back ONE follow-up for
+ * however many arrived. A forced read (pull to refresh, Retry) always starts.
+ */
+export interface PhotoFetchRequest {
+  /** Pull-to-refresh, Retry, a re-read the user is waiting for. */
+  forced: boolean;
+  rereadSources: boolean;
+}
+
+export function createPhotoFetchGate() {
+  let running = 0;
+  let again: { rereadSources: boolean } | null = null;
+  return {
+    /** True: start the read. False: one is running and one more will follow it. */
+    enter(request: PhotoFetchRequest): boolean {
+      if (running > 0 && !request.forced) {
+        again = { rereadSources: request.rereadSources || again?.rereadSources === true };
+        return false;
+      }
+      // A forced read starts after every trigger that is waiting: it covers them.
+      if (request.forced && again && (request.rereadSources || !again.rereadSources)) again = null;
+      running += 1;
+      return true;
+    },
+    /** A read ended. Returns the follow-up to start now, or null. */
+    leave(): { rereadSources: boolean } | null {
+      running = Math.max(0, running - 1);
+      if (running > 0 || !again) return null;
+      const next = again;
+      again = null;
+      return next;
+    },
+    get running(): number {
+      return running;
+    },
+  };
+}

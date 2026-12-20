@@ -55,6 +55,7 @@ MANIFEST=(
   "photo-grid-items-diff-test.swift|modules/beebeeb-crypto/ios/PhotoGridItemsDiff.swift"
   "backup-export-verification-test.swift|modules/beebeeb-crypto/ios/UploadSessionGone.swift"
   "string-resolve-guard-test.swift|modules/beebeeb-crypto/ios/StringResolveGuard.swift"
+  "backup-job-limiter-test.swift|modules/beebeeb-crypto/ios/BackupJobLimiter.swift"
 )
 
 CLEANUP_DIRS=()

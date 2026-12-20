@@ -959,6 +959,18 @@ final class NativeBackupEngine: NSObject {
     set { engineStateLock.lock(); _manifestRebuildFailures = newValue; engineStateLock.unlock() }
   }
 
+  /// fixall C2 review: the rebuild gate's own backoff deadline, held for every
+  /// caller (scan, batch, drain, background task). See `ManifestRebuildHold`.
+  private var _manifestRebuildHold = ManifestRebuildHold()
+  private func manifestRebuildHoldRemaining() -> TimeInterval? {
+    engineStateLock.lock(); defer { engineStateLock.unlock() }
+    return _manifestRebuildHold.remaining(now: Date())
+  }
+  private func updateManifestRebuildHold(_ change: (inout ManifestRebuildHold) -> Void) {
+    engineStateLock.lock(); defer { engineStateLock.unlock() }
+    change(&_manifestRebuildHold)
+  }
+
   // Cached UIApplication state — read by `currentApplicationState()` from
   // background queues without blocking on main. The cache is seeded at init
   // and maintained via four lifecycle notification observers; the previous
@@ -1113,6 +1125,7 @@ final class NativeBackupEngine: NSObject {
     if serverCheckPauseCause == .noDeviceId {
       clearServerCheckPause()
       backoffUntil = nil
+      updateManifestRebuildHold { $0.release() }
       wakeDrainLoop(reason: "device-id")
     }
     return true
@@ -4128,6 +4141,9 @@ final class NativeBackupEngine: NSObject {
   /// are woken by `spawnScan` when the scan finishes.
   func triggerManualBackup(limit: Int = 50) async throws -> [String: Any] {
     fileLimitStopReason = nil
+    // fixall C2 review: the user asked, so the rebuild gate may try at once
+    // (the ladder's failure count is kept: a failing try waits longer next).
+    updateManifestRebuildHold { $0.release() }
     if !isRunning {
       start()
     } else {
@@ -6780,10 +6796,26 @@ final class NativeBackupEngine: NSObject {
   /// network between the claim and the write; a sign-out reset in that
   /// window drops the write (`applyMapFailed`), so the outgoing account's
   /// PhotoKit ids and file ids never land in the emptied manifest.
+  /// fixall M1: the one error the /check fallback must never work around.
+  private static func isConfirmedAccountMismatch(_ error: Error) -> Bool {
+    if case BackupError.accountMismatchConfirmed = error { return true }
+    return false
+  }
+
   func ensureManifestReadyForUploads(
     accountId: String, authToken: String, baseURL: String, ticket: ManifestWriteFence.Ticket
   ) async -> Bool {
     guard !accountId.isEmpty, ticket.accountId == accountId else { return false }
+    // fixall C2 review: the ladder holds for every caller, decided here. No
+    // request, no claim write and no failure count while the wait runs; the
+    // drain loop is pointed at the deadline so it sleeps instead of asking
+    // again. An explicit user action releases the hold first
+    // (`triggerManualBackup`).
+    if let remaining = manifestRebuildHoldRemaining() {
+      backoffUntil = ManifestRebuildGate.backoffDeadline(existing: backoffUntil, now: Date(), wait: remaining)
+      perfLog("manifest_rebuild.held", ["remainingSeconds": Int(remaining)])
+      return false
+    }
     let steps = ManifestRebuildGate.Steps(
       needsRebuild: { [weak self] in
         guard let self else { return nil }
@@ -6813,7 +6845,13 @@ final class NativeBackupEngine: NSObject {
           let probeSteps = self.serverCheckSteps(
             accountId: accountId, authToken: authToken, baseURL: baseURL, ticket: ticket
           )
-          return try await PendingUploadServerCheck.rebuildFetch(
+          // fixall M1: the probe, then the identifiers GET and, when that GET
+          // fails (production: the proxy cut the one big response on every
+          // try, so the gate deferred every 30 s for good), the same map from
+          // `/photo-backup/check`, 500 local identifiers at a time. A failed
+          // chunk still throws: no map, no upload. The decisions live in
+          // `PendingUploadServerCheck.rebuildMap` (run by the swiftc driver).
+          return try await PendingUploadServerCheck.rebuildMap(
             // Round 13 (review item 7): unknown support probes first too.
             backedUpSupported: { self.serverBackedUpSupported },
             takeProbeSlot: { self.takeBackedUpProbeSlot() },
@@ -6821,10 +6859,25 @@ final class NativeBackupEngine: NSObject {
               RuntimeTrace.event("backup.native.server_check.capability_probe")
               _ = try await probeSteps.check([PendingUploadServerCheck.capabilityProbeIdentifier])
             },
-            fetch: {
+            identifiers: {
               try await self.fetchServerIdentifierMap(
                 authToken: authToken, baseURL: baseURL, accountId: accountId, deviceId: deviceId
               )
+            },
+            isAccountMismatch: NativeBackupEngine.isConfirmedAccountMismatch,
+            localIdentifiers: {
+              self.dbQueue.sync { () -> [String]? in
+                guard let db = self.db else { return nil }
+                return BackupManifestStore.rebuildCandidateIds(db)
+              }
+            },
+            check: probeSteps.check,
+            isStillCurrent: { self.currentAccountId == accountId },
+            onFallback: { error, candidates in
+              RuntimeTrace.event("backup.native.manifest_rebuild.check_fallback", [
+                "candidates": candidates,
+                "error": String(describing: error).prefix(160).description,
+              ])
             }
           )
         } catch {
@@ -6884,6 +6937,7 @@ final class NativeBackupEngine: NSObject {
     let outcome = await ManifestRebuildGate.run(alreadyReady: manifestReadyForAccount == accountId, steps: steps)
     switch outcome {
     case let .ready(rebuilt, promoted, keptApplied):
+      updateManifestRebuildHold { $0.release() }
       manifestReadyForAccount = accountId
       manifestRebuildFailures = 0
       // Round 15 (review item 6): ANY successful pass clears the pause (round
@@ -6904,6 +6958,7 @@ final class NativeBackupEngine: NSObject {
       if let wait {
         backoffUntil = ManifestRebuildGate.backoffDeadline(existing: backoffUntil, now: Date(), wait: wait)
       }
+      updateManifestRebuildHold { $0.deferred(wait: wait, now: Date()) }
       // Round 12 (review item 6): say why (fetch failed, server without
       // backed_up, no device id). Round 15: not for a local resolution failure.
       recordGatePause(outcome)
@@ -7523,6 +7578,7 @@ final class NativeBackupEngine: NSObject {
     parentFolderId = nil
     manifestReadyForAccount = nil
     manifestRebuildFailures = 0
+    updateManifestRebuildHold { $0.release() }
     clearManifestAvailability()
     // Round 10: the batch check's server state belongs to the outgoing account.
     // Round 11: the bulk coverage (the file-index and identifier-map caches
@@ -7854,6 +7910,16 @@ final class NativeBackupEngine: NSObject {
   /// the shared `ThumbnailGenerator` ladder (task 0631).
   private let thumbSourceMaxSize = 1600
 
+  /// fix-all 2026-12-14: how many thumbnail jobs may hold a decoded source
+  /// image at once (about 7 MB each at `thumbSourceMaxSize`, plus the resize
+  /// buffers). One job per uploaded asset used to start at once; on a fast
+  /// link they piled up faster than they finished (1,023 images, 7.3 GB, in
+  /// the real test). The jobs beyond this limit wait holding only their ids.
+  /// Two cores are left for the upload and the app: 4 jobs on a six-core phone.
+  private static let thumbnailJobs = BackupJobLimiter(
+    limit: max(2, min(6, ProcessInfo.processInfo.activeProcessorCount - 2))
+  )
+
   /// Generate and upload the medium + large thumbnails (and a blurhash) for an
   /// uploaded asset. Best-effort: failures are logged but never block the upload
   /// pipeline. One PhotoKit fetch yields the source image; the medium (768px),
@@ -7878,6 +7944,9 @@ final class NativeBackupEngine: NSObject {
         NSLog("[NativeBackupEngine] Thumbnail upload skipped: no confirmed account")
         return
       }
+      // Wait for a slot BEFORE the source image is fetched; released at the end
+      // of this task (there is no early return below).
+      await Self.thumbnailJobs.acquire()
       do {
         let isVideo = assetType == "video" || self.isVideoType(mediaTypeHint)
         let source: UIImage = isVideo
@@ -7970,6 +8039,7 @@ final class NativeBackupEngine: NSObject {
           NSLog("[NativeBackupEngine] Photo preview skipped: \(error.localizedDescription)")
         }
       }
+      await Self.thumbnailJobs.release()
     }
   }
 

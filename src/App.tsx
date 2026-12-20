@@ -71,6 +71,8 @@ import {
   runPasscodeKeyMigration,
 } from './lib/app-lock-migration';
 import { SyncProvider } from './lib/sync-context';
+// Importing it installs the sync wiring: the on-disk vault mirror and the stores that follow sync.
+import './lib/sync-wiring-app';
 import { useNetworkStatus } from './lib/useNetworkStatus';
 import { hydrateShareKeys, setPendingShareKey } from './lib/share-key-store';
 import * as Haptics from 'expo-haptics';

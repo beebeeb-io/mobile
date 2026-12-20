@@ -826,10 +826,70 @@ describe('round 11 (review of mobile#182 at de23774e)', () => {
   test('finding 2: the rebuild uses the identifiers map only, and defers once the server was seen without backed_up', () => {
     const ready = body(engine, READY_SIG);
     // Round 12 (review item 2): through rebuildFetch, which probes once per period.
-    const [via, lacks, fetch] = order(ready, 'return try await PendingUploadServerCheck.rebuildFetch(', 'backedUpSupported: { self.serverBackedUpSupported },', 'try await self.fetchServerIdentifierMap(');
+    const [via, lacks, fetch] = order(ready, 'return try await PendingUploadServerCheck.rebuildMap(', 'backedUpSupported: { self.serverBackedUpSupported },', 'try await self.fetchServerIdentifierMap(');
     expect(via).toBeGreaterThan(-1);
     expect(lacks).toBeGreaterThan(via);
     expect(fetch).toBeGreaterThan(lacks);
+  });
+
+  test('fixall M1: a failed identifiers GET falls back to /check, and the Photos banner says when the check is paused', () => {
+    const ready = body(engine, READY_SIG);
+    // Inside rebuildFetch's fetch (so the backed_up probe still runs first),
+    // the GET first, then /check over the rows the map could promote.
+    const [via, orCheck, get, local, check] = order(
+      ready,
+      'return try await PendingUploadServerCheck.rebuildMap(',
+      'identifiers: {',
+      'try await self.fetchServerIdentifierMap(',
+      'BackupManifestStore.rebuildCandidateIds(db)',
+      'check: probeSteps.check,',
+    );
+    expect(via).toBeGreaterThan(-1);
+    expect(orCheck).toBeGreaterThan(via);
+    expect(get).toBeGreaterThan(orCheck);
+    expect(local).toBeGreaterThan(get);
+    expect(check).toBeGreaterThan(local);
+    // A confirmed account mismatch signs out; it never falls back.
+    expect(ready).toMatch(/isAccountMismatch: NativeBackupEngine\.isConfirmedAccountMismatch,/);
+    expect(engine).toMatch(/private static func isConfirmedAccountMismatch\(_ error: Error\) -> Bool \{\s*if case BackupError\.accountMismatchConfirmed = error \{ return true \}/);
+    // ...and the fallback policy + capability probe live in ONE function the swiftc driver runs.
+    const checkSrc = readFileSync(join(IOS, 'PendingUploadServerCheck.swift'), 'utf8');
+    expect(checkSrc).toMatch(/static func rebuildMap\([\s\S]*rebuildFetch\([\s\S]*identifierMapOrCheck\([\s\S]*!isAccountMismatch\(error\)/);
+    // The candidates are exactly the rows applyServerMap can promote.
+    expect(body(readFileSync(join(IOS, 'BackupManifestStore.swift'), 'utf8'), 'static func rebuildCandidateIds(_ db: OpaquePointer) -> [String]? {'))
+      .toMatch(/WHERE staged_file_id IS NULL\s*AND status IN \(\\\(rebuildableStatuses\)\)/);
+    // The banner reads the pause native already reports.
+    const photos = readFileSync(join(import.meta.dir, '../screens/PhotosScreen.tsx'), 'utf8');
+    expect(photos).toMatch(/const \{ isPhotoBackupEnabled, backupProgress, includeVideos, serverCheckPausedReason \} = useBackup\(\);/);
+    expect(photos).toMatch(/\{deviceBannerHint\(backupProgress, serverCheckPausedReason\)\}/);
+  });
+
+  test('fixall C2 review: the rebuild ladder is held by the gate itself, for every caller, until a ready pass or a user action', () => {
+    const ready = body(engine, READY_SIG);
+    // The ONE place that decides: the first statement after the argument guard,
+    // before any step (claim, device id, GET) can run.
+    const [guard, hold, steps, deferHold] = order(
+      ready,
+      'guard !accountId.isEmpty, ticket.accountId == accountId else { return false }',
+      'if let remaining = manifestRebuildHoldRemaining() {',
+      'let steps = ManifestRebuildGate.Steps(',
+      'updateManifestRebuildHold { $0.deferred(wait: wait, now: Date()) }',
+    );
+    expect(guard).toBeGreaterThan(-1);
+    expect(hold).toBeGreaterThan(guard);
+    expect(steps).toBeGreaterThan(hold);
+    expect(deferHold).toBeGreaterThan(steps);
+    expect(ready).toMatch(/if let remaining = manifestRebuildHoldRemaining\(\) \{[\s\S]*?return false\s*\}/);
+    // Scan and batch both go through the gate; neither checks the hold itself.
+    expect(engine.match(/ensureManifestReadyForUploads\(accountId:/g)?.length).toBe(2);
+    expect(engine.match(/manifestRebuildHoldRemaining\(\)/g)?.length).toBe(2); // definition + the gate
+    // Released by: a completed rebuild, the sign-out reset, the device id arriving, a manual run.
+    expect(ready).toMatch(/updateManifestRebuildHold \{ \$0\.release\(\) \}\s*manifestReadyForAccount = accountId/);
+    expect(engine).toMatch(/manifestReadyForAccount = nil\s*manifestRebuildFailures = 0\s*updateManifestRebuildHold \{ \$0\.release\(\) \}/);
+    expect(engine).toMatch(/if serverCheckPauseCause == \.noDeviceId \{\s*clearServerCheckPause\(\)\s*backoffUntil = nil\s*updateManifestRebuildHold \{ \$0\.release\(\) \}/);
+    expect(body(engine, 'func triggerManualBackup(limit: Int = 50) async throws -> [String: Any] {')).toMatch(/updateManifestRebuildHold \{ \$0\.release\(\) \}/);
+    // start() (JS start on every foreground) does NOT release it.
+    expect(body(engine, 'func start() {')).not.toMatch(/updateManifestRebuildHold/);
   });
 
   test('finding 9: the bulk pass runs before the drain selects a batch, and is requested by drain starts, the BG task and inserts', () => {
