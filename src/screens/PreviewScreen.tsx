@@ -612,12 +612,16 @@ interface ThumbnailPreviewResult {
   source: 'photoKit' | 'remote' | 'cache' | 'local';
 }
 
+type SealThumbnailFn = (fileId: string, nameEncrypted: string, plaintext: Uint8Array) => Promise<Uint8Array>;
+
 interface PhotoPreviewLoadOptions {
   profile: PerformanceStorageProfile;
   allowOriginal: boolean;
   forceOriginal?: boolean;
   /** MB-0005: the request content key, from the single-file screen only. */
   getRequestKey?: FileKeyLoader;
+  /** Context `sealThumbnail`, for the thumbnail self-repair (version commitment). */
+  sealThumbnail?: SealThumbnailFn;
 }
 
 interface PreviewProgressState {
@@ -1007,6 +1011,7 @@ async function loadDecryptedPhotoForViewer(
       serverThumbnailBytes: entry.thumbnail_bytes,
       isRequestUpload: entry.is_request_upload,
       getFileKeyBytes,
+      sealThumbnail: options.sealThumbnail,
     });
   };
   const startedAt = Date.now();
@@ -1610,7 +1615,7 @@ export const PhotoPage = React.memo(function PhotoPage({
   saveToFilesBusy?: boolean;
 }) {
   const { colors: c } = useTheme();
-  const { isUnlocked, getFileKeyBytes, getMasterKeyHandleId } = useCrypto();
+  const { isUnlocked, getFileKeyBytes, getMasterKeyHandleId, sealThumbnail } = useCrypto();
   const isVideoEntry = !!entry.mime_type && entry.mime_type.startsWith('video/');
   // Task 1570 — RAW (CR2/CR3/ARW/NEF/RAF/DNG) joining the swipe pager (Codex
   // P2 follow-up, PR #126 review: `showPager` used to be `isImage || isVideo`
@@ -1841,6 +1846,7 @@ export const PhotoPage = React.memo(function PhotoPage({
             profile: previewProfile,
             allowOriginal: isVideoEntry,
             forceOriginal: false,
+            sealThumbnail,
           },
           (nextStage) => {
             if (!cancelled) {
@@ -2066,6 +2072,7 @@ export const PhotoPage = React.memo(function PhotoPage({
         profile: previewProfile,
         allowOriginal: true,
         forceOriginal: true,
+        sealThumbnail,
       },
       (nextStage) => {
         if (!cancelled) {
@@ -2132,7 +2139,7 @@ export const PhotoPage = React.memo(function PhotoPage({
       cancelled = true;
       controller.abort();
     };
-  }, [entry, getFileKeyBytes, getMasterKeyHandleId, isCurrent, isUnlocked, isVideoEntry, originalRequestNonce, previewProfile, uriKind, locked]);
+  }, [entry, getFileKeyBytes, getMasterKeyHandleId, isCurrent, isUnlocked, isVideoEntry, originalRequestNonce, previewProfile, uriKind, locked, sealThumbnail]);
 
   useEffect(() => {
     if (!uri) {
@@ -2838,7 +2845,7 @@ export default function PreviewScreen() {
     }).catch(() => {});
   }, []);
 
-  const { isUnlocked, getFileKeyBytes, getMasterKeyHandleId, getRequestContentKey, encryptChunk, encryptMetadata, decryptMetadata } = useCrypto();
+  const { isUnlocked, getFileKeyBytes, getMasterKeyHandleId, getRequestContentKey, encryptChunk, encryptMetadata, decryptMetadata, sealThumbnail } = useCrypto();
 
   // Resolve the key provider + master-key handle for decryptToTempFile. For a
   // file-request upload (0643) we hand it the request content key C and a null
@@ -3834,6 +3841,7 @@ export default function PreviewScreen() {
         serverThumbnailBytes: currentFileId === fileId ? thumbnailBytes : undefined,
         isRequestUpload: !!requestFileFields && currentFileId === fileId,
         getFileKeyBytes,
+        sealThumbnail,
       });
       return decryptedUri;
     }
@@ -3861,6 +3869,7 @@ export default function PreviewScreen() {
     resolveDecryptKey,
     isUnlocked,
     reloadNonce,
+    sealThumbnail,
   ]);
 
   // Task 2253 — the name the share sheet must show for an exported file.
