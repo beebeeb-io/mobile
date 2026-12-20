@@ -4297,6 +4297,9 @@ final class NativeBackupEngine: NSObject {
       //    Only photos use the in-memory path.
       let resolvedUti: String
       let resolvedOriginalSize: Int
+      // Chunk-format-2 version commitment, taken from the encryptor after the
+      // last chunk and before `finish()` (counter 1, a new file).
+      var commitment: VersionCommitmentDto?
 
       if asset.assetType == "video" {
         let videoSource = try await fetchVideoFileSource(localId: asset.localAssetId)
@@ -4328,6 +4331,7 @@ final class NativeBackupEngine: NSObject {
             try chunk.data.write(to: URL(fileURLWithPath: path))
             chunkPaths.append(path)
           }
+          commitment = try encryptor.versionCommitment(previousCounter: nil)
           // Integrity guard (detects a source that shrank) before staging.
           _ = try encryptor.finish()
           return true
@@ -4366,6 +4370,7 @@ final class NativeBackupEngine: NSObject {
           try chunk.data.write(to: URL(fileURLWithPath: path))
           chunkPaths.append(path)
         }
+        commitment = try encryptor.versionCommitment(previousCounter: nil)
         // Integrity guard (detects a source that shrank) before staging.
         _ = try encryptor.finish()
       }
@@ -4375,7 +4380,18 @@ final class NativeBackupEngine: NSObject {
       let ext = fileExtension(for: resolvedUti)
       let filename = "IMG_\(fileId).\(ext)"
       let mimeType = mimeTypeFromUTI(resolvedUti)
-      let nameEncrypted = try masterKey.encryptName(fileId: fileId, filename: filename, mimeType: mimeType)
+      guard let commitment else { throw BackupError.assetLoadFailed }
+      // The staged name is the committed name (chunk format 2, version
+      // counter 1): it is both `name_encrypted` and
+      // `version_metadata_encrypted` at complete.
+      let nameEncrypted = try masterKey.encryptNameWithVersion(
+        fileId: fileId,
+        filename: filename,
+        mimeType: mimeType,
+        chunkFormat: 2,
+        versionId: commitment.versionId,
+        versionCounter: commitment.versionCounter
+      )
       guard isRunning && !Task.isCancelled else { return false }
 
       let staged = try stageEncryptedAsset(
@@ -4384,6 +4400,7 @@ final class NativeBackupEngine: NSObject {
         nameEncrypted: nameEncrypted,
         mimeType: mimeType,
         originalSize: resolvedOriginalSize,
+        committed: true,
         chunkPaths: chunkPaths,
         accountId: batchAccountId,
         ticket: ticket
@@ -4523,6 +4540,21 @@ final class NativeBackupEngine: NSObject {
     return root
   }
 
+  private static let versionMarkerFile = "version-metadata-v1"
+
+  /// True when the asset was staged with a version commitment (see
+  /// `stageEncryptedAsset`). Looks in the recorded dir and the current one.
+  private func stagedIsCommitted(_ asset: BackupAssetRow) -> Bool {
+    var dirs: [String] = []
+    if let dir = asset.stagedDir { dirs.append(dir) }
+    if let id = asset.stagedFileId, let current = try? currentStagedDirectory(fileId: id) {
+      dirs.append(current.path)
+    }
+    return dirs.contains {
+      FileManager.default.fileExists(atPath: ($0 as NSString).appendingPathComponent(Self.versionMarkerFile))
+    }
+  }
+
   private func currentStagedDirectory(fileId: String) throws -> URL {
     try stagingRootDirectory().appendingPathComponent(fileId, isDirectory: true)
   }
@@ -4643,6 +4675,7 @@ final class NativeBackupEngine: NSObject {
     nameEncrypted: String,
     mimeType: String?,
     originalSize: Int,
+    committed: Bool,
     chunkPaths: [String],
     accountId: String,
     ticket: ManifestWriteFence.Ticket
@@ -4669,6 +4702,13 @@ final class NativeBackupEngine: NSObject {
       }
       try FileManager.default.moveItem(at: URL(fileURLWithPath: path), to: destination)
       stagedPaths.append(destination.path)
+    }
+    // Marks a v2 staging (chunks sealed by a version-committing encryptor, name
+    // sealed with its commitment). A dir without it was staged by an older
+    // build (v1 chunks, plain name) and uploads as staged.
+    if committed {
+      let marker = dir.appendingPathComponent(Self.versionMarkerFile)
+      try Data().write(to: marker)
     }
 
     // Round 8: a batch that outlived a sign-out (or an account switch) must
@@ -4729,6 +4769,8 @@ final class NativeBackupEngine: NSObject {
       }
       return false
     }
+    // Read once, up front: every cleanup below deletes the dir the marker is in.
+    let committed = stagedIsCommitted(asset)
     guard currentAccountId == batchAccountId else {
       RuntimeTrace.event("backup.native.upload_staged.refused_account_changed", [
         "assetId": asset.localAssetId,
@@ -4829,7 +4871,8 @@ final class NativeBackupEngine: NSObject {
           masterKey: masterKey,
           authToken: authToken,
           baseURL: baseURL,
-          accountId: batchAccountId
+          accountId: batchAccountId,
+          recordedPin: committed ? 2 : 0
         )
         return true
       }
@@ -4864,6 +4907,7 @@ final class NativeBackupEngine: NSObject {
         nameEncrypted: nameEncrypted,
         mimeType: asset.stagedMimeType,
         isMedia: asset.stagedIsMedia,
+        committed: committed,
         createdAt: asset.createdAt,
         sizeBytes: Int(asset.stagedOriginalSize),
         chunkCount: asset.stagedChunkCount,
@@ -4937,7 +4981,8 @@ final class NativeBackupEngine: NSObject {
           masterKey: masterKey,
           authToken: authToken,
           baseURL: baseURL,
-          accountId: batchAccountId
+          accountId: batchAccountId,
+          recordedPin: committed ? 2 : 0
         )
         return true
 
@@ -5024,6 +5069,7 @@ final class NativeBackupEngine: NSObject {
         nameEncrypted: nameEncrypted,
         mimeType: asset.stagedMimeType,
         isMedia: asset.stagedIsMedia,
+        committed: committed,
         createdAt: asset.createdAt,
         sizeBytes: Int(asset.stagedOriginalSize),
         chunkCount: asset.stagedChunkCount,
@@ -5154,7 +5200,8 @@ final class NativeBackupEngine: NSObject {
       masterKey: masterKey,
       authToken: authToken,
       baseURL: baseURL,
-      accountId: batchAccountId
+      accountId: batchAccountId,
+      recordedPin: committed ? 2 : 0
     )
 
     return true
@@ -5247,6 +5294,7 @@ final class NativeBackupEngine: NSObject {
     await heartbeatIfDue(pacer: pacer, sessionId: sessionId, authToken: authToken, baseURL: baseURL, accountId: batchAccountId)
     try await completeUpload(
       uploadSessionId: sessionId,
+      committedName: stagedIsCommitted(asset) ? asset.stagedNameEncrypted : nil,
       expectedFileId: expectedFileId,
       authToken: authToken,
       baseURL: baseURL,
@@ -5497,6 +5545,7 @@ final class NativeBackupEngine: NSObject {
     nameEncrypted: String,
     mimeType: String?,
     isMedia: Bool,
+    committed: Bool,
     createdAt: String,
     sizeBytes: Int,
     chunkCount: Int,
@@ -5539,6 +5588,7 @@ final class NativeBackupEngine: NSObject {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+    if committed { request.setValue("version-metadata-v1", forHTTPHeaderField: "X-Beebeeb-Capabilities") }
     request.httpBody = bodyData
 
     let (data, response) = try await metadataSession.data(for: request)
@@ -5684,6 +5734,9 @@ final class NativeBackupEngine: NSObject {
 
   private func completeUpload(
     uploadSessionId: String,
+    /// The staged committed name (v2 staging) sent as both `name_encrypted` and
+    /// `version_metadata_encrypted`; nil = an older staging, completes as before.
+    committedName: String?,
     /// Task SF-0001 (2275 L13/A7): the id this engine proposed. The completion
     /// answer must name it before the row is marked done.
     expectedFileId: String,
@@ -5711,7 +5764,15 @@ final class NativeBackupEngine: NSObject {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
-    request.httpBody = Data("{}".utf8)
+    if let committedName {
+      request.setValue("version-metadata-v1", forHTTPHeaderField: "X-Beebeeb-Capabilities")
+      request.httpBody = try JSONSerialization.data(withJSONObject: [
+        "name_encrypted": committedName,
+        "version_metadata_encrypted": committedName,
+      ])
+    } else {
+      request.httpBody = Data("{}".utf8)
+    }
 
     let (data, response) = try await metadataSession.data(for: request)
     let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -7869,7 +7930,10 @@ final class NativeBackupEngine: NSObject {
     /// Task 1599: the caller's confirmed batch/account id — see
     /// `uploadStagedChunk`'s matching parameter doc. Both call sites are
     /// inside `uploadStagedAsset`, so `batchAccountId` is always available.
-    accountId: String
+    accountId: String,
+    /// `chunk_format` the file's name records: 2 for a committed (v2) staging,
+    /// 0 for one staged by an older build.
+    recordedPin: UInt8
   ) {
     Task.detached(priority: .utility) { [weak self] in
       guard let self else { return }
@@ -7903,7 +7967,8 @@ final class NativeBackupEngine: NSObject {
             serverFileId: serverFileId,
             authToken: authToken,
             baseURL: baseURL,
-            accountId: accountId
+            accountId: accountId,
+            recordedPin: recordedPin
           )
         } else {
           NSLog("[NativeBackupEngine] Medium thumbnail produced no output")
@@ -7922,7 +7987,8 @@ final class NativeBackupEngine: NSObject {
             serverFileId: serverFileId,
             authToken: authToken,
             baseURL: baseURL,
-            accountId: accountId
+            accountId: accountId,
+            recordedPin: recordedPin
           )
         } else {
           NSLog("[NativeBackupEngine] Small thumbnail produced no output")
@@ -7940,7 +8006,8 @@ final class NativeBackupEngine: NSObject {
             serverFileId: serverFileId,
             authToken: authToken,
             baseURL: baseURL,
-            accountId: accountId
+            accountId: accountId,
+            recordedPin: recordedPin
           )
         } else {
           NSLog("[NativeBackupEngine] Large thumbnail produced no output")
@@ -7988,15 +8055,14 @@ final class NativeBackupEngine: NSObject {
     baseURL: String,
     /// Task 1599: the caller's confirmed batch/account id — see
     /// `uploadStagedChunk`'s matching parameter doc.
-    accountId: String
+    accountId: String,
+    recordedPin: UInt8
   ) async {
     let label = variant ?? "medium"
     do {
-      let enc = try fileKey.encryptChunk(plaintext: data)
-      // Wire format: nonce(12) || ciphertext — matches the web client.
-      var wire = Data(capacity: enc.nonce.count + enc.ciphertext.count)
-      wire.append(enc.nonce)
-      wire.append(enc.ciphertext)
+      // Wire format: nonce(12) || ciphertext || tag(16), sealed under the rule
+      // of the file's recorded chunk format (2 = thumbnail subkey).
+      let wire = try fileKey.encryptThumbnailFor(plaintext: data, recordedPin: recordedPin)
       guard wire.count <= maxBytes else {
         NSLog("[NativeBackupEngine] \(label) thumbnail skipped: encrypted payload too large (\(wire.count) bytes)")
         return

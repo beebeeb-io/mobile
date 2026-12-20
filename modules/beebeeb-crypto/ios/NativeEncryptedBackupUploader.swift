@@ -157,7 +157,11 @@ final class NativeEncryptedBackupUploader {
 
     let fileId = UUID().uuidString.lowercased()
     let masterKey = try currentMasterKey()
+    // The name at init stays the plain one (SF-0001: init echoes the id before
+    // the first chunk is encrypted). The committed name is sealed after frame 0
+    // and sent at complete.
     let nameEncrypted = try masterKey.encryptName(fileId: fileId, filename: fileName, mimeType: mimeType)
+    let committedName = CommittedNameBox()
 
     let encryptor = try ChunkEncryptorHandle.forPush(
       masterKey: masterKey,
@@ -202,6 +206,17 @@ final class NativeEncryptedBackupUploader {
         let end = min(start + chunkSize, plaintext.count)
         let slice = start < end ? plaintext.subdata(in: start..<end) : Data()
         let chunk = try encryptor.pushChunk(plaintext: slice)
+        if index == 0 {
+          let commitment = try encryptor.versionCommitment(previousCounter: nil)
+          committedName.value = try masterKey.encryptNameWithVersion(
+            fileId: fileId,
+            filename: fileName,
+            mimeType: mimeType,
+            chunkFormat: 2,
+            versionId: commitment.versionId,
+            versionCounter: commitment.versionCounter
+          )
+        }
         try self.putChunk(
           frame: chunk.data,
           index: Int(chunk.index),
@@ -226,8 +241,12 @@ final class NativeEncryptedBackupUploader {
       },
       // 4. upload/complete.
       complete: { destination in
-        try self.completeUpload(
+        guard let sealedName = committedName.value else {
+          throw NativeEncryptedBackupUploadError.invalidResponse
+        }
+        return try self.completeUpload(
           serverFileId: destination,
+          committedName: sealedName,
           authToken: authToken,
           serverBaseURL: serverBaseURL,
           accountId: accountId
@@ -307,6 +326,7 @@ final class NativeEncryptedBackupUploader {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+    request.setValue("version-metadata-v1", forHTTPHeaderField: "X-Beebeeb-Capabilities")
     request.httpBody = bodyData
 
     let data = try sendSync(request)
@@ -343,6 +363,7 @@ final class NativeEncryptedBackupUploader {
 
   private func completeUpload(
     serverFileId: String,
+    committedName: String,
     authToken: String,
     serverBaseURL: String,
     accountId: String
@@ -356,7 +377,11 @@ final class NativeEncryptedBackupUploader {
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
-    request.httpBody = Data("{}".utf8)
+    request.setValue("version-metadata-v1", forHTTPHeaderField: "X-Beebeeb-Capabilities")
+    request.httpBody = try JSONSerialization.data(withJSONObject: [
+      "name_encrypted": committedName,
+      "version_metadata_encrypted": committedName,
+    ])
 
     let data = try sendSync(request)
     return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -408,4 +433,10 @@ final class NativeEncryptedBackupUploader {
     semaphore.wait()
     return try outcome.get()
   }
+}
+
+/// The committed (chunk format 2) name, sealed after frame 0 and read at
+/// complete. The flow's closures run in order on one thread.
+private final class CommittedNameBox {
+  var value: String?
 }
