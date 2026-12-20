@@ -2003,6 +2003,22 @@ export default function FilesScreen() {
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
 
+  // Rename modal (Android — Alert.prompt is iOS-only). `submit` is the same
+  // submitRename the iOS prompt runs.
+  const [renameTarget, setRenameTarget] = useState<{ currentName: string; submit: (next: string) => Promise<void> } | null>(null);
+  const [renameName, setRenameName] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const confirmRenameModal = useCallback(async () => {
+    if (!renameTarget || renaming) return;
+    setRenaming(true);
+    try {
+      await renameTarget.submit(renameName);
+    } finally {
+      setRenaming(false);
+      setRenameTarget(null);
+    }
+  }, [renameTarget, renameName, renaming]);
+
   // Task 1587 — "+" → New file: the type picker + name step (NewFileSheet,
   // on the shared BottomSheet). Errors are shown inline in the sheet.
   const [newFileOpen, setNewFileOpen] = useState(false);
@@ -4410,54 +4426,60 @@ export default function FilesScreen() {
     const destructiveIndex = options.indexOf(item.is_folder ? 'Delete' : 'Move to Trash');
     const cancelIndex = options.length - 1;
 
+    // Shared by the iOS Alert.prompt and the Android modal.
+    const submitRename = async (input: string) => {
+      const next = input.trim();
+      if (!next || next === name) return;
+      try {
+        // Client-version-commitment (task 14): the context seals the new name against the
+        // row's CURRENT sealed name, read fresh (a list copy can be stale; owned and shared-folder items alike).
+        const nameEncrypted = await sealRenameFromFresh(item.id, (id, current) => sealRenameName(id, current, next, mimeTypeFor(item)));
+        await renameFile(item.id, nameEncrypted);
+        // R13 — mirror the rename into the sync tree so a focus /
+        // treeVersion re-derive doesn't flash the old name before the
+        // server's SSE echo lands.
+        sync.applyLocalOp(item.is_folder ? 'folder_rename' : 'file_rename', {
+          id: item.id,
+          new_name_encrypted: nameEncrypted,
+        });
+        setFiles((prev) =>
+          prev.map((f) => (
+            f.id === item.id
+              ? { ...f, name_encrypted: nameEncrypted, updated_at: new Date().toISOString() }
+              : f
+          )),
+        );
+        setDecryptedNames((prev) => ({ ...prev, [item.id]: next }));
+        indexFile(item.id, toSearchIndexEntry(
+          { ...item, name_encrypted: nameEncrypted, updated_at: new Date().toISOString() },
+          next,
+          currentFolder.id,
+        ));
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        showToast({ type: 'success', message: `Renamed to "${next}"` });
+      } catch (err) {
+        // VersionUnreadableError: nothing was sent; friendlyError shows its copy.
+        Alert.alert('Error', friendlyError(err));
+      }
+    };
+
     const promptRename = () => {
-      Alert.prompt(
-        'Rename',
-        undefined,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Save',
-            onPress: async (input?: string) => {
-              const next = (input ?? '').trim();
-              if (!next || next === name) return;
-              try {
-                // Client-version-commitment (task 14): the context seals the new name against the
-                // row's CURRENT sealed name, read fresh (a list copy can be stale; owned and shared-folder items alike).
-                const nameEncrypted = await sealRenameFromFresh(item.id, (id, current) => sealRenameName(id, current, next, mimeTypeFor(item)));
-                await renameFile(item.id, nameEncrypted);
-                // R13 — mirror the rename into the sync tree so a focus /
-                // treeVersion re-derive doesn't flash the old name before the
-                // server's SSE echo lands.
-                sync.applyLocalOp(item.is_folder ? 'folder_rename' : 'file_rename', {
-                  id: item.id,
-                  new_name_encrypted: nameEncrypted,
-                });
-                setFiles((prev) =>
-                  prev.map((f) => (
-                    f.id === item.id
-                      ? { ...f, name_encrypted: nameEncrypted, updated_at: new Date().toISOString() }
-                      : f
-                  )),
-                );
-                setDecryptedNames((prev) => ({ ...prev, [item.id]: next }));
-                indexFile(item.id, toSearchIndexEntry(
-                  { ...item, name_encrypted: nameEncrypted, updated_at: new Date().toISOString() },
-                  next,
-                  currentFolder.id,
-                ));
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                showToast({ type: 'success', message: `Renamed to "${next}"` });
-              } catch (err) {
-                // VersionUnreadableError: nothing was sent; friendlyError shows its copy.
-                Alert.alert('Error', friendlyError(err));
-              }
-            },
-          },
-        ],
-        'plain-text',
-        name,
-      );
+      if (Platform.OS === 'ios') {
+        Alert.prompt(
+          'Rename',
+          undefined,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Save', onPress: (input?: string) => { void submitRename(input ?? ''); } },
+          ],
+          'plain-text',
+          name,
+        );
+      } else {
+        // Android: Alert.prompt is iOS-only, so drive a controlled Modal.
+        setRenameName(name);
+        setRenameTarget({ currentName: name, submit: submitRename });
+      }
     };
 
     // 0796 — open the native nested folder picker (drill-in + breadcrumb).
@@ -6109,6 +6131,64 @@ export default function FilesScreen() {
                 accessibilityLabel="Create folder"
               >
                 <Text style={[styles.modalPrimaryText, { color: c.ink }]}>{creatingFolder ? 'Creating…' : 'Create'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Android rename modal — Alert.prompt is iOS-only. */}
+      <Modal
+        visible={renameTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !renaming && setRenameTarget(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[styles.modalBackdrop, { backgroundColor: modalScrim(themeScheme) }]}
+            onPress={() => !renaming && setRenameTarget(null)}
+          />
+          <View style={[styles.modalCard, { backgroundColor: c.paper, borderColor: c.line }]}>
+            <Text style={[styles.modalTitle, { color: c.ink }]}>Rename</Text>
+            <TextInput
+              value={renameName}
+              onChangeText={setRenameName}
+              placeholder="Name"
+              placeholderTextColor={c.ink4}
+              autoFocus
+              selectTextOnFocus
+              autoCapitalize="sentences"
+              returnKeyType="done"
+              onSubmitEditing={() => void confirmRenameModal()}
+              editable={!renaming}
+              style={[styles.modalInput, { color: c.ink, borderColor: c.line2, backgroundColor: c.paper2 }]}
+              testID="rename-input"
+              accessibilityLabel="Name"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalSecondary}
+                onPress={() => setRenameTarget(null)}
+                disabled={renaming}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+              >
+                <Text style={[styles.modalSecondaryText, { color: c.ink2 }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalPrimary, { backgroundColor: c.amber, opacity: !renameName.trim() || renaming ? 0.5 : 1 }]}
+                onPress={() => void confirmRenameModal()}
+                disabled={!renameName.trim() || renaming}
+                testID="rename-confirm"
+                accessibilityRole="button"
+                accessibilityLabel="Save"
+              >
+                <Text style={[styles.modalPrimaryText, { color: c.ink }]}>{renaming ? 'Saving…' : 'Save'}</Text>
               </TouchableOpacity>
             </View>
           </View>
