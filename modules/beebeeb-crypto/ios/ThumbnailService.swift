@@ -444,9 +444,11 @@ extension ThumbnailService {
 
     // Stage 3: Encrypt
     let stageEncryptStart = Date()
+    let recordedPin = try await ThumbnailEncryptUpload.fetchRecordedPin(fileId: fileId)
     let encrypted = try await ThumbnailEncryptUpload.encryptThumbnail(
       fileId: fileId,
-      plaintext: resized
+      plaintext: resized,
+      recordedPin: recordedPin
     )
     stages["encrypt"] = Int(Date().timeIntervalSince(stageEncryptStart) * 1000)
     // Guard against the server's medium cap (MAX_ENCRYPTED_THUMBNAIL_BYTES = 128 KB).
