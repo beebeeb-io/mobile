@@ -12,7 +12,8 @@ export interface VersionedUploadCrypto {
     inputUri: string | null
   }): Promise<{ encryptorId: string; chunkSizeBytes: number; chunkCount: number }>
   pushChunk(encryptorId: string, plaintext: Uint8Array): Promise<Uint8Array>
-  sealName(encryptorId: string, name: string, mime: string | null): Promise<string>
+  /** `extras`: the scanner's on-device OCR note and summary (snake_case keys, as in the metadata blob); sealed with the name. */
+  sealName(encryptorId: string, name: string, mime: string | null, extras?: Record<string, unknown>): Promise<string>
   finish(encryptorId: string): Promise<void>
   release(encryptorId: string): Promise<void>
 }

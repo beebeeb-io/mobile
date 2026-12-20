@@ -322,3 +322,58 @@ describe('uploads carry a version commitment (client-version-commitment task 12)
     expect(requestBody(fetchCalls[0])).toEqual({ name_encrypted: 'sealed-new-name' })
   })
 })
+
+describe('scanner OCR extras and crypto rate on the versioned upload path (task 33)', () => {
+  test('a scanned upload seals the OCR metadataExtras with the name', async () => {
+    store.set('beebeeb_session_token', 'test-token')
+    const { calls } = installFakeVersionedCrypto()
+    fetchQueue.push(initResponse('S1'), completeResponse())
+    uploadAsyncQueue.push({ status: 200, body: '{}' })
+    const { uploadEncryptedChunked } = await loadFreshApi()
+    const { versionSealExtras } = await import('./encrypted-metadata')
+
+    await uploadEncryptedChunked({
+      fileId: 'F',
+      version: {
+        name: 'scan.pdf', mime: 'application/pdf', currentNameEncrypted: null,
+        extras: versionSealExtras({ note: 'Invoice 42', aiSummary: 'An invoice', aiDocType: 'invoice', ai: true }),
+      },
+      plaintextSizeBytes: 10,
+      readPlainChunk: async () => new Uint8Array(10),
+    })
+
+    expect(calls.sealName[0].extras).toEqual({ note: 'Invoice 42', ai_summary: 'An invoice', ai_doc_type: 'invoice', ai: true })
+  })
+
+  test('no extras: sealName gets none', async () => {
+    const { versionSealExtras } = await import('./encrypted-metadata')
+    expect(versionSealExtras(undefined)).toBeUndefined()
+    expect(versionSealExtras({ note: '' })).toBeUndefined()
+  })
+
+  test('a progress event carries a numeric crypto rate once encrypting took >50ms', async () => {
+    store.set('beebeeb_session_token', 'test-token')
+    installFakeVersionedCrypto({
+      pushChunk: async (_id, plain) => {
+        await new Promise((r) => setTimeout(r, 70))
+        return new Uint8Array(plain.length + 28)
+      },
+    })
+    fetchQueue.push(initResponse('S1'), completeResponse())
+    uploadAsyncQueue.push({ status: 200, body: '{}' })
+    const { uploadEncryptedChunked } = await loadFreshApi()
+    const events: Array<{ phase: string; cryptoBytesPerSec?: number }> = []
+
+    await uploadEncryptedChunked({
+      fileId: 'F',
+      version: { name: 'a.bin', mime: null, currentNameEncrypted: null },
+      plaintextSizeBytes: 1_000,
+      readPlainChunk: async () => new Uint8Array(1_000),
+      onProgress: (p) => events.push(p),
+    })
+
+    const uploading = events.find((e) => e.phase === 'uploading')!
+    expect(typeof uploading.cryptoBytesPerSec).toBe('number')
+    expect(uploading.cryptoBytesPerSec!).toBeGreaterThan(0)
+  })
+})

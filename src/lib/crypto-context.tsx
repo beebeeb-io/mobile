@@ -1393,7 +1393,7 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
     const versioned: VersionedUploadCrypto = {
       open: args => mapped(() => openUploadEncryptor(requireHandleId(), args)),
       pushChunk: (id, plaintext) => mapped(() => uploadEncryptorPushChunk(id, plaintext)),
-      sealName: (id, name, mime) => mapped(() => uploadEncryptorSealName(id, name, mime)),
+      sealName: (id, name, mime, extras) => mapped(() => uploadEncryptorSealName(id, name, mime, extras)),
       finish: id => mapped(() => uploadEncryptorFinish(id)),
       release: id => mapped(() => releaseUploadEncryptor(id)),
     }

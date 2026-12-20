@@ -33,7 +33,7 @@ import {
   clearUploadResumeState,
 } from './api'
 import type { FileEntry, UploadProgress } from './api'
-import type { FileMetadataExtras } from './encrypted-metadata'
+import { versionSealExtras, type FileMetadataExtras } from './encrypted-metadata'
 import { isMedia } from './media'
 
 export interface EncryptedUploadOptions {
@@ -242,7 +242,7 @@ export async function generateFileId(): Promise<string> {
 export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<FileEntry> {
   const uploadEpoch = accountEpoch()
   const {
-    fileId, uri, name, parentId, mimeType, createdAt,
+    fileId, uri, name, parentId, mimeType, createdAt, metadataExtras,
     v2InitNameEncrypted, masterKeyHandleId, onProgress, signal,
   } = opts
 
@@ -288,8 +288,7 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
   // Expo types: size is on FileInfo when { size: true } is passed
   const plaintextSize: number = (info as FileSystem.FileInfo & { size?: number }).size ?? 0
 
-  // The name (and mime) is sealed by the versioned encryptor (task 12). NOTE: `metadataExtras` (the scanner's OCR
-  // note) has no place in `sealName(encryptorId, name, mime)` yet, so it is not written; see the task report.
+  // The name, mime and the scanner's OCR extras are sealed together by the versioned encryptor (task 12).
 
   // ── 2. Stream: read one negotiated chunk, encrypt it, hand back to uploader
   //
@@ -297,16 +296,7 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
   // sequence. Each call reads chunk_size_bytes from the file at the correct
   // position, encrypts them, and returns the nonce||ciphertext wire bytes.
   // At most one plaintext chunk + one ciphertext chunk are in memory at once.
-  // Live on-device encryption throughput (task 1301): accumulate bytes and
-  // wall time across the per-chunk encrypt calls. Surfaced via UploadProgress
-  // so the upload card can show an honest, measured AES rate — not the
-  // calibrated benchmark. Only reported once >50ms has been spent encrypting
-  // (a single tiny chunk gives a meaningless rate).
-  let cryptoPlainBytes = 0
-  let cryptoElapsedMs = 0
-  const measuredCryptoRate = (): number | undefined =>
-    cryptoElapsedMs > 50 ? (cryptoPlainBytes / cryptoElapsedMs) * 1000 : undefined
-
+  // The measured crypto rate is reported by uploadEncryptedChunked (it times each pushChunk).
   const readPlainChunk = async (index: number, chunkSizeBytes: number): Promise<Uint8Array> => {
     const position = index * chunkSizeBytes
     const length = Math.min(chunkSizeBytes, plaintextSize - position)
@@ -330,7 +320,12 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
   ].join('\n'))
 
   // Client-version-commitment (task 12): the name this upload seals, and the current sealed name it succeeds.
-  const version = { name, mime: mimeType ?? null, currentNameEncrypted: v2InitNameEncrypted ?? null }
+  const version = {
+    name,
+    mime: mimeType ?? null,
+    currentNameEncrypted: v2InitNameEncrypted ?? null,
+    extras: versionSealExtras(metadataExtras),
+  }
 
   // MIME type is now encrypted inside name_encrypted — never sent in plaintext.
   // Only `is_media` (a boolean) is sent so the server can index media files.
@@ -381,10 +376,7 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
         plaintextSizeBytes: plaintextSize,
         resumeKey,
         resumeMeta: { sourceUri: uri, name, mimeType: mimeType ?? null },
-        onProgress: (progress) => reportProgress({
-          ...progress,
-          cryptoBytesPerSec: measuredCryptoRate(),
-        }),
+        onProgress: reportProgress,
         readPlainChunk,
         signal: abortSignal,
       }),

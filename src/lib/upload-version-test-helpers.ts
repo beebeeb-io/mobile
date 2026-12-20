@@ -13,7 +13,7 @@ const CHUNK = 4 * 1024 * 1024
 export interface FakeVersionedCalls {
   open: Array<{ fileId: string; fileSize: number; currentNameEncrypted: string | null; inputUri: string | null }>
   pushChunk: Array<{ encryptorId: string; length: number }>
-  sealName: Array<{ encryptorId: string; name: string; mime: string | null }>
+  sealName: Array<{ encryptorId: string; name: string; mime: string | null; extras?: Record<string, unknown> }>
   finish: string[]
   release: string[]
 }
@@ -37,8 +37,8 @@ export function installFakeVersionedCrypto(opts: {
       calls.pushChunk.push({ encryptorId, length: plaintext.length })
       return new Uint8Array(plaintext.length + 28)
     }),
-    sealName: async (encryptorId, name, mime) => {
-      calls.sealName.push({ encryptorId, name, mime })
+    sealName: async (encryptorId, name, mime, extras) => {
+      calls.sealName.push({ encryptorId, name, mime, extras })
       return opts.sealed ?? TEST_SEALED_NAME
     },
     finish: async (encryptorId) => { calls.finish.push(encryptorId) },

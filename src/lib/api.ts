@@ -1808,6 +1808,8 @@ export interface UploadVersionInput {
   name: string
   mime: string | null
   currentNameEncrypted: string | null
+  /** On-device OCR note and summary (snake_case, see `versionSealExtras`); sealed with the name. */
+  extras?: Record<string, unknown>
 }
 
 /** The server has no v2 upload session endpoint: a protected upload cannot go over the legacy route. */
@@ -1914,8 +1916,21 @@ export async function uploadEncryptedChunked(params: {
         throw new Error('The upload layout is not usable')
       }
       // Frame 0 first: the sealed name commits to it.
-      const firstFrame = await versioned(vcrypto.pushChunk(encryptorId, await readPlainChunk(0, chunkSizeBytes)))
-      const sealedName = await versioned(vcrypto.sealName(encryptorId, version.name, version.mime))
+      // Measured on-device encryption rate (task 1301, restored on the versioned path): plaintext bytes over the
+      // time spent inside pushChunk. Reported only once >50ms of encrypting is behind it.
+      let cryptoPlainBytes = 0
+      let cryptoElapsedMs = 0
+      const pushTimed = async (plain: Uint8Array): Promise<Uint8Array> => {
+        const t0 = Date.now()
+        const out = await versioned(vcrypto.pushChunk(encryptorId, plain))
+        cryptoElapsedMs += Date.now() - t0
+        cryptoPlainBytes += plain.length
+        return out
+      }
+      const cryptoRate = (): number | undefined =>
+        cryptoElapsedMs > 50 ? (cryptoPlainBytes / cryptoElapsedMs) * 1000 : undefined
+      const firstFrame = await pushTimed(await readPlainChunk(0, chunkSizeBytes))
+      const sealedName = await versioned(vcrypto.sealName(encryptorId, version.name, version.mime, version.extras))
 
       const initArgs = {
         token,
@@ -1996,7 +2011,7 @@ export async function uploadEncryptedChunked(params: {
         if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
         const encBytes = i === 0
           ? firstFrame
-          : await versioned(vcrypto.pushChunk(encryptorId, await readPlainChunk(i, chunkSizeBytes)))
+          : await pushTimed(await readPlainChunk(i, chunkSizeBytes))
         const chunkRes = await putBinaryBytes(`${BASE_URL}/api/v1/uploads/${uploadSessionId}/chunks/${i}`, token, encBytes, foregroundTransfer === true)
         if (!chunkRes.ok) {
           const err = (await chunkRes.error()) as { error?: string; message?: string }
@@ -2013,6 +2028,7 @@ export async function uploadEncryptedChunked(params: {
           bytesTotal: sizeBytes,
           bytesUploaded,
           chunkSizeBytes,
+          cryptoBytesPerSec: cryptoRate(),
           uploadSessionId,
           protocol: 'v2',
         })
@@ -2176,7 +2192,7 @@ export async function uploadEncryptedFileNative(params: {
     try {
       const { chunkSizeBytes, chunkCount } = opened
       if (!(chunkSizeBytes > 0) || !(chunkCount > 0)) return null
-      const sealedName = await versioned(vcrypto.sealName(encryptorId, version.name, version.mime))
+      const sealedName = await versioned(vcrypto.sealName(encryptorId, version.name, version.mime, version.extras))
 
       const initArgs = {
         token,
