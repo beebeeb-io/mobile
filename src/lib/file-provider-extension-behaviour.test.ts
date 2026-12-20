@@ -318,7 +318,7 @@ final class FileKeyHandle {
     let facts = try fixtureFacts(currentNameEncrypted)
     return try fixtureSeal(filename, pin: facts.pin, counter: facts.counter, versionId: facts.id)
   }
-  func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64) throws -> String {
+  func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64, extrasJson: String?) throws -> String {
     // A new file's frames are written under v2; a replacement keeps the pin of the name it replaces.
     var pin: UInt8 = 2
     if let currentNameEncrypted { pin = try fixtureFacts(currentNameEncrypted).pin }
@@ -529,6 +529,14 @@ final class ApiClient {
     record("patch \(fileId) parent=\(parentId ?? "root")")
     patchedNames.append(nameEncrypted)
     return FileEntryDto(id: fileId, parent_id: parentId, name_encrypted: nameEncrypted, name_nonce: nil, mime_type: nil,
+                        size_bytes: 0, is_folder: false, chunk_count: 1, created_at: nil, updated_at: "2026-10-14T00:00:00Z")
+  }
+  var currentNames: [String: String] = [:]
+  /// cvc 41: a move reads the row's current name before re-sending it.
+  func getFile(fileId: String, expectedUser: String?) async throws -> FileEntryDto {
+    record("get \(fileId)")
+    let name = currentNames[fileId] ?? "{\"current\":true}"
+    return FileEntryDto(id: fileId, parent_id: nil, name_encrypted: name, name_nonce: nil, mime_type: nil,
                         size_bytes: 0, is_folder: false, chunk_count: 1, created_at: nil, updated_at: "2026-10-14T00:00:00Z")
   }
   func deleteFile(fileId: String, expectedUser: String?) async throws {
@@ -1071,9 +1079,10 @@ func renameOfUndecryptedItemNeverReachesTheServer() async {
 
   reset()
   CacheManager.shared.rows["u1"] = row("u1", parent: "H", name: nil, encrypted: undecryptable)
+  ApiClient.shared.currentNames["u1"] = undecryptable
   let (_, movePending, moveError) = await modifyReturningPending(Template("u1", parent: "K", filename: "Folder 2"), [.filename, .parentItemIdentifier])
   check(moveError == nil, "move of an undecrypted item: no error, got \(describe(moveError))")
-  check(ApiClient.shared.calls == ["patch u1 parent=K"], "move: one PATCH for the new parent, got \(ApiClient.shared.calls)")
+  check(ApiClient.shared.calls == ["get u1", "patch u1 parent=K"], "move: reads the current name (cvc 41), then one PATCH for the new parent, got \(ApiClient.shared.calls)")
   check(ApiClient.shared.patchedNames == [undecryptable], "move: carries the existing ciphertext name, never a new one")
   check(movePending.isEmpty, "move: nothing left pending, got \(movePending.rawValue)")
 
@@ -2772,7 +2781,7 @@ func sealedFacts(_ raw: String?) -> (pin: Int, counter: Int, id: Data)? {
 func protectedName(_ id: String, _ name: String, counter: UInt64) -> String {
   let key = try! fixtureMaster.deriveFileKey(fileId: Data(id.utf8))
   return try! key.encryptNameForNextVersion(filename: name, mimeType: nil, currentNameEncrypted: nil,
-                                            versionId: Data(repeating: 3, count: 16), versionCounter: counter)
+                                            versionId: Data(repeating: 3, count: 16), versionCounter: counter, extrasJson: nil)
 }
 
 func versionedWritesCarryTheCommitment() async {
@@ -3006,7 +3015,7 @@ let compiled: { dir: string; binary: string } | null = null;
 const harnessRoots = new Set<string>();
 
 afterAll(() => {
-  for (const dir of harnessRoots) rmSync(dir, { recursive: true, force: true });
+  if (!process.env.KEEP_HARNESS) for (const dir of harnessRoots) rmSync(dir, { recursive: true, force: true });
   harnessRoots.clear();
   compiled = null;
 });
