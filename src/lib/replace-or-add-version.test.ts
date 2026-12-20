@@ -72,9 +72,9 @@ describe('overwrite passes the freshly read current name', () => {
 
 describe('rename seals through the context', () => {
   const src = readFileSync(new URL('../screens/FilesScreen.tsx', import.meta.url), 'utf8')
-  const start = src.indexOf('const promptRename = () => {')
+  const start = src.indexOf('const submitRename = async')
   const body = src.slice(start, src.indexOf('const promptMove', start))
-  test('promptRename calls sealRenameName with the row id and current sealed name, never encryptMetadata', () => {
+  test('submitRename (shared by the iOS prompt and the Android modal) calls sealRenameName with the row id and current sealed name, never encryptMetadata', () => {
     expect(body).toContain('sealRenameFromFresh(item.id, (id, current) => sealRenameName(id, current, next, mimeTypeFor(item)))')
     expect(body).not.toContain('item.name_encrypted, next')
     expect(body).not.toContain('encryptMetadata')
