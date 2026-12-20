@@ -877,21 +877,22 @@ final class CoreVectorsKATTests: XCTestCase {
     }
 
     func testSharedKeyOpsRoundTrip() throws {
+        // L8 owner-file-key adoption is for foreign (F) item ids only (core 2275): the child is an F id.
         let master = try MasterKeyHandle.fromKeychainBytes(bytes: Data(repeating: 0x40, count: 32))
         let registry = SharedKeyRegistry<FileKeyHandle>()
         let folder = try SharedKeyOps.generateFolderKey(master: master, folderId: "2237c000-0000-4000-8000-000000000001", registry: registry)
         let opened = try SharedKeyOps.openOwnerFolderKey(master: master, folderId: "2237c000-0000-4000-8000-000000000001", wrapped: folder.ownerWrapped, registry: registry)
-        let rows = try SharedKeyOps.wrapChildKeys(master: master, folderId: opened, fileIds: ["2237c000-0000-4000-8000-000000000002"], registry: registry)
+        let rows = try SharedKeyOps.wrapChildKeys(master: master, folderId: opened, fileIds: ["2237c000-0000-8000-8000-000000000002"], registry: registry)
         let loaded = try SharedKeyOps.loadFileKeys(folderId: opened,
             entries: rows + [SharedKeyEntryNative(fileId: "bad", wrapped: Data(), kind: 1)], registry: registry)
-        XCTAssertEqual(loaded.loaded, ["2237c000-0000-4000-8000-000000000002"])
+        XCTAssertEqual(loaded.loaded, ["2237c000-0000-8000-8000-000000000002"])
         XCTAssertEqual(loaded.failed, ["bad"])
-        let derived = try master.deriveFileKey(fileId: Data("2237c000-0000-4000-8000-000000000002".utf8))
+        let derived = try master.deriveFileKey(fileId: Data("2237c000-0000-8000-8000-000000000002".utf8))
         let encrypted = try derived.encryptChunk(plaintext: Data("round trip".utf8))
-        let key = try SharedKeyOps.fileKey(master: master, fileId: "2237c000-0000-4000-8000-000000000002", registry: registry)
+        let key = try SharedKeyOps.fileKey(master: master, fileId: "2237c000-0000-8000-8000-000000000002", registry: registry)
         XCTAssertEqual(try key.decryptChunk(nonce: encrypted.nonce, ciphertext: encrypted.ciphertext), Data("round trip".utf8))
-        let adopted = try SharedKeyOps.adoptWrap(master: master, fileId: "2237c000-0000-4000-8000-000000000002", registry: registry)
-        XCTAssertTrue(SharedKeyOps.openOwnerFileKey(master: master, fileId: "2237c000-0000-4000-8000-000000000002", wrapped: adopted, registry: registry))
+        let adopted = try SharedKeyOps.adoptWrap(master: master, fileId: "2237c000-0000-8000-8000-000000000002", registry: registry)
+        XCTAssertTrue(SharedKeyOps.openOwnerFileKey(master: master, fileId: "2237c000-0000-8000-8000-000000000002", wrapped: adopted, registry: registry))
     }
 
     func testMintLinkMatchesTheVector() throws {
@@ -969,8 +970,8 @@ final class CoreVectorsKATTests: XCTestCase {
             let key = try tableHeld ? FileKeyHandle.generate() : master.deriveFileKey(fileId: Data(id.utf8))
             if tableHeld { registry.storeFile(id, key) }
             // A v2 name carries its version commitment; core refuses v2 without one.
-            let name = try key.encryptNameForVersion(
-                filename: "pinned.txt", mimeType: nil, versionId: Data(repeating: 0x07, count: 12), versionCounter: 1)
+            let name = try key.encryptNameForNextVersion(
+                filename: "pinned.txt", mimeType: nil, currentNameEncrypted: nil, versionId: Data(repeating: 0x07, count: 12), versionCounter: 1)
             let sealed = try SharedKeyOps.previewMetadata(master: master, fileId: id, nameEncrypted: name, registry: registry)
             XCTAssertEqual(sealed.chunkFormat, 2)
             let legacy = try SharedKeyOps.wire(key.encryptChunk(plaintext: Data("replayed v1".utf8)))
