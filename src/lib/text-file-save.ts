@@ -83,8 +83,8 @@ function combineNonceCiphertext(enc: EncryptedData): Uint8Array {
 export interface SaveTextFileVersionParams {
   /** The file id to write under — the existing file for a plain save/new-version, or a freshly generated one for "Keep both". */
   fileId: string
-  /** The (already E2E-encrypted) name JSON to send — reused byte-for-byte, never re-derived here. Callers choose the existing name (plain save) or a freshly re-encrypted "Keep both" name. */
-  nameEncrypted: string
+  /** The file's CURRENT sealed name (plain save / new version): the commitment the new version succeeds. Ignored for a new file ("Keep both", counter 1). */
+  nameEncrypted?: string | null
   /** The plaintext name and mime the new version seals (task 12); wave 4's editor save passes them. */
   name?: string
   mimeType?: string | null
@@ -146,7 +146,7 @@ function uploadText(
   if (!params.name) return Promise.reject(new Error('A text save needs the file name to seal. Nothing was sent.'))
   return uploadEncryptedChunked({
     fileId: params.fileId,
-    version: { name: params.name, mime: params.mimeType ?? null, currentNameEncrypted: params.nameEncrypted },
+    version: { name: params.name, mime: params.mimeType ?? null, currentNameEncrypted: params.versionReplace ? (params.nameEncrypted ?? null) : null },
     parentId: params.parentId,
     isMedia: params.isMedia ?? false,
     plaintextSizeBytes: bytes.byteLength,

@@ -3312,17 +3312,22 @@ export default function PreviewScreen() {
     meta: { nameEncrypted: string; parentId: string | null; versionNumber: number };
   }): Promise<void> => {
     const { text, meta } = opts;
+    // The name the server returned at complete: a second save in a row counts from it.
+    let savedName = meta.nameEncrypted;
     const result = await runTextSaveConfirmingClear(
       {
         save: async (baseVersionNumber) => {
           const updated = await saveTextFileVersion({
             fileId: currentFileId,
             nameEncrypted: meta.nameEncrypted,
+            name: previewFileName,
+            mimeType: currentMimeType ?? null,
             parentId: meta.parentId ?? undefined,
             text,
             encryptChunkFn: encryptChunk,
             versionReplace: { baseVersionNumber },
           });
+          if (updated.name_encrypted) savedName = updated.name_encrypted;
           return updated.version_number ?? baseVersionNumber + 1;
         },
         uploadStarted: saveFailedAfterUploadStarted,
@@ -3340,7 +3345,7 @@ export default function PreviewScreen() {
         await applySavedVersion({
           text,
           targetFileId: currentFileId,
-          nameEncrypted: meta.nameEncrypted,
+          nameEncrypted: savedName,
           parentId: meta.parentId,
           versionNumber: result.versionNumber,
         });
@@ -3361,7 +3366,7 @@ export default function PreviewScreen() {
         showSaveFailed(friendlyError(result.error));
         return;
     }
-  }, [currentFileId, encryptChunk, applySavedVersion, showSaveFailed, confirmClearInFlightUpload, loadFileMeta]);
+  }, [currentFileId, encryptChunk, applySavedVersion, showSaveFailed, confirmClearInFlightUpload, loadFileMeta, previewFileName, currentMimeType]);
 
   const handleSaveEdit = useCallback(async () => {
     if (editText == null) return;
@@ -3407,13 +3412,11 @@ export default function PreviewScreen() {
         // touches the OTHER device's version at all.
         const newFileId = await generateFileId();
         const keptName = buildKeepBothName(previewFileName, deviceNoun());
-        const metadataPlain = fileMetadataPlaintext(keptName, currentMimeType ?? null, null);
-        const encName = await encryptMetadata(newFileId, metadataPlain);
-        const nameEncrypted = encryptedMetadataToJson(encName);
         try {
           await saveTextFileVersion({
             fileId: newFileId,
-            nameEncrypted,
+            name: keptName,
+            mimeType: currentMimeType ?? null,
             parentId: refreshed.parentId ?? undefined,
             text,
             encryptChunkFn: encryptChunk,
@@ -3431,7 +3434,7 @@ export default function PreviewScreen() {
         setSaving(false);
       }
     });
-  }, [editText, loadFileMeta, fileMetaError, saveAsNewVersion, previewFileName, currentMimeType, encryptMetadata, encryptChunk, showToast, showSaveFailed]);
+  }, [editText, loadFileMeta, fileMetaError, saveAsNewVersion, previewFileName, currentMimeType, encryptChunk, showToast, showSaveFailed]);
 
   const showConflictDialog = useCallback(() => {
     if (!conflict) return;
