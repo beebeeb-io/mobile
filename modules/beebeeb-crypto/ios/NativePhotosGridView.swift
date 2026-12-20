@@ -3,7 +3,7 @@ import ImageIO
 import Photos
 import UIKit
 
-private struct NativePhotoGridItem: Hashable {
+private struct NativePhotoGridItem: PhotoGridDiffItem {
   let id: String
   let displayName: String?
   let mimeType: String?
@@ -18,6 +18,22 @@ private struct NativePhotoGridItem: Hashable {
   let placeholderColor: UIColor
   let isVideo: Bool
   let isFromBackup: Bool
+
+  // ir-14 — the fields the old item signature compared. placeholderColor is
+  // left out (it follows the position, which id order already covers).
+  static func == (lhs: NativePhotoGridItem, rhs: NativePhotoGridItem) -> Bool {
+    lhs.id == rhs.id
+      && lhs.displayName == rhs.displayName
+      && lhs.mimeType == rhs.mimeType
+      && lhs.monthKey == rhs.monthKey
+      && lhs.monthLabel == rhs.monthLabel
+      && lhs.thumbnailUri == rhs.thumbnailUri
+      && lhs.localAssetId == rhs.localAssetId
+      && lhs.hideThumbnail == rhs.hideThumbnail
+      && lhs.isLocked == rhs.isLocked
+      && lhs.isVideo == rhs.isVideo
+      && lhs.isFromBackup == rhs.isFromBackup
+  }
 }
 
 private struct NativePhotoGridSection {
@@ -425,8 +441,9 @@ public final class NativePhotosGridView: ExpoView {
   }
 
   private var indexPathById: [String: IndexPath] = [:]
-  private var itemSignature = ""
-  private var layoutSignature = ""
+  // ir-14 — the applied items in prop order; setItems compares against
+  // these instead of building signature strings.
+  private var currentItems: [NativePhotoGridItem] = []
   private var visibleIds = Set<String>()
   private var imageRequests: [String: PHImageRequestID] = [:]
   private let photoCachingManager = PHCachingImageManager()
@@ -547,27 +564,31 @@ public final class NativePhotosGridView: ExpoView {
   }
 
   func setItems(_ rawItems: [[String: Any]]) {
-    let nextItems = rawItems.compactMap(Self.parseItem)
-    let nextSignature = Self.signature(for: nextItems)
-    if nextSignature == itemSignature {
+    // ir-14 — an unchanged payload returns here without building a new
+    // array or any signature string.
+    // The compare parse skips the UIColor (== ignores it).
+    if PhotoGridItemsDiff.rawMatches(rawItems, stored: currentItems, parse: Self.parseItemForCompare) {
+      // A payload queued during a scroll is stale once the prop is back to
+      // what the grid shows.
+      pendingItemsAfterScroll = nil
       return
     }
-    let nextLayoutSignature = Self.layoutSignature(for: nextItems)
+    let nextItems = rawItems.compactMap { Self.parseItem($0) }
+    if PhotoGridItemsDiff.sameItems(nextItems, currentItems) {
+      pendingItemsAfterScroll = nil
+      return
+    }
 
-    if nextLayoutSignature != layoutSignature, isCollectionViewScrolling {
+    if isCollectionViewScrolling, !PhotoGridItemsDiff.sameLayout(nextItems, currentItems) {
       pendingItemsAfterScroll = nextItems
       needsScrollSideEffectsAfterScroll = true
       return
     }
 
-    applyItems(nextItems, itemSignature: nextSignature, layoutSignature: nextLayoutSignature)
+    applyItems(nextItems)
   }
 
-  private func applyItems(
-    _ nextItems: [NativePhotoGridItem],
-    itemSignature nextSignature: String,
-    layoutSignature nextLayoutSignature: String
-  ) {
+  private func applyItems(_ nextItems: [NativePhotoGridItem]) {
     pendingItemsAfterScroll = nil
     let previousSelectedIds = selectedIds
     let previousSelectionMode = selectionMode
@@ -596,16 +617,15 @@ public final class NativePhotosGridView: ExpoView {
       selectionMode = false
       setDragSelectionActive(false)
     }
-    itemSignature = nextSignature
-    let layoutChanged = nextLayoutSignature != layoutSignature
-    if nextLayoutSignature == layoutSignature {
+    let layoutChanged = !PhotoGridItemsDiff.sameLayout(nextItems, currentItems)
+    currentItems = nextItems
+    if !layoutChanged {
       if isCollectionViewScrolling {
         needsVisibleReconfigureAfterScroll = true
       } else {
         reconfigureVisibleCells()
       }
     } else {
-      layoutSignature = nextLayoutSignature
       collectionView.reloadData()
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
@@ -1159,11 +1179,7 @@ public final class NativePhotosGridView: ExpoView {
       self.pendingItemsAfterScroll = nil
       needsVisibleReconfigureAfterScroll = false
       needsScrollSideEffectsAfterScroll = false
-      applyItems(
-        pendingItemsAfterScroll,
-        itemSignature: Self.signature(for: pendingItemsAfterScroll),
-        layoutSignature: Self.layoutSignature(for: pendingItemsAfterScroll)
-      )
+      applyItems(pendingItemsAfterScroll)
       return
     }
     if needsVisibleReconfigureAfterScroll {
@@ -1175,7 +1191,13 @@ public final class NativePhotosGridView: ExpoView {
     updatePhotoKitPreheat()
   }
 
-  private static func parseItem(_ raw: [String: Any]) -> NativePhotoGridItem? {
+  private static let comparePlaceholderColor = UIColor(white: 0.82, alpha: 1)
+
+  private static func parseItemForCompare(_ raw: [String: Any]) -> NativePhotoGridItem? {
+    parseItem(raw, resolveColor: false)
+  }
+
+  private static func parseItem(_ raw: [String: Any], resolveColor: Bool = true) -> NativePhotoGridItem? {
     guard let id = raw["id"] as? String,
           let monthKey = raw["monthKey"] as? String,
           let monthLabel = raw["monthLabel"] as? String else {
@@ -1191,38 +1213,12 @@ public final class NativePhotosGridView: ExpoView {
       localAssetId: raw["localAssetId"] as? String,
       hideThumbnail: raw["hideThumbnail"] as? Bool ?? false,
       isLocked: raw["isLocked"] as? Bool ?? false,
-      placeholderColor: UIColor(hexString: raw["placeholderColor"] as? String) ?? UIColor(white: 0.82, alpha: 1),
+      placeholderColor: resolveColor
+        ? (UIColor(hexString: raw["placeholderColor"] as? String) ?? UIColor(white: 0.82, alpha: 1))
+        : comparePlaceholderColor,
       isVideo: raw["isVideo"] as? Bool ?? false,
       isFromBackup: raw["isFromBackup"] as? Bool ?? false
     )
-  }
-
-  private static func signature(for items: [NativePhotoGridItem]) -> String {
-    items.map { item in
-      [
-        item.id,
-        item.displayName ?? "",
-        item.mimeType ?? "",
-        item.monthKey,
-        item.monthLabel,
-        item.thumbnailUri ?? "",
-        item.localAssetId ?? "",
-        item.hideThumbnail ? "1" : "0",
-        item.isLocked ? "1" : "0",
-        item.isVideo ? "1" : "0",
-        item.isFromBackup ? "1" : "0"
-      ].joined(separator: "\u{1f}")
-    }.joined(separator: "\u{1e}")
-  }
-
-  private static func layoutSignature(for items: [NativePhotoGridItem]) -> String {
-    items.map { item in
-      [
-        item.id,
-        item.monthKey,
-        item.monthLabel
-      ].joined(separator: "\u{1f}")
-    }.joined(separator: "\u{1e}")
   }
 }
 

@@ -43,7 +43,6 @@ mock.module('expo-haptics', () => ({
   impactAsync: async () => {},
   ImpactFeedbackStyle: { Medium: 'medium' },
 }));
-mock.module('expo-screen-capture', () => ({ usePreventScreenCapture: () => {} }));
 
 let clipboardWrites: string[] = [];
 mock.module('expo-clipboard', () => ({

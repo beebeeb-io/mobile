@@ -438,10 +438,49 @@ export async function invalidateCachedThumbnail(fileId: string): Promise<void> {
   ));
 }
 
+/**
+ * ir-13 — ids invalidated together per chunk. Each id costs 5 `deleteAsync`
+ * bridge calls, so a chunk keeps at most 160 in flight.
+ */
+export const INVALIDATE_CHUNK_SIZE = 32;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 /** Bulk JS-cache invalidation — the reconcile (0817) drops thumbnails for files
- *  that no longer exist server-side. */
+ *  that no longer exist server-side.
+ *
+ *  ir-13 — runs in sequential chunks of {@link INVALIDATE_CHUNK_SIZE} ids and
+ *  yields between chunks. One unbounded Promise.all over 50,000 ids queued
+ *  250,000 bridge calls in one burst and stalled the JS thread. */
 export async function invalidateCachedThumbnails(fileIds: string[]): Promise<void> {
-  await Promise.all(fileIds.map((id) => invalidateCachedThumbnail(id)));
+  for (let start = 0; start < fileIds.length; start += INVALIDATE_CHUNK_SIZE) {
+    if (start > 0) await yieldToEventLoop();
+    const chunk = fileIds.slice(start, start + INVALIDATE_CHUNK_SIZE);
+    await Promise.all(chunk.map((id) => invalidateCachedThumbnail(id)));
+  }
+}
+
+/**
+ * ir-13 — the subset of `fileIds` this cache holds any variant for, per the
+ * in-memory path map and the hydrated disk-name index (one directory listing,
+ * no per-id stat). An empty or missing cache folder yields []. When the
+ * listing failed (index unusable) only the in-memory map is consulted: a
+ * stale thumbnail is cheaper than a quarter-million blind deletes.
+ */
+export async function filterIdsWithCachedThumbnails(fileIds: string[]): Promise<string[]> {
+  if (fileIds.length === 0) return [];
+  await cacheIndex();
+  const names = indexUsable ? diskNames : null;
+  return fileIds.filter((id) => {
+    if (!id) return false;
+    for (const variant of ['small', 'medium', 'large'] as const) {
+      if (memoryThumbPaths.has(cacheKey(id, variant))) return true;
+      if (names?.has(variantName(id, variant))) return true;
+    }
+    return !!names && (names.has(`${id}.webp`) || names.has(`${id}.jpg`));
+  });
 }
 
 // Native ThumbnailService in-memory cache/state invalidation (0817). The JS disk

@@ -19,8 +19,10 @@ import {
   View,
 } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
+import { SHARE_ZIP_TOTAL_LIMIT_BYTES, isFileTooLargeError, readBoundedString, shareSelectionTooLarge } from '../lib/bounded-read';
 import { gatedPlaintextWrite } from '../lib/plaintext-gate';
 import { photosNoun, settingsAppName } from '../lib/device-copy';
+import { deviceBannerHint } from '../lib/device-banner-hint';
 import {
   PinchGestureHandler,
   State,
@@ -53,6 +55,7 @@ import {
   BACKUP_REFRESH_INTERVAL_MS,
   PhotoRefreshTimeoutError,
   backupCompletedAdvanced,
+  createPhotoFetchGate,
   createPhotoRefreshDeadline,
   createRefreshScheduler,
 } from '../lib/photo-refresh';
@@ -87,6 +90,12 @@ import { Icon } from '../components/Icon';
 import { listLockedFileIds } from '../lib/file-locks';
 import { lockAwareThumbnailFields } from '../lib/locked-thumbnail';
 import {
+  parseCreatedAt,
+  sortByCreatedAtDesc,
+  sortDescByKey,
+  useDebouncedSnapshot,
+} from '../lib/photo-grid-feed';
+import {
   cacheLocalThumbnail,
   ensureThumbnailForImage,
   prefetchDecryptedThumbnails,
@@ -103,6 +112,9 @@ import {
   syncDecryptedEntriesToFileProvider,
 } from '../lib/file-provider-mount';
 import { loadCachedFileIndex } from '../lib/file-index-cache';
+import { activeMediaLibrary, type MediaLibraryStatus } from '../lib/media-library';
+import { mediaLibrary } from '../lib/media-library-app';
+import { photoListingNotice } from '../lib/photo-listing-notice';
 import { getRemoteCreatedAtMap, getRemoteToLocalMap, markUploadComplete } from '../services/BackupDatabase';
 import { backupWriteTicket } from '../lib/backup-write-ticket';
 import { encryptedMetadataPayloadToBytes } from '../lib/encrypted-metadata';
@@ -200,9 +212,11 @@ function preparePhotoEntries(entries: FileEntry[]): FileEntry[] {
   // this sorts the output of photoCandidatesFromIndex for the grid/pager,
   // and dropping uploading rows here would undo the candidate fix (a fresh
   // photo would vanish again before this sort ran). Folders stay excluded.
-  return entries
-    .filter((entry) => !entry.is_folder)
-    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  // ir-14 — one date parse per entry, not one per comparison.
+  return sortDescByKey(
+    entries.filter((entry) => !entry.is_folder),
+    (entry) => new Date(entry.created_at).getTime(),
+  );
 }
 
 /**
@@ -238,18 +252,6 @@ function groupByMonth(photos: FileEntry[]): PhotoGroup[] {
   }
   // Sort groups newest first
   return Array.from(map.values()).sort((a, b) => (a.key < b.key ? 1 : -1));
-}
-
-function parseCreatedAt(value: string | null | undefined): Date | null {
-  if (!value) return null;
-  const trimmed = value.trim();
-  const numeric = Number(trimmed);
-  if (Number.isFinite(numeric)) {
-    const seconds = numeric > 10_000_000_000 ? numeric / 1000 : numeric;
-    return new Date(seconds * 1000);
-  }
-  const date = new Date(trimmed);
-  return Number.isNaN(date.getTime()) ? null : date;
 }
 
 function normalizeCreatedAt(value: string | null | undefined): string | null {
@@ -509,7 +511,7 @@ function findPhotoItemIndex(items: PhotoListItem[], photoId: string): number {
 // ---------------------------------------------------------------------------
 
 function DevicePhotosBanner() {
-  const { isPhotoBackupEnabled, backupProgress, includeVideos } = useBackup();
+  const { isPhotoBackupEnabled, backupProgress, includeVideos, serverCheckPausedReason } = useBackup();
   const { colors: c } = useTheme();
   const { fontScale } = useWindowDimensions();
   const accessibilityLayout = fontScale >= 1.3;
@@ -591,7 +593,7 @@ function DevicePhotosBanner() {
         {mediaCountText} on device
       </Text>
       <Text style={[styles.deviceBannerHint, { color: c.ink3 }]}>
-        {backupProgress.completed.toLocaleString()} backed up
+        {deviceBannerHint(backupProgress, serverCheckPausedReason)}
       </Text>
     </View>
   );
@@ -640,10 +642,13 @@ export default function PhotosScreen() {
   const [photos, setPhotos] = useState<FileEntry[]>([]);
   const photosCacheRef = useRef<FileEntry[]>([]);
   const photosCountRef = useRef(0);
+  const photoFetchGateRef = useRef(createPhotoFetchGate());
   const [photosFolderId, setPhotosFolderId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // fix-all M2: the state of the on-disk media listing (null without a mirror).
+  const [listingStatus, setListingStatus] = useState<MediaLibraryStatus | null>(() => mediaLibrary.status());
   const [columns, setColumns] = useState(DEFAULT_COLS);
   const [isPinching, setIsPinching] = useState(false);
   const cellSize = useMemo(() => cellSizeForCols(columns), [columns]);
@@ -859,6 +864,9 @@ export default function PhotosScreen() {
   // sources preference does not change when an upload lands, so it is read on
   // focus, foreground and pull-to-refresh only (it is a network GET).
   const fetchPhotos = useCallback(async (isRefresh = false, force = isRefresh, rereadSources = true, silent = false) => {
+    // fix-all: one read at a time; triggers during a read get one follow-up between them.
+    if (!photoFetchGateRef.current.enter({ forced: isRefresh || force, rereadSources })) return;
+    try {
     const hasVisiblePhotos = photosCountRef.current > 0;
     recordRuntimeTrace('photos.fetch.request', {
       refresh: isRefresh,
@@ -878,7 +886,9 @@ export default function PhotosScreen() {
     const waitForRefresh = <T,>(operation: Promise<T>): Promise<T> => refreshDeadline.wait(operation);
 
     try {
-      const cachedIndex = await waitForRefresh(loadCachedFileIndex());
+      // fix-all M2: with the on-disk media listing the whole-account index
+      // cache is never read here (it was every row of the vault, on every focus).
+      const cachedIndex = activeMediaLibrary() ? null : await waitForRefresh(loadCachedFileIndex());
       const activeSources = rereadSources
         ? await waitForRefresh(readPhotoSources())
         : sourcesRef.current;
@@ -904,16 +914,24 @@ export default function PhotosScreen() {
         }
       }
 
+      const libraryStartedAt = Date.now();
       const library = await waitForRefresh(getPhotoLibrary(cachedIndex, { force }));
+      const viewStartedAt = Date.now();
       const view = await waitForRefresh(visibleForSources(library, activeSources));
+      const prepareStartedAt = Date.now();
       setPhotosFolderId(null);
       // Server usually returns image/media rows sorted newest first, but defend
       // against future changes by re-applying both invariants here.
       const images = preparePhotoEntries(view.photos);
+      const preparedAt = Date.now();
       // Sources decide what is SHOWN; the local caches are pruned against every
       // media row the vault has, so a source that is switched off and on again
       // does not lose its thumbnails.
-      const shouldPruneLocalMediaCache = library.candidates.length > 0 || photosCacheRef.current.length === 0;
+      // A listing that is still loading (or stopped early) does not name every
+      // media file: pruning against it would delete thumbnails that are fine.
+      const listingIsWhole = library.listing ? library.listing.complete : true;
+      const shouldPruneLocalMediaCache =
+        listingIsWhole && (library.candidates.length > 0 || photosCacheRef.current.length === 0);
       const remotePhotoIds = new Set(library.candidates.map((entry) => entry.id));
       setSourceById(view.sourceById);
       if (images.length > 0) {
@@ -949,6 +967,12 @@ export default function PhotosScreen() {
         count: images.length,
         renderedCachedIndex,
         prunedLocalMediaCache: shouldPruneLocalMediaCache,
+        // Where the time went: the listing, the source filter, the sort.
+        libraryMs: viewStartedAt - libraryStartedAt,
+        viewMs: prepareStartedAt - viewStartedAt,
+        prepareMs: preparedAt - prepareStartedAt,
+        listingComplete: listingIsWhole,
+        foldersKnown: library.folders !== null,
       });
 
       // Build local repair maps for camera roll thumbnails and original capture dates.
@@ -978,14 +1002,24 @@ export default function PhotosScreen() {
         timedOut: err instanceof PhotoRefreshTimeoutError,
         error: err instanceof Error ? err.message : String(err),
       });
-      if (!renderedCachedIndex && !silent) {
+      // A grid that already shows photos is never replaced by an error screen:
+      // the listing line under the header says what happened and offers Retry.
+      if (!renderedCachedIndex && !silent && photosCountRef.current === 0) {
         setError(err instanceof PhotoRefreshTimeoutError
           ? 'Photos could not refresh in time. Try again.'
           : friendlyError(err));
       }
+    }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      // Whatever happened above, the gate is left: a gate that stays entered
+      // would refuse every later background read.
+      const followUp = photoFetchGateRef.current.leave();
+      // A read that is still running (a forced one beside a background one) owns the spinners.
+      if (photoFetchGateRef.current.running === 0) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+      if (followUp) void fetchPhotosRef.current(false, false, followUp.rereadSources, true);
     }
   }, [readPhotoSources, visibleForSources]);
 
@@ -1073,6 +1107,19 @@ export default function PhotosScreen() {
     fetchPhotosRef.current = fetchPhotos;
   }, [fetchPhotos]);
 
+  // fix-all M2: rows keep arriving after the first screen (the listing is read
+  // in pages), a failed walk ends, a file is deleted elsewhere, the folder tree
+  // becomes known. Each of those re-reads the listing from disk, quietly.
+  useEffect(() => {
+    setListingStatus(mediaLibrary.status());
+    return mediaLibrary.subscribe((change) => {
+      setListingStatus(mediaLibrary.status());
+      // Only a change of the rows re-reads them (the library spaces those out
+      // while a walk runs); a count that moved just updates the line above.
+      if (change === 'rows' && isPhotosFocusedRef.current) void fetchPhotosRef.current(false, false, false, true);
+    });
+  }, []);
+
   useEffect(() => {
     const completed = liveBackupProgress.completed;
     if (backupCompletedAdvanced(lastBackupCompletedRef.current, completed)) {
@@ -1115,16 +1162,19 @@ export default function PhotosScreen() {
   // A chip that is no longer offered (a source was removed) counts as All.
   const activeSourceKey = sourceChips.some((chip) => chip.key === sourceKey) ? sourceKey : ALL_SOURCES;
 
+  // ir-14 — sortByCreatedAtDesc parses each created_at once (N parses, not
+  // one pair per comparison).
   const visiblePhotos = useMemo(
-    () => photos
-      .filter((photo) => !optimisticallyTrashedIds.has(photo.id))
-      .filter((photo) => activeSourceKey === ALL_SOURCES || (sourceById.get(photo.id)?.includes(activeSourceKey) ?? false))
-      .filter((photo) => isVisibleMediaFile(photo, decryptedMimeTypes))
-      .map((photo) => {
-        const createdAt = localCreatedAtMap[photo.id];
-        return createdAt && createdAt !== photo.created_at ? { ...photo, created_at: createdAt } : photo;
-      })
-      .sort((a, b) => (parseCreatedAt(b.created_at)?.getTime() ?? 0) - (parseCreatedAt(a.created_at)?.getTime() ?? 0)),
+    () => sortByCreatedAtDesc(
+      photos
+        .filter((photo) => !optimisticallyTrashedIds.has(photo.id))
+        .filter((photo) => activeSourceKey === ALL_SOURCES || (sourceById.get(photo.id)?.includes(activeSourceKey) ?? false))
+        .filter((photo) => isVisibleMediaFile(photo, decryptedMimeTypes))
+        .map((photo) => {
+          const createdAt = localCreatedAtMap[photo.id];
+          return createdAt && createdAt !== photo.created_at ? { ...photo, created_at: createdAt } : photo;
+        }),
+    ),
     [activeSourceKey, decryptedMimeTypes, localCreatedAtMap, optimisticallyTrashedIds, photos, sourceById],
   );
 
@@ -1187,24 +1237,40 @@ export default function PhotosScreen() {
     setActivePhotoIds((prev) => (prev.size === 0 ? visibleIds : prev));
   }, [columns, flatPhotos, initialThumbnailIds, performanceStorageProfile]);
 
+  // ir-14 — these maps fill in many small steps while Photos opens; each
+  // step used to rebuild and re-send every grid item. The grid sees them
+  // after a trailing 250 ms quiet window (1 s at most). The photo list,
+  // groups and lock state are not delayed.
+  const gridFeed = useDebouncedSnapshot({
+    decryptedNames,
+    decryptedMimeTypes,
+    thumbnailUris,
+    photoKitAssetMap,
+  });
   const nativePhotoItems = useMemo<NativePhotoGridItem[]>(() => {
+    const {
+      decryptedNames: gridNames,
+      decryptedMimeTypes: gridMimeTypes,
+      thumbnailUris: gridThumbnailUris,
+      photoKitAssetMap: gridAssetMap,
+    } = gridFeed;
     const items: NativePhotoGridItem[] = [];
     let seed = 0;
     for (const group of groups) {
       for (const photo of group.data) {
-        const mimeType = decryptedMimeTypes[photo.id] ?? mediaMimeType(photo);
+        const mimeType = gridMimeTypes[photo.id] ?? mediaMimeType(photo);
         // Flow iOS-core issue 3 — the native cell loads the thumbnail itself
         // by file id, so a locked tile must be told to hide (not just handed
         // a null uri).
         const gated = lockAwareThumbnailFields(
           photo.id,
-          { thumbnailUri: thumbnailUris[photo.id], localAssetId: photoKitAssetMap.get(photo.id) },
+          { thumbnailUri: gridThumbnailUris[photo.id], localAssetId: gridAssetMap.get(photo.id) },
           lockedFileIds,
           lockStateReady,
         );
         items.push({
           id: photo.id,
-          displayName: decryptedNames[photo.id] ?? null,
+          displayName: gridNames[photo.id] ?? null,
           mimeType,
           monthKey: group.key,
           monthLabel: group.label,
@@ -1220,7 +1286,7 @@ export default function PhotosScreen() {
       }
     }
     return items;
-  }, [decryptedMimeTypes, decryptedNames, groups, lockStateReady, lockedFileIds, photoKitAssetMap, photosFolderId, thumbnailUris]);
+  }, [gridFeed, groups, lockStateReady, lockedFileIds, photosFolderId]);
   const selectedPhotos = useMemo(
     () => flatPhotos.filter((photo) => selectedIds.has(photo.id)),
     [flatPhotos, selectedIds],
@@ -1446,11 +1512,11 @@ export default function PhotosScreen() {
       Alert.alert('Unlock required', 'Unlock your vault before sharing photos.');
       return;
     }
-    const selectedSizeBytes = selectedPhotos.reduce((sum, photo) => sum + (photo.size_bytes ?? 0), 0);
-    if (selectedPhotos.length > 50 || selectedSizeBytes > 250_000_000) {
+    // ir-16: 150 MB total keeps every base64 string well under the Hermes string limit.
+    if (shareSelectionTooLarge(selectedPhotos)) {
       Alert.alert(
         'Too many photos',
-        'ZIP sharing currently supports up to 50 photos or 250 MB at once. Select fewer photos for this export.',
+        'ZIP sharing currently supports up to 50 photos or 150 MB at once. Select fewer photos for this export.',
       );
       return;
     }
@@ -1498,7 +1564,9 @@ export default function PhotosScreen() {
           photo.chunk_count,
           getMasterKeyHandleId(),
         );
-        const base64 = await FileSystem.readAsStringAsync(decryptedUri, {
+        // ir-16: each file is size-checked before its base64 read (size_bytes can be wrong or missing).
+        const base64 = await readBoundedString(decryptedUri, {
+          limitBytes: SHARE_ZIP_TOTAL_LIMIT_BYTES,
           encoding: FileSystem.EncodingType.Base64,
         });
         zip.file(zipName, base64, { base64: true, binary: true, compression: 'STORE' });
@@ -1521,7 +1589,12 @@ export default function PhotosScreen() {
       await FileSystem.deleteAsync(zipUri, { idempotent: true }).catch(() => {});
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
-      Alert.alert('Share failed', friendlyError(err));
+      Alert.alert(
+        'Share failed',
+        isFileTooLargeError(err)
+          ? 'A photo is too large for ZIP sharing (150 MB at once). Select fewer photos for this export.'
+          : friendlyError(err),
+      );
     } finally {
       setBulkAction(null);
       setBulkStatus(null);
@@ -2154,6 +2227,8 @@ export default function PhotosScreen() {
     );
   };
 
+  const listingNotice = photoListingNotice(listingStatus);
+
   const renderError = () => (
     <View style={styles.errorContainer}>
       <Ionicons name="cloud-offline-outline" size={48} color={c.ink3} />
@@ -2249,6 +2324,33 @@ export default function PhotosScreen() {
         </View>
 
         <DevicePhotosBanner />
+
+        {listingNotice ? (
+          <View
+            style={[styles.listingNotice, { backgroundColor: c.paper2, borderColor: c.line }]}
+            testID="photos-listing-notice"
+          >
+            {listingNotice.retry ? (
+              <Ionicons name="cloud-offline-outline" size={14} color={c.ink3} />
+            ) : (
+              <ActivityIndicator size="small" color={c.ink3} />
+            )}
+            <Text style={[styles.deviceBannerText, { color: c.ink2 }]} numberOfLines={2}>
+              {listingNotice.text}
+            </Text>
+            {listingNotice.retry ? (
+              <TouchableOpacity
+                onPress={() => fetchPhotos(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading your library"
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                testID="photos-listing-retry"
+              >
+                <Text style={[styles.deviceBannerHint, { color: c.amber }]}>Retry</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
 
         {sourceChips.length > 0 && !selectMode ? (
           <ScrollView
@@ -2583,6 +2685,17 @@ const styles = StyleSheet.create({
 
   // Device photos banner (top of screen, only when backup is enabled)
   deviceBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: spacing.lg,
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    gap: 8,
+  },
+  listingNotice: {
     flexDirection: 'row',
     alignItems: 'center',
     marginHorizontal: spacing.lg,

@@ -69,7 +69,6 @@ mock.module('expo-haptics', () => ({
   impactAsync: async () => {},
   ImpactFeedbackStyle: { Medium: 'medium' },
 }));
-mock.module('expo-screen-capture', () => ({ usePreventScreenCapture: () => {} }));
 mock.module('expo-clipboard', () => ({ setStringAsync: async () => {} }));
 
 let navGoBackCalls: unknown[][] = [];
