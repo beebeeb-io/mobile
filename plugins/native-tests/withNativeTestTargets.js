@@ -37,6 +37,7 @@ const CORE_VECTORS_KAT_TESTS = {
   linkRustFramework: true,
   groupChildren: [
     { path: '../targets/native-tests/CoreVectorsKATTests.swift', name: 'CoreVectorsKATTests.swift' },
+    { path: '../targets/native-tests/VersionSealBridgeV2Tests.swift', name: 'VersionSealBridgeV2Tests.swift' },
     {
       name: 'Vectors',
       files: [
@@ -46,6 +47,8 @@ const CORE_VECTORS_KAT_TESTS = {
   ],
   sources: [
     { path: '../targets/native-tests/CoreVectorsKATTests.swift', name: 'CoreVectorsKATTests.swift' },
+    // client-version-commitment 35: fromFile/forPush write v2 frames + sealed v2 name.
+    { path: '../targets/native-tests/VersionSealBridgeV2Tests.swift', name: 'VersionSealBridgeV2Tests.swift' },
     // Compiles the SAME production UniFFI Swift bindings the app links (task
     // 1382) — vendored/restored at ios/Beebeeb/beebeeb_uniffi.swift by
     // scripts/restore-vendored-ios.sh after every prebuild, exactly like the
