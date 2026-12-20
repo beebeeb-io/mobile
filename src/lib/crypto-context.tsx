@@ -33,6 +33,17 @@ import {
   storeKeyInKeychain,
   unwrapRequestPrivateWithHandle,
 } from '../../modules/beebeeb-crypto'
+// Straight from the file: modules/beebeeb-crypto/index.js (what Metro and the test runner load) does not re-export it.
+import {
+  openUploadEncryptor,
+  releaseUploadEncryptor,
+  sealRenameName as nativeSealRenameName,
+  sealThumbnail as nativeSealThumbnail,
+  uploadEncryptorFinish,
+  uploadEncryptorPushChunk,
+  uploadEncryptorSealName,
+} from '../../modules/beebeeb-crypto/src/VersionSeal'
+import { registerVersionedUploadCrypto, toVersionError, type VersionedUploadCrypto } from './versioned-upload-crypto'
 import type { BatchNameItem, BatchNameResult, EncryptedData, RequestKeypairResult } from '../../modules/beebeeb-crypto'
 import { setBackupEncryption, getKeepVaultUnlocked, resolveProtectedBackupsRoot } from '../services/BackupService'
 import { recordRuntimeTrace } from './runtime-trace'
@@ -670,6 +681,13 @@ interface CryptoContextValue {
    */
   getMasterKeyHandleId: () => number
   /**
+   * Rename: seal `newName` carrying the version, counter and pin of `currentNameEncrypted`.
+   * Rejects with VersionUnreadableError when the current name cannot be read; never a plain seal.
+   */
+  sealRenameName: (fileId: string, currentNameEncrypted: string, newName: string, mime: string | null) => Promise<string>
+  /** Seal a thumbnail for the pin the name records. Rejects with VersionUnreadableError like `sealRenameName`. */
+  sealThumbnail: (fileId: string, nameEncrypted: string, plaintext: Uint8Array) => Promise<Uint8Array>
+  /**
    * Derive the X25519 secret scalar from the master key handle.
    * Returns raw bytes needed for the X25519 shared secret computation
    * during share creation. Throws if vault is locked.
@@ -807,6 +825,7 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
       // for THIS instance (which cannot see disposedRef — it is a bare
       // module function) sees it has gone stale the next time it checks.
       bumpVaultGeneration()
+      registerVersionedUploadCrypto(null)
       void clearCachedMasterKey().catch(() => {})
       if (masterKeyHandleId.current != null) {
         void releaseHandle(masterKeyHandleId.current).catch(() => {})
@@ -1289,6 +1308,7 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
   }, [unlockAttempted])
 
   const lock = useCallback(() => {
+    registerVersionedUploadCrypto(null)
     clearPublishState()
     clearSharedKeys()
     void clearCachedMasterKey().catch(() => {})
@@ -1334,6 +1354,52 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
       if (state === 'active' && active && configured && isCurrentAccountEpoch(epoch)) void retryPending()
     })
     return () => { active = false; subscription?.remove(); clearPublishState(); clearSharedKeys() }
+  }, [isUnlocked])
+
+  // Version-commitment bridge (task 07): every call carries the vault handle; native resolves the key.
+  // The upload seam is registered while unlocked and cleared at lock; native releases its encryptors then too.
+  const sealRenameNameFn = useCallback(
+    async (fileId: string, currentNameEncrypted: string, newName: string, mime: string | null): Promise<string> => {
+      try {
+        return await nativeSealRenameName(requireHandleId(), fileId, currentNameEncrypted, newName, mime)
+      } catch (err) {
+        throw toVersionError(err)
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+  const sealThumbnailFn = useCallback(
+    async (fileId: string, nameEncrypted: string, plaintext: Uint8Array): Promise<Uint8Array> => {
+      try {
+        return await nativeSealThumbnail(requireHandleId(), fileId, nameEncrypted, plaintext)
+      } catch (err) {
+        throw toVersionError(err)
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+
+  useEffect(() => {
+    if (!isUnlocked) return
+    const mapped = async <T,>(call: () => Promise<T>): Promise<T> => {
+      try {
+        return await call()
+      } catch (err) {
+        throw toVersionError(err)
+      }
+    }
+    const versioned: VersionedUploadCrypto = {
+      open: args => mapped(() => openUploadEncryptor(requireHandleId(), args)),
+      pushChunk: (id, plaintext) => mapped(() => uploadEncryptorPushChunk(id, plaintext)),
+      sealName: (id, name, mime) => mapped(() => uploadEncryptorSealName(id, name, mime)),
+      finish: id => mapped(() => uploadEncryptorFinish(id)),
+      release: id => mapped(() => releaseUploadEncryptor(id)),
+    }
+    registerVersionedUploadCrypto(versioned)
+    return () => registerVersionedUploadCrypto(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isUnlocked])
 
   const encryptChunkFn = useCallback(
@@ -1646,6 +1712,8 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
         decryptNames: decryptNamesFn,
         getFileKeyBytes: getFileKeyBytesFn,
         getMasterKeyHandleId: getMasterKeyHandleIdFn,
+        sealRenameName: sealRenameNameFn,
+        sealThumbnail: sealThumbnailFn,
         deriveX25519PrivateFromHandle: deriveX25519PrivateFromHandleFn,
         getIndexKey: getIndexKeyFn,
         setBiometricRequirement: setBiometricRequirementFn,

@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - Native manual upload (task 1310)
 //
-// Encrypts a file straight from disk with the shared beebeeb-core
-// `ChunkEncryptorHandle.fromFile` and PUTs each `nonce || ciphertext || tag`
+// Encrypts a file straight from disk with the version-commitment encryptor opened by
+// `openUploadEncryptor` (key-based `fromFileWithFileKey`: frame 0 first, then the rest) and PUTs each `nonce || ciphertext || tag`
 // frame to the storage-v2 upload session — the same streaming primitive the
 // backup engine uses for videos. The JS side keeps the protocol bookkeeping
 // (session init, resume state, complete, encrypted-name patch); this class only
@@ -205,7 +205,8 @@ final class NativeManualUploader {
   private static let ratePause = ManualUploadRatePause()
 
   struct Request {
-    let masterKey: MasterKeyHandle
+    /// An open `VersionEncryptorRegistry` entry of the file-reading kind.
+    let encryptorId: String
     let fileId: String
     let inputPath: String
     let apiUrl: String
@@ -236,13 +237,14 @@ final class NativeManualUploader {
   }
 
   func upload(_ req: Request, progress: NativeUploadProgress) async throws -> [String: Any] {
-    let encryptor = try ChunkEncryptorHandle.fromFile(
-      masterKey: req.masterKey,
-      fileId: req.fileId,
-      inputPath: req.inputPath,
-      profile: Self.chunkProfile
-    )
-    let plan = try encryptor.chunkPlan()
+    let encryptor: VersionEncryptorEntry
+    do {
+      encryptor = try VersionEncryptorRegistry.shared.entry(req.encryptorId)
+      guard encryptor.readsFile else { throw VersionSealError.wrongState("encryptor does not read a file") }
+    } catch {
+      throw NativeUploadFailure(status: 0, code: "encryptor_required", message: error.localizedDescription)
+    }
+    let plan = (chunkSizeBytes: encryptor.chunkSizeBytes, chunkCount: encryptor.chunkCount)
     guard plan.chunkSizeBytes == req.chunkSizeBytes, plan.chunkCount == req.chunkCount else {
       throw NativeUploadFailure(
         status: 0,
@@ -254,6 +256,7 @@ final class NativeManualUploader {
     progress.setTotals(chunksTotal: Int(plan.chunkCount), bytesTotal: bytesTotal)
 
     let apiBase = req.apiUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    var frameZero: EncryptedChunkDto? = try encryptor.takeFrameZero()
     var bytesUploaded: Int64 = 0
     var chunksUploaded = Int(req.startChunkIndex)
     var cryptoPlainBytes: Int64 = 0
@@ -263,7 +266,11 @@ final class NativeManualUploader {
     while true {
       if progress.isCancelled { throw NativeUploadFailure.cancelled }
       let started = Date()
-      guard let chunk = try encryptor.nextChunk() else { break }
+      // Frame 0 was written at open (it fixed the version); it goes first, then the rest.
+      let chunk: EncryptedChunkDto
+      if let first = frameZero { chunk = first; frameZero = nil }
+      else if let next = try encryptor.nextChunk() { chunk = next }
+      else { break }
       if chunk.index < req.startChunkIndex {
         // Resume: these frames are already on the server. The encryptor has to
         // walk them anyway so `finish()` can run its integrity guard.
