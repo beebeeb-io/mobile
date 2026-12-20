@@ -314,6 +314,16 @@ final class ApiClient {
     return try UploadCompleteResponseDto.decode(data)
   }
 
+  /// `GET /api/v1/files/{id}`: the row as the server has it now.
+  func getFile(fileId: String, expectedUser: String?) async throws -> FileEntryDto {
+    let url = baseUrl.appendingPathComponent("/api/v1/files/\(fileId)")
+    let request = try authedRequest(url: url, method: "GET", expectedUser: expectedUser)
+    let (data, response) = try await session.data(for: request)
+    if responseStatus(response) == 404 { throw ApiError.itemUnavailable }
+    try validate(response, data)
+    return try JSONDecoder().decode(FileEntryDto.self, from: data)
+  }
+
   /// Patch encrypted metadata for a file. The server route accepts rename and
   /// move in the same request, which matches iOS Files edit semantics.
   func patchFile(fileId: String, nameEncrypted: String? = nil, parentId: String? = nil, expectedUser: String?) async throws -> FileEntryDto {

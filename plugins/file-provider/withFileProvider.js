@@ -62,6 +62,8 @@ const SOURCE_FILES = [
   // type 'CachedHandleIdentity'/'AccountMismatchDetection' in scope."
   'CachedHandleIdentity.swift',
   'AccountMismatchDetection.swift',
+  // client-version-commitment 41: a move reads the current name; also compiled by the native test bundle.
+  'MoveName.swift',
 ];
 // PlaintextStorageProtection.swift (pre-mortem 12 / task 0300) and
 // RuntimeTrace.swift (diagnostics, task 8170a56) live outside
