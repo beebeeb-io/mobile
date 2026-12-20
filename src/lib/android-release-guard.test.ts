@@ -181,6 +181,15 @@ describe('android-release-guard.sh (task 1943 M1 / S6, D15 amendment 2026-10-30)
     }
   });
 
+  test('cvc 08: the shipped pin is "unverified" and every pinned file hash is the current file', () => {
+    // Core bumped (cvc task 08): the files are re-pinned to the new binding, .so files and readers, but no
+    // Android verification run has happened, so the sentinel keeps every Android EAS build refused.
+    expect(scriptPin()).toBe('unverified');
+    for (const { rel, sha } of pinnedFiles()) {
+      expect({ rel, sha256: sha256(join(ROOT, MOD, rel)) }).toEqual({ rel, sha256: sha });
+    }
+  });
+
   test('android on a fully matching binding + readers is allowed with every profile', () => {
     withTree(() => {}, (script) => {
       for (const profile of PROFILES) {
