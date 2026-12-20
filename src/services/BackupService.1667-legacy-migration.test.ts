@@ -176,6 +176,7 @@ beforeEach(() => {
       if (name == null) throw new Error('decryption failed: ciphertext is invalid or key is wrong');
       return JSON.stringify({ name, mime_type: null });
     },
+    sealRenameName: async () => JSON.stringify({ nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'QUFBQUFBQUFBQUFBQUFBQUFBQUE=' }),
   });
 });
 
