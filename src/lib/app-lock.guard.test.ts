@@ -105,7 +105,7 @@ describe('lock screen', () => {
   test('the prominent Face ID control is labelled for VoiceOver', () => {
     const prominent = lockScreen.slice(lockScreen.indexOf('{/* Face ID button */}'), lockScreen.indexOf('{/* Footer */}'));
     expect(prominent).toContain('accessibilityRole="button"');
-    expect(prominent).toContain('accessibilityLabel="Try Face ID"');
+    expect(prominent).toContain('accessibilityLabel={tryUnlockLabel()}');
   });
 });
 

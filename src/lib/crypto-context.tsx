@@ -1162,9 +1162,9 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
             recordRuntimeTrace('vault.unlock.auth_surfaced', { source, reason: result.reason })
             const authMessage =
               result.reason === 'se_not_warm'
-                ? 'Secure Enclave is not ready. Tap Try Face ID to try again.'
+                ? Platform.OS === 'ios' ? 'Secure Enclave is not ready. Tap Try Face ID to try again.' : 'Secure storage is not ready. Tap Try again.'
                 : result.reason === 'auth_not_available'
-                ? 'Face ID is off for Beebeeb or unavailable. Turn it on in iOS Settings.'
+                ? Platform.OS === 'ios' ? 'Face ID is off for Beebeeb or unavailable. Turn it on in iOS Settings.' : 'Unlock is off for Beebeeb or unavailable. Turn it on in Settings.'
                 : result.reason === 'biometry_lockout'
                 ? 'Biometrics are locked — use your Beebeeb password to unlock'
                 : result.reason === 'auth_canceled'

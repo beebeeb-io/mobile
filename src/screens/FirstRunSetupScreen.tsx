@@ -1,8 +1,10 @@
+import { settingsAppName, tryUnlockLabel, lookToUnlockLabel, openSettingsLabel } from '../lib/device-copy';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
   Linking,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -65,14 +67,17 @@ function lockCopy(
 ): { name: string; button: string; sentence: string; icon: IconName; openSettings: boolean } {
   const biometric = state?.biometric ?? 'none';
   const indeterminate = state?.kind === 'indeterminate';
-  const name = indeterminate ? 'Face ID' : biometric === 'face' ? 'Face ID' : biometric === 'fingerprint' ? 'Touch ID' : 'iPhone passcode';
+  const ios = Platform.OS === 'ios';
+  const name = ios
+    ? indeterminate ? 'Face ID' : biometric === 'face' ? 'Face ID' : biometric === 'fingerprint' ? 'Touch ID' : 'iPhone passcode'
+    : biometric === 'face' ? 'face unlock' : biometric === 'fingerprint' ? 'fingerprint' : 'screen lock';
   const icon: IconName = indeterminate || biometric === 'face' ? 'scan-outline' : biometric === 'fingerprint' ? 'finger-print-outline' : 'keypad-outline';
   const openSettings = state?.openSettings === true;
   const setting = enabled ? 'App lock is on.' : 'App lock is off.';
   return {
     name,
-    button: openSettings ? 'Open iOS Settings' : indeterminate ? 'Try Face ID' : `Try ${name}`,
-    sentence: `${setting} ${state?.message ?? `Beebeeb uses ${name} or your iPhone passcode when it locks.`}`,
+    button: openSettings ? openSettingsLabel() : indeterminate ? tryUnlockLabel() : `Try ${name}`,
+    sentence: `${setting} ${state?.message ?? ios ? `Beebeeb uses ${name} or your iPhone passcode when it locks.` : `Beebeeb uses your ${name} when it locks.`}`,
     icon,
     openSettings,
   };
@@ -331,7 +336,7 @@ export default function FirstRunSetupScreen() {
       await setup.advance();
     } else {
       await setup.markRemaining(['notifications']);
-      setError('Notifications were not allowed. You can turn them on later in iOS Settings.');
+      setError(`Notifications were not allowed. You can turn them on later in ${settingsAppName()}.`);
     }
   });
 
@@ -361,7 +366,7 @@ export default function FirstRunSetupScreen() {
         <StepBody footer={<View />} insetsBottom={insets.bottom}>
           <View style={styles.loadingState} testID="first-run-lock-loading">
             <ActivityIndicator color={c.ink3} />
-            <Text style={[styles.subtitle, { color: c.ink3 }]}>Checking app lock on this iPhone…</Text>
+            <Text style={[styles.subtitle, { color: c.ink3 }]}>Checking app lock on this {Platform.OS === 'ios' ? 'iPhone' : 'phone'}…</Text>
           </View>
         </StepBody>
       );
@@ -412,7 +417,7 @@ export default function FirstRunSetupScreen() {
         )} insetsBottom={insets.bottom}>
           <Illustration icon="images-outline" colors={c} compact important />
           <Text style={[styles.title, { color: c.ink }]}>Photo access is off</Text>
-          <Text style={[styles.subtitle, { color: c.ink3 }]}>Allow Photos access in iOS Settings, then come back to turn on encrypted backup.</Text>
+          <Text style={[styles.subtitle, { color: c.ink3 }]}>Allow Photos access in {settingsAppName()}, then come back to turn on encrypted backup.</Text>
         </StepBody>
       );
     }
@@ -518,7 +523,7 @@ export default function FirstRunSetupScreen() {
             <Ionicons name="folder-open-outline" size={18} color={c.amberDeep} />
             <Text style={{ color: c.ink, fontWeight: '700' }}>Beebeeb</Text>
           </View>
-          <Text style={[styles.filesRow, { color: c.ink3 }]}>On My iPhone</Text>
+          <Text style={[styles.filesRow, { color: c.ink3 }]}>{Platform.OS === 'ios' ? 'On My iPhone' : 'On this phone'}</Text>
         </View>
       </View>
       <Text style={[styles.subtitle, { color: c.ink3 }]}>Your files show in the Files app under Browse, then Beebeeb.</Text>

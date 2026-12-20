@@ -1,3 +1,4 @@
+import { settingsAppName } from '../lib/device-copy';
 import { appVersion } from '../lib/app-version';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1309,7 +1310,7 @@ export default function SettingsScreen() {
       if (!granted) {
         Alert.alert(
           'Notifications disabled',
-          'Enable notifications for Beebeeb in iOS Settings to receive alerts.',
+          `Enable notifications for Beebeeb in ${settingsAppName()} to receive alerts.`,
         );
         return;
       }
@@ -1420,7 +1421,7 @@ export default function SettingsScreen() {
       if (!granted) {
         Alert.alert(
           'Contacts access needed',
-          'Enable contacts access for Beebeeb in iOS Settings to back them up.',
+          `Enable contacts access for Beebeeb in ${settingsAppName()} to back them up.`,
           [
             { text: 'Cancel', style: 'cancel' },
             {
@@ -1459,7 +1460,7 @@ export default function SettingsScreen() {
       if (!granted) {
         Alert.alert(
           'Calendar access needed',
-          'Enable calendar access for Beebeeb in iOS Settings to back it up.',
+          `Enable calendar access for Beebeeb in ${settingsAppName()} to back it up.`,
           [
             { text: 'Cancel', style: 'cancel' },
             {
@@ -1907,7 +1908,7 @@ export default function SettingsScreen() {
               testID="settings-first-run-reopen"
             >
               <Ionicons name="refresh-outline" size={18} color={c.ink3} />
-              <Text style={[typeScale.subhead, { color: c.ink2, flex: 1 }]}>Set up this iPhone again</Text>
+              <Text style={[typeScale.subhead, { color: c.ink2, flex: 1 }]}>Set up this {Platform.OS === 'ios' ? 'iPhone' : 'phone'} again</Text>
               <Ionicons name="chevron-forward" size={15} color={c.ink4} />
             </TouchableOpacity>
           </>
