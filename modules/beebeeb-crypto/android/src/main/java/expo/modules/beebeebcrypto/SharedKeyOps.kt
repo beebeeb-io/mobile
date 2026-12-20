@@ -75,6 +75,20 @@ object SharedKeyOps {
     return if (table != null) SharedKeyAccess(table, false) { it.close() }
       else SharedKeyAccess(master.deriveFileKey(fileId.toByteArray(Charsets.UTF_8)), true) { it.close() }
   }
+  // The metadata is always the decrypted record of the file's own sealed name (pin, version id,
+  // commitment), never HTTP format headers and never a record built by hand.
+  fun previewMetadata(master: MasterKeyHandle, fileId: String, nameEncrypted: String,
+    registry: SharedKeyRegistry<FileKeyHandle> = this.registry): NameMetadataDto {
+    val key = registry.file(fileId)
+    return if (key != null) key.decryptFileMetadata(nameEncrypted)
+      else master.decryptFileMetadata(fileId, nameEncrypted)
+  }
+  fun chunkDecryptor(master: MasterKeyHandle, fileId: String, metadata: NameMetadataDto,
+    registry: SharedKeyRegistry<FileKeyHandle> = this.registry): ChunkDecryptorHandle {
+    val key = registry.file(fileId)
+    return if (key != null) ChunkDecryptorHandle.forPushWithFileKeyHandle(key, fileId, metadata)
+      else ChunkDecryptorHandle.forPush(master, fileId, metadata)
+  }
   fun mintLink(master: MasterKeyHandle, folderId: Int, token: String, passphrase: String?, shareId: String,
     registry: SharedKeyRegistry<FileKeyHandle> = this.registry): FolderLinkMintNative {
     val key = folder(folderId, registry).handle
