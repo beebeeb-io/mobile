@@ -110,7 +110,7 @@ import {
 } from '../lib/file-provider-mount';
 import { useAuth } from '../lib/auth';
 import { encryptedUpload, generateFileId } from '../lib/encrypted-upload';
-import { uploadReplacingOrAdding, readCurrentNameEncrypted } from '../lib/replace-or-add';
+import { uploadReplacingOrAdding, readCurrentNameEncrypted, sealRenameFromFresh } from '../lib/replace-or-add';
 import { buildAddMenuActions, NEW_FILE_ACTION_ID } from '../lib/new-document';
 import { createNewDocumentFile, decryptFolderNames, previewParamsForNewDocument } from '../lib/create-new-document';
 import { abandonTextFileUpload } from '../lib/text-file-save';
@@ -4423,8 +4423,8 @@ export default function FilesScreen() {
               if (!next || next === name) return;
               try {
                 // Client-version-commitment (task 14): the context seals the new name against the
-                // row's CURRENT sealed name (owned and shared-folder items alike).
-                const nameEncrypted = await sealRenameName(item.id, item.name_encrypted, next, mimeTypeFor(item));
+                // row's CURRENT sealed name, read fresh (a list copy can be stale; owned and shared-folder items alike).
+                const nameEncrypted = await sealRenameFromFresh(item.id, (id, current) => sealRenameName(id, current, next, mimeTypeFor(item)));
                 await renameFile(item.id, nameEncrypted);
                 // R13 — mirror the rename into the sync tree so a focus /
                 // treeVersion re-derive doesn't flash the old name before the

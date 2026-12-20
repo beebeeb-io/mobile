@@ -42,9 +42,9 @@ import {
   moveFile,
   renameFile,
   trashFiles,
+  getFile,
   type FileEntry,
-} from '../lib/api';
-import { FILE_INDEX_REVALIDATE_MS, loadFileIndex } from '../lib/file-index-loader';
+} from '../lib/api';import { FILE_INDEX_REVALIDATE_MS, loadFileIndex } from '../lib/file-index-loader';
 import {
   accountEpoch,
   isCurrentAccountEpoch,
@@ -379,7 +379,7 @@ async function sealFileRename(entry: FileEntry, newName: string, mime: string | 
     return null;
   }
   try {
-    return await seal(entry.id, entry.name_encrypted, newName, mime);
+    return await seal(entry.id, (await getFile(entry.id)).name_encrypted, newName, mime);
   } catch (err) {
     if (err instanceof VersionUnreadableError) {
       console.warn('[BackupService] rename skipped: current name unreadable');

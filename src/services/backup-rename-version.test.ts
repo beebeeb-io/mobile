@@ -14,6 +14,9 @@ type Entry = {
 };
 const listings = new Map<string, Entry[]>();
 const readable = new Map<string, string>();
+const freshName = new Map<string, string>();
+let freshFail = false;
+const listedName = JSON.stringify({ nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'QUFBQUFBQUFBQUFBQUFBQUFBQUE=' });
 const renames: Array<{ id: string; nameEncrypted: string }> = [];
 const created: Array<{ id: string }> = [];
 
@@ -62,6 +65,7 @@ mock.module('../lib/api', () => ({
   renameFile: async (id: string, nameEncrypted: string) => { renames.push({ id, nameEncrypted }); },
   trashFiles: async () => {},
   getFileIndex: async () => ({ changed: false }),
+  getFile: async (id: string) => { if (freshFail) throw new Error('offline'); return { name_encrypted: freshName.get(id) ?? listedName }; },
 }));
 // Task 1959: the reconcile reads the index through file-index-loader, whose
 // cache module writes to the documents directory — keep it in memory here.
@@ -128,7 +132,7 @@ function tree(contactsChildren: Entry[]) {
 }
 
 beforeEach(() => {
-  listings.clear(); readable.clear(); renames.length = 0; legacyBare.clear(); sealCalls.length = 0; created.length = 0; secure.clear();
+  freshName.clear(); freshFail = false; listings.clear(); readable.clear(); renames.length = 0; legacyBare.clear(); sealCalls.length = 0; created.length = 0; secure.clear();
   sealImpl = async () => 'SEALED-ENVELOPE';
   setBackupEncryption({
     encryptChunkFn: async () => ({ nonce: new Uint8Array(12), ciphertext: new Uint8Array(16) }),
@@ -165,6 +169,26 @@ describe('cvc 16 — backup renames carry the version commitment', () => {
     expect(sealCalls[0].current).toBe(enc);
     expect(sealCalls[0].name).toBe('contacts.vcf');
     expect(renames).toEqual([{ id: 'vcf-1', nameEncrypted: 'SEALED-ENVELOPE' }]);
+  });
+
+  test('seals from the freshly read name, not the stale list copy', async () => {
+    tree([sealed('vcf-1', 'con', false)]);
+    legacyBare.add('vcf-1');
+    readable.set('vcf-1', 'contacts.vcf');
+    freshName.set('vcf-1', 'FRESH-NAME-NEWER-COUNTER');
+    await ensureBackupFolders('contacts');
+    expect(sealCalls).toHaveLength(1);
+    expect(sealCalls[0].current).toBe('FRESH-NAME-NEWER-COUNTER');
+  });
+
+  test('a failed fresh read sends no rename PATCH', async () => {
+    tree([sealed('vcf-1', 'con', false)]);
+    legacyBare.add('vcf-1');
+    readable.set('vcf-1', 'contacts.vcf');
+    freshFail = true;
+    await ensureBackupFolders('contacts').catch(() => {});
+    expect(sealCalls).toEqual([]);
+    expect(renames.filter((r) => r.id === 'vcf-1')).toEqual([]);
   });
 
   test('a folder name stays a plain seal (no sealRenameName)', async () => {

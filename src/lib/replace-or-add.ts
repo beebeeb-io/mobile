@@ -21,6 +21,19 @@ export async function readCurrentNameEncrypted(
   return (await readRow(fileId)).name_encrypted;
 }
 
+/**
+ * Rename seal against the CURRENT sealed name (read fresh), never a list copy: the server's rename only
+ * checks the header, so a stale name would publish an old version's id and counter. A failed read throws
+ * before anything is sealed or sent.
+ */
+export async function sealRenameFromFresh(
+  fileId: string,
+  seal: (fileId: string, currentNameEncrypted: string) => Promise<string>,
+  readRow?: (id: string) => Promise<{ name_encrypted: string }>,
+): Promise<string> {
+  return seal(fileId, await readCurrentNameEncrypted(fileId, readRow));
+}
+
 export async function replaceOrAdd<T>(params: {
   existingId: string;
   mint: () => Promise<string>;

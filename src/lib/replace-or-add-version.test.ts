@@ -14,7 +14,24 @@ class UploadInitRefusedError extends ApiError {
 }
 mock.module('./api', () => ({ ApiError, UploadInitRefusedError, getFile: async () => ({ name_encrypted: 'unused' }) }))
 
-const { uploadReplacingOrAdding } = await import('./replace-or-add')
+const { uploadReplacingOrAdding, sealRenameFromFresh } = await import('./replace-or-add')
+
+describe('rename seals against the fresh name, not the list copy', () => {
+  test('the name read now (newer counter) is what gets sealed', async () => {
+    const seal = mock(async (_id: string, current: string) => 'SEALED(' + current + ')')
+    const out = await sealRenameFromFresh('f1', seal, async () => ({ name_encrypted: 'FRESH-v2' }))
+    expect(seal).toHaveBeenCalledWith('f1', 'FRESH-v2')
+    expect(out).toBe('SEALED(FRESH-v2)')
+  })
+  test('a failed fresh read seals nothing, so no rename PATCH follows', async () => {
+    const seal = mock(async () => 'x')
+    const patch = mock(async () => {})
+    const rename = async () => { patch(await sealRenameFromFresh('f1', seal, async () => { throw new Error('offline') })) }
+    await expect(rename()).rejects.toThrow('offline')
+    expect(seal).not.toHaveBeenCalled()
+    expect(patch).not.toHaveBeenCalled()
+  })
+})
 
 describe('overwrite passes the freshly read current name', () => {
   test('the name read now, not the list copy, and the file id go to the upload', async () => {
@@ -58,7 +75,8 @@ describe('rename seals through the context', () => {
   const start = src.indexOf('const promptRename = () => {')
   const body = src.slice(start, src.indexOf('const promptMove', start))
   test('promptRename calls sealRenameName with the row id and current sealed name, never encryptMetadata', () => {
-    expect(body).toContain('sealRenameName(item.id, item.name_encrypted, next, mimeTypeFor(item))')
+    expect(body).toContain('sealRenameFromFresh(item.id, (id, current) => sealRenameName(id, current, next, mimeTypeFor(item)))')
+    expect(body).not.toContain('item.name_encrypted, next')
     expect(body).not.toContain('encryptMetadata')
   })
 })
