@@ -180,3 +180,15 @@ dependencies {
         implementation jscFlavor
     }
 }
+
+// Android release guard (D15): refuse assembleRelease/bundleRelease unless the Android-verified pins hold.
+// Same script the EAS pre-install hook runs; outside EAS the platform comes from the argument.
+tasks.register('androidReleaseGuard', Exec) {
+    workingDir rootProject.projectDir.parentFile
+    commandLine 'bash', 'scripts/android-release-guard.sh', 'android'
+}
+tasks.configureEach { t ->
+    if (t.name == 'preReleaseBuild') {
+        t.dependsOn 'androidReleaseGuard'
+    }
+}
