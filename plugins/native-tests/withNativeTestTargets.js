@@ -37,6 +37,8 @@ const CORE_VECTORS_KAT_TESTS = {
   linkRustFramework: true,
   groupChildren: [
     { path: '../targets/native-tests/CoreVectorsKATTests.swift', name: 'CoreVectorsKATTests.swift' },
+    { path: '../targets/native-tests/VersionSealBridgeV2Tests.swift', name: 'VersionSealBridgeV2Tests.swift' },
+    { path: '../targets/native-tests/MoveNameTests.swift', name: 'MoveNameTests.swift' },
     {
       name: 'Vectors',
       files: [
@@ -46,11 +48,18 @@ const CORE_VECTORS_KAT_TESTS = {
   ],
   sources: [
     { path: '../targets/native-tests/CoreVectorsKATTests.swift', name: 'CoreVectorsKATTests.swift' },
+    // client-version-commitment 35: fromFile/forPush write v2 frames + sealed v2 name.
+    { path: '../targets/native-tests/VersionSealBridgeV2Tests.swift', name: 'VersionSealBridgeV2Tests.swift' },
+    { path: '../targets/native-tests/MoveNameTests.swift', name: 'MoveNameTests.swift' },
+    { path: '../targets/file-provider/MoveName.swift', name: 'MoveName.swift' },
     // Compiles the SAME production UniFFI Swift bindings the app links (task
     // 1382) — vendored/restored at ios/Beebeeb/beebeeb_uniffi.swift by
     // scripts/restore-vendored-ios.sh after every prebuild, exactly like the
     // app target and every extension target that links the Rust core.
     { path: 'Beebeeb/beebeeb_uniffi.swift', name: 'beebeeb_uniffi.swift' },
+    // Key lookup the KAT drives (SharedKeyOps.fileKey/previewMetadata, registry + entry types).
+    { path: '../modules/beebeeb-crypto/ios/SharedKeyOps.swift', name: 'SharedKeyOps.swift' },
+    { path: '../modules/beebeeb-crypto/ios/SharedKeyRegistry.swift', name: 'SharedKeyRegistry.swift' },
   ],
   resources: [
     { path: '../targets/native-tests/Vectors/core-vectors.json', name: 'core-vectors.json' },

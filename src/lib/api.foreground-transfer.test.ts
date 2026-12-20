@@ -7,6 +7,9 @@
  * running. Every other caller keeps today's default (no `sessionType` sent).
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const store = new Map<string, string>();
 let fetchQueue: Array<() => Promise<Response>> = [];
@@ -73,11 +76,10 @@ async function runUpload(foregroundTransfer: boolean | undefined) {
   const { uploadEncryptedChunked } = await import(`./api?fgTest=${Math.random()}`);
   return uploadEncryptedChunked({
     fileId: 'F',
-    nameEncrypted: 'n',
-    v2InitNameEncrypted: 'n',
+    version: TEST_VERSION,
     plaintextSizeBytes: 5,
     versionReplace: { fileId: 'F', baseVersionNumber: 2 },
-    readEncryptedChunk: async () => new Uint8Array(33),
+    readPlainChunk: async () => new Uint8Array(33),
     ...(foregroundTransfer === undefined ? {} : { foregroundTransfer }),
   });
 }

@@ -81,6 +81,8 @@ internal object VideoStreamer {
     outputUri: String,
     declaredSizeBytes: Long?,
     declaredChunkCount: Int?,
+    /** The file's own sealed-name record (pin, version id, commitment); never built by hand. */
+    metadata: uniffi.beebeeb_uniffi.NameMetadataDto,
     cacheDir: File,
     clientVersion: String,
     progress: PreviewDownloadProgress,
@@ -109,6 +111,7 @@ internal object VideoStreamer {
       progress = progress,
       onTerminal = onTerminal,
       masterKey = master,
+      metadata = metadata,
     )
     progress.onCancelExtra = { session.cancelFromProgress() }
     try {
@@ -224,6 +227,7 @@ internal class VideoStreamSession(
   private val progress: PreviewDownloadProgress,
   private val onTerminal: () -> Unit,
   private val masterKey: uniffi.beebeeb_uniffi.MasterKeyHandle,
+  private val metadata: uniffi.beebeeb_uniffi.NameMetadataDto,
 ) {
   private val complete = AtomicBoolean(false)
   private val cancelled = AtomicBoolean(false)
@@ -488,15 +492,9 @@ internal class VideoStreamSession(
         keyAccess = SharedKeyOps.borrowFileKey(masterKey, fileId)
         fileKey = keyAccess!!.handle
       }
-      val windowSize = VideoChunkMath.windowSize(index, count, chunkSize, size)
-      val window = ByteArray(windowSize.toInt())
-      RandomAccessFile(encFile, "r").use { raf ->
-        raf.seek(VideoChunkMath.encOffset(index, count, chunkSize))
-        raf.readFully(window)
-      }
-      val nonce = window.copyOfRange(0, VideoChunkMath.NONCE_BYTES)
-      val ciphertext = window.copyOfRange(VideoChunkMath.NONCE_BYTES, window.size)
-      val plaintext = fileKey!!.decryptChunk(nonce, ciphertext)
+      val plaintext = PinnedFrames.decryptStreamChunk(
+        encFile, index, count, chunkSize, size, PinnedFrames.opener(fileKey!!, fileId, metadata),
+      )
       RandomAccessFile(plainTmpFile, "rw").use { raf ->
         raf.seek(VideoChunkMath.plainOffset(index, count, chunkSize))
         raf.write(plaintext)

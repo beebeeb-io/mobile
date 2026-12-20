@@ -669,6 +669,29 @@ export async function handleDecryptChunk(
 }
 
 /**
+ * Decrypt one content frame (`nonce || ciphertext || tag`) of a file through core's pinned reader:
+ * the file's own sealed name (`nameEncrypted`) gives the chunk format, version id and commitment,
+ * so a v2 file opens. Use for file CONTENT; `handleDecryptChunk` stays for key wraps and other
+ * non-content AEAD. A native build without the pinned function (iOS today) falls back to the raw
+ * chunk read, which opens v1 only.
+ */
+export async function handleDecryptChunkPinned(
+  handleId: number,
+  fileId: string,
+  nameEncrypted: string,
+  index: number,
+  isLast: boolean,
+  frame: Uint8Array,
+): Promise<Uint8Array> {
+  if (typeof BeebeebCryptoModule.handleDecryptChunkPinned !== 'function') {
+    return handleDecryptChunk(handleId, fileId, frame.slice(0, 12), frame.slice(12))
+  }
+  return coerceBytes(
+    await BeebeebCryptoModule.handleDecryptChunkPinned(handleId, fileId, nameEncrypted, index, isLast, frame),
+  )
+}
+
+/**
  * Encrypt file metadata using the master key handle.
  */
 export async function handleEncryptMetadata(
@@ -2139,13 +2162,15 @@ export async function getBackupProgress(): Promise<NativeBackupProgress> {
  *   body       — nonce(12) || ciphertext || tag(16) per chunk, concatenated
  *   chunkSize  — plaintext bytes per chunk (last is remainder)
  *   outputPath — absolute device filesystem path; Rust appends, returns bytes
+ *   fileId, nameEncrypted — the file's own sealed name: core binds frames to the file id and
+ *                the version metadata decrypted from it (v2 opens only as its commitment names)
  */
 export const decryptContiguousToFile:
-  | ((fileKey: Uint8Array, body: Uint8Array, chunkSize: number, outputPath: string) => Promise<number>)
+  | ((fileKey: Uint8Array, body: Uint8Array, chunkSize: number, outputPath: string, fileId: string, nameEncrypted: string) => Promise<number>)
   | undefined =
   typeof BeebeebCryptoModule.decryptContiguousToFile === 'function'
-    ? (fileKey, body, chunkSize, outputPath) =>
-        BeebeebCryptoModule.decryptContiguousToFile(fileKey, body, chunkSize, outputPath) as Promise<number>
+    ? (fileKey, body, chunkSize, outputPath, fileId, nameEncrypted) =>
+        BeebeebCryptoModule.decryptContiguousToFile(fileKey, body, chunkSize, outputPath, fileId, nameEncrypted) as Promise<number>
     : undefined
 
 /**
@@ -2170,6 +2195,8 @@ export const decryptLocalFileNative:
       originalSize: number
       requestId: string
       fileId?: string
+      /** The file's sealed name: gives the pin so v2 frames open through core's reader. */
+      nameEncrypted?: string
       signal?: AbortSignal
     }) => Promise<{ outputPath: string; outputUri: string; plaintextSize: number; chunksDecrypted: number }>)
   | undefined =
@@ -2599,6 +2626,8 @@ export interface NativeUploadChunksParams {
   chunkSizeBytes: number
   chunkCount: number
   startChunkIndex: number
+  /** Id of the encryptor that wrote the upload's sealed name; used from wave 3, no behaviour now. */
+  encryptorId?: string
 }
 
 export interface NativeUploadChunksResult {

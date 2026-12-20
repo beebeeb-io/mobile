@@ -41,22 +41,24 @@ __p="${EAS_BUILD_PLATFORM:-}"; [ -n "${!EAS_BUILD*}" ] || __p="${1:-}"; __p="$(p
 set -euo pipefail
 
 # --- Android-verified pins: move ONLY in a reviewed PR that records Android verification (M7) -----------
-# c08defc is GRANDFATHERED: it is the binding Android shipped through internal testing up to versionCode 10,
-# before M7 existed; it was not M7-measured. The M7 PR replaces it with a measured revision.
-ANDROID_VERIFIED_CORE_REV="c08defc70c35428926be6784d18ff091be6d004c"
+# Core bumped to aceab719 (cvc task 08): the binding, both .so files and the readers are re-pinned to the new
+# files, but NO Android verification run has happened on them, so the pin is the "unverified" sentinel and every
+# Android EAS build stays refused (Decisions 2026-12-19). The Android verification run sets the real revision.
+ANDROID_VERIFIED_CORE_REV="unverified"
 # "<path under modules/beebeeb-crypto> <sha256>", one per line.
 ANDROID_VERIFIED_FILES="
-android/src/main/java/uniffi/beebeeb_uniffi/beebeeb_uniffi.kt 042176240f99e9444a6f3a09ca6132290bf988a74be97a96f518d7fa759d38e3
-android/src/main/jniLibs/arm64-v8a/libbeebeeb_uniffi.so 44a3c481542e952025ae8433ffd8fba0c7c6985432f0bcc7031f058c9c985202
-android/src/main/jniLibs/x86_64/libbeebeeb_uniffi.so c7a70b2392fefb82fdd9ef0f09426a19c61a50211976f03123e1f348cfe888bd
-android/src/main/java/expo/modules/beebeebcrypto/BeebeebCryptoModule.kt 838e4a5d8b1897f778403a1584f51b83a5dce8fb1bba8c9af61d39a78dbfe094
-android/src/main/java/expo/modules/beebeebcrypto/VideoStreamer.kt e51bc23e5ecf28001dc19e3ef358bdec821fe63970d2f6745276a61b57f71cf5
+android/src/main/java/uniffi/beebeeb_uniffi/beebeeb_uniffi.kt 84433ec9da2772097ee991fba9d442d9560b128ef05d8a5fbfa5c84df7476b73
+android/src/main/jniLibs/arm64-v8a/libbeebeeb_uniffi.so df2cf237616db1a261b005d0af3fa4ffc61168da7a9aa04ec657ad4aff363f38
+android/src/main/jniLibs/x86_64/libbeebeeb_uniffi.so 874bf6f2e252ff2ce60fd44b487e20e04eb45f89bd11dbec3a6845f2945aac72
+android/src/main/java/expo/modules/beebeebcrypto/BeebeebCryptoModule.kt e009fbcc48988e4bf35ce1ce2db2e8805def7773bad9139ad616fd95815cca9e
+android/src/main/java/expo/modules/beebeebcrypto/VideoStreamer.kt 7bbf742acf1b829915263c92febabb5d87e96924aa39e5ca55893fbfb311f540
 android/src/main/java/expo/modules/beebeebcrypto/VideoChunkMath.kt b20937abdbe00416f22845bf5c6ce6894e860bdfba3342bea77d86093ba2edf3
 android/src/main/java/expo/modules/beebeebcrypto/PreviewDownloadProgress.kt ab17d5fe4c1e58700609db24998ea41ed9828601b0ad46c116d11b6db627b8dd
-android/src/main/java/expo/modules/beebeebcrypto/SharedKeyOps.kt 8701b3d6b07a5bc96c11fa6a39cdc5b8ae64b7a16d52e301e8f64475e5c32cf9
+android/src/main/java/expo/modules/beebeebcrypto/SharedKeyOps.kt ad59800e4aa101b9fe40c692dd1a68104aa67378ce07f7155d25194873f405fb
 android/src/main/java/expo/modules/beebeebcrypto/SharedKeyRegistry.kt 714b8dfea48a7960784ce0cfec5ee68866163321a462945288ca39d699515427
 android/src/main/java/expo/modules/beebeebcrypto/BeebeebCryptoHandleRegistry.kt 6534d83e1d453ac26a72139e208fa4ea823236f187ade8739ca3d8aa31e69c4b
-android/src/main/java/expo/modules/beebeebcrypto/NativeManualUploader.kt 3d2a1ca9e2a1bcf241d3ddd4e81e2e6524e23ad2f6d65d45803b7209e09b7b7f
+android/src/main/java/expo/modules/beebeebcrypto/NativeManualUploader.kt 98d785cdf7da7195f81ab046d11d538ab9d26aa05d10e76961dc8113b903968c
+android/src/main/java/expo/modules/beebeebcrypto/VersionSealBridge.kt ded13d331c23571b10bebb3dc8a20bbd553bec00fb8a0a8b3fc62764722a7c52
 "
 # ----------------------------------------------------------------------------------------------------------
 

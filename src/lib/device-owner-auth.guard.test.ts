@@ -47,5 +47,5 @@ test('successful unlock dismisses the lock before optional post-unlock housekeep
 test('an indeterminate probe keeps the wizard CTA Face-first', () => {
   const wizard = readFileSync(join(import.meta.dir, '../screens/FirstRunSetupScreen.tsx'), 'utf8');
   expect(wizard).toContain("state?.kind === 'indeterminate'");
-  expect(wizard).toContain("indeterminate ? 'Try Face ID'");
+  expect(wizard).toContain('indeterminate ? tryUnlockLabel()');
 });

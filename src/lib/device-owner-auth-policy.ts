@@ -60,11 +60,14 @@ export interface DeviceOwnerAuthOptions {
   disableDeviceFallback: boolean;
 }
 
-export function deviceOwnerAuthOptions(promptMessage: string): DeviceOwnerAuthOptions {
+/** Copy is iOS-worded by default; pass Platform.OS from callers for Android wording. */
+const isIos = (os: string): boolean => os === 'ios';
+
+export function deviceOwnerAuthOptions(promptMessage: string, os: string = 'ios'): DeviceOwnerAuthOptions {
   return {
     promptMessage,
     cancelLabel: 'Cancel',
-    fallbackLabel: 'Use iPhone passcode',
+    fallbackLabel: isIos(os) ? 'Use iPhone passcode' : 'Use screen lock',
     disableDeviceFallback: false,
   };
 }
@@ -74,13 +77,15 @@ export function deviceOwnerAuthOptions(promptMessage: string): DeviceOwnerAuthOp
  * native device-owner policy available and avoid false Settings guidance;
  * the interactive OS result remains authoritative.
  */
-export function indeterminateDeviceOwnerAuthState(): DeviceOwnerAuthState {
+export function indeterminateDeviceOwnerAuthState(os: string = 'ios'): DeviceOwnerAuthState {
   return {
     kind: 'indeterminate',
     biometric: 'none',
     canAuthenticate: true,
     openSettings: false,
-    message: 'Check Face ID or your iPhone passcode to continue.',
+    message: isIos(os)
+      ? 'Check Face ID or your iPhone passcode to continue.'
+      : 'Use your fingerprint, face or screen lock to continue.',
   };
 }
 
@@ -99,9 +104,15 @@ export function deviceOwnerAuthErrorPlan(error: DeviceOwnerAuthError): DeviceOwn
 function biometricState(
   biometric: Exclude<DeviceBiometric, 'none'>,
   suffix: 'on' | 'check' | 'off' | 'not-enrolled' | 'locked',
+  os: string = 'ios',
 ): DeviceOwnerAuthState {
   const face = biometric === 'face';
-  const name = face ? 'Face ID' : 'Touch ID';
+  const ios = isIos(os);
+  // `name` leads a sentence, `mid` sits inside one.
+  const name = ios ? (face ? 'Face ID' : 'Touch ID') : face ? 'Face unlock' : 'Fingerprint unlock';
+  const mid = ios ? name : name.toLowerCase();
+  const passcode = ios ? 'iPhone passcode' : 'screen lock';
+  const settings = ios ? 'iOS Settings' : 'Android Settings';
   const kind = `${face ? 'face-id' : 'touch-id'}-${suffix}` as DeviceOwnerAuthStateKind;
   if (suffix === 'on') {
     return {
@@ -109,7 +120,7 @@ function biometricState(
       biometric,
       canAuthenticate: true,
       openSettings: false,
-      message: `${name} is on for Beebeeb. Your iPhone passcode is available after ${name} does not match.`,
+      message: `${name} is on for Beebeeb. Your ${passcode} is available after ${mid} does not match.`,
     };
   }
   if (suffix === 'check') {
@@ -118,7 +129,7 @@ function biometricState(
       biometric,
       canAuthenticate: true,
       openSettings: false,
-      message: `Check ${name} now. If it is off for Beebeeb, iOS Settings can turn it back on.`,
+      message: `Check ${mid} now. If it is off for Beebeeb, ${settings} can turn it back on.`,
     };
   }
   if (suffix === 'locked') {
@@ -127,7 +138,7 @@ function biometricState(
       biometric,
       canAuthenticate: true,
       openSettings: false,
-      message: `${name} is temporarily locked. Use your iPhone passcode once, then try again.`,
+      message: `${name} is temporarily locked. Use your ${passcode} once, then try again.`,
     };
   }
   if (suffix === 'not-enrolled') {
@@ -136,7 +147,7 @@ function biometricState(
       biometric,
       canAuthenticate: false,
       openSettings: true,
-      message: `Set up ${name} in iOS Settings, then come back to Beebeeb.`,
+      message: `Set up ${mid} in ${settings}, then come back to Beebeeb.`,
     };
   }
   return {
@@ -144,11 +155,11 @@ function biometricState(
     biometric,
     canAuthenticate: false,
     openSettings: true,
-    message: `${name} is off for Beebeeb or unavailable. Turn it on in iOS Settings.`,
+    message: `${name} is off for Beebeeb or unavailable. Turn it on in ${settings}.`,
   };
 }
 
-export function deviceOwnerAuthState(signals: DeviceOwnerAuthSignals): DeviceOwnerAuthState {
+export function deviceOwnerAuthState(signals: DeviceOwnerAuthSignals, os: string = 'ios'): DeviceOwnerAuthState {
   const { biometric, hardwareAvailable, security, enrolled, hasAttempted, lastError } = signals;
   if (lastError === 'passcode_not_set') {
     return {
@@ -156,20 +167,22 @@ export function deviceOwnerAuthState(signals: DeviceOwnerAuthSignals): DeviceOwn
       biometric,
       canAuthenticate: false,
       openSettings: true,
-      message: 'Set an iPhone passcode in iOS Settings, then come back to Beebeeb.',
+      message: isIos(os)
+        ? 'Set an iPhone passcode in iOS Settings, then come back to Beebeeb.'
+        : 'Set a screen lock in Android Settings, then come back to Beebeeb.',
     };
   }
   if (biometric !== 'none') {
     if (lastError === 'not_available' || lastError === 'missing_usage_description') {
-      return biometricState(biometric, 'off');
+      return biometricState(biometric, 'off', os);
     }
-    if (lastError === 'not_enrolled') return biometricState(biometric, 'not-enrolled');
-    if (lastError === 'lockout') return biometricState(biometric, 'locked');
-    if (!hardwareAvailable) return biometricState(biometric, 'off');
-    if (!enrolled) return biometricState(biometric, 'not-enrolled');
-    if (biometric === 'face' && hasAttempted === false) return biometricState(biometric, 'check');
-    if (security === 'biometric' && enrolled) return biometricState(biometric, 'on');
-    return biometricState(biometric, 'locked');
+    if (lastError === 'not_enrolled') return biometricState(biometric, 'not-enrolled', os);
+    if (lastError === 'lockout') return biometricState(biometric, 'locked', os);
+    if (!hardwareAvailable) return biometricState(biometric, 'off', os);
+    if (!enrolled) return biometricState(biometric, 'not-enrolled', os);
+    if (biometric === 'face' && hasAttempted === false) return biometricState(biometric, 'check', os);
+    if (security === 'biometric' && enrolled) return biometricState(biometric, 'on', os);
+    return biometricState(biometric, 'locked', os);
   }
   if (security === 'passcode' || security === 'biometric') {
     return {
@@ -177,7 +190,9 @@ export function deviceOwnerAuthState(signals: DeviceOwnerAuthSignals): DeviceOwn
       biometric,
       canAuthenticate: true,
       openSettings: false,
-      message: 'Your iPhone passcode protects Beebeeb on this device.',
+      message: isIos(os)
+        ? 'Your iPhone passcode protects Beebeeb on this device.'
+        : 'Your screen lock protects Beebeeb on this device.',
     };
   }
   return {
@@ -185,6 +200,8 @@ export function deviceOwnerAuthState(signals: DeviceOwnerAuthSignals): DeviceOwn
     biometric,
     canAuthenticate: false,
     openSettings: true,
-    message: 'Set up Face ID or an iPhone passcode in iOS Settings.',
+    message: isIos(os)
+      ? 'Set up Face ID or an iPhone passcode in iOS Settings.'
+      : 'Set up fingerprint or face unlock, or a screen lock, in Android Settings.',
   };
 }

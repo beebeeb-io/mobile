@@ -1,5 +1,6 @@
 export * from './src/BeebeebCrypto'
 export * from './src/BeebeebCrypto.types'
+export * from './src/VersionSeal'
 export { ConstellationView } from './src/ConstellationView'
 export type { ConstellationFrame, ConstellationNode, ConstellationEdge } from './src/ConstellationView'
 export { NativePhotosGridView } from './src/NativePhotosGridView'

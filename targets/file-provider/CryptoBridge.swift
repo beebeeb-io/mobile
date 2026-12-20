@@ -14,6 +14,20 @@ enum CryptoBridge {
     /// not match the currently signed-in user mirrored alongside the session
     /// token. Thrown INSTEAD of ever loading the key.
     case ownerUnverified
+    /// The item's current sealed name cannot be read on this device, so a write could not carry its
+    /// version forward. Nothing is sent and the name is never sealed plain.
+    case versionUnreadable
+  }
+
+  /// Shown by Files when a write is refused because the current name cannot be read.
+  static let versionUnreadableMessage =
+    "Beebeeb can't read this file's details on this device, so it left the file unchanged."
+
+  /// What the current sealed name says: the chunk pin new frames must follow and the counter the next
+  /// version follows. Both nil = a new item (default pin, counter 1).
+  struct CurrentVersion: Equatable {
+    let pin: UInt8?
+    let previousCounter: UInt64?
   }
 
   struct DecryptedName {
@@ -130,6 +144,79 @@ enum CryptoBridge {
     try masterKeyHandle.encryptName(fileId: fileId, filename: filename, mimeType: nil)
   }
 
+  // MARK: - Version-carrying writes (client-version-commitment)
+
+  /// Reads the item's current name through core. A missing, plain or unreadable name throws
+  /// `versionUnreadable`: it is never sealed over. `nil` is only for a new item.
+  static func readCurrentVersion(fileKey: FileKeyHandle, currentNameEncrypted: String?, isNew: Bool) throws -> CurrentVersion {
+    if isNew { return CurrentVersion(pin: nil, previousCounter: nil) }
+    guard let name = currentNameEncrypted, name.hasPrefix("{") else { throw CryptoBridgeError.versionUnreadable }
+    do {
+      let meta = try fileKey.decryptFileMetadata(nameEncrypted: name)
+      return CurrentVersion(pin: meta.chunkFormat, previousCounter: meta.versionCounter)
+    } catch {
+      throw CryptoBridgeError.versionUnreadable
+    }
+  }
+
+  /// A rename: the new name is sealed carrying the version of the current one.
+  static func encryptRenamedFilename(
+    masterKeyHandle: MasterKeyHandle,
+    fileId: String,
+    filename: String,
+    currentNameEncrypted: String?
+  ) throws -> String {
+    let fileKey = try masterKeyHandle.deriveFileKey(fileId: Data(fileId.utf8))
+    _ = try readCurrentVersion(fileKey: fileKey, currentNameEncrypted: currentNameEncrypted, isNew: false)
+    guard let current = currentNameEncrypted else { throw CryptoBridgeError.versionUnreadable }
+    return try fileKey.encryptNameCarryingVersion(filename: filename, mimeType: nil, currentNameEncrypted: current)
+  }
+
+  /// One sealed upload of a file's content: frame 0 fixes the version, the name is sealed with it.
+  final class VersionedUpload {
+    let fileKey: FileKeyHandle
+    let encryptor: ChunkEncryptorHandle
+    let frameZero: EncryptedChunkDto
+    /// Sealed with the commitment; sent at init as `version_metadata_encrypted` and again at complete.
+    let sealedName: String
+
+    /// `currentNameEncrypted` nil = a new file (counter 1). Throws `versionUnreadable` before any
+    /// encryptor exists when a replaced file's name cannot be read.
+    init(
+      masterKeyHandle: MasterKeyHandle,
+      fileId: String,
+      filename: String,
+      currentNameEncrypted: String?,
+      isNew: Bool,
+      inputPath: String,
+      chunkSizeBytes: UInt64
+    ) throws {
+      let key = try masterKeyHandle.deriveFileKey(fileId: Data(fileId.utf8))
+      let current = try CryptoBridge.readCurrentVersion(
+        fileKey: key, currentNameEncrypted: currentNameEncrypted, isNew: isNew)
+      let encryptor = try ChunkEncryptorHandle.fromFileWithFileKey(
+        fileKey: key, fileId: fileId, inputPath: inputPath, chunkSizeBytes: chunkSizeBytes)
+      // A replacement follows the pin its current name records, before the first frame.
+      if let pin = current.pin { try encryptor.applyRecordedPin(recordedPin: pin) }
+      guard let frameZero = try encryptor.nextChunk() else { throw CryptoBridgeError.decodeFailed }
+      let commitment = try encryptor.versionCommitment(previousCounter: current.previousCounter)
+      self.sealedName = try key.encryptNameForNextVersion(
+        filename: filename,
+        mimeType: nil,
+        currentNameEncrypted: isNew ? nil : currentNameEncrypted,
+        versionId: commitment.versionId,
+        versionCounter: commitment.versionCounter,
+        extrasJson: nil)
+      self.fileKey = key
+      self.encryptor = encryptor
+      self.frameZero = frameZero
+    }
+
+    func nextChunk() throws -> EncryptedChunkDto? { try encryptor.nextChunk() }
+    /// Integrity guard: throws when the source ended before its last chunk.
+    func finish() throws { _ = try encryptor.finish() }
+  }
+
   // MARK: - Chunk codec
 
   /// Decrypts the downloaded ciphertext into a new file at `destination`.
@@ -199,7 +286,7 @@ enum CryptoBridge {
     let finish: () throws -> Void
   }
 
-  /// Picks the frame opener from the pin in the sealed name: c08defc's pin-aware decryptor for any
+  /// Picks the frame opener from the pin in the sealed name: core's metadata-taking decryptor for any
   /// name core reads, v1 for a legacy envelope that authenticates. A plaintext, missing or
   /// unreadable name throws.
   private static func openFrames(
@@ -210,7 +297,7 @@ enum CryptoBridge {
     guard let nameEncrypted, nameEncrypted.hasPrefix("{") else { throw CryptoBridgeError.decodeFailed }
     if let metadata = try? masterKeyHandle.decryptFileMetadata(fileId: fileId, nameEncrypted: nameEncrypted) {
       let decryptor = try ChunkDecryptorHandle.forPush(
-        masterKey: masterKeyHandle, fileId: fileId, expectedChunkFormat: metadata.chunkFormat)
+        masterKey: masterKeyHandle, fileId: fileId, metadata: metadata)
       return FrameOpener(
         decryptFrame: { try decryptor.pushFrame(frame: $0).data },
         finish: { _ = try decryptor.finish() }

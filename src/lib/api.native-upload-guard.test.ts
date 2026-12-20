@@ -27,6 +27,9 @@
  * mocked here (see mobile/CLAUDE.md "Tests").
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 import {
   assertNativeUploadEncryptedUnderSessionId,
   NativeUploadIdMismatchError,
@@ -154,7 +157,7 @@ describe('uploadEncryptedFileNative — completion guard is real, not a tautolog
       masterKeyHandleId: 1,
       fileId: 'CLIENT-ID',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
     })).rejects.toMatchObject({ code: 'native_upload_id_mismatch' });
 

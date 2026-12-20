@@ -208,7 +208,39 @@ final class MasterKeyHandle {
   }
 }
 
-struct NameMetadataDto { let name: String; let mimeType: String?; let chunkFormat: UInt8 }
+struct NameMetadataDto { let name: String; let mimeType: String?; let chunkFormat: UInt8; var versionId: Data? = nil; var versionCounter: UInt64? = nil }
+struct EncryptedChunkDto { let index: UInt32; let data: Data }
+struct VersionCommitmentDto { let versionId: Data; let versionCounter: UInt64 }
+
+/// Stands in for core's file-key encryptor (task 26): reads the file itself one chunk at a time, records the
+/// pin it was given and the previous counter it was asked to commit from.
+final class ChunkEncryptorHandle {
+  static var appliedPins: [UInt8] = []
+  static var commitmentRequests: [UInt64?] = []
+  static var finished = 0
+  private let key: FileKeyHandle
+  private let input: FileHandle
+  private let chunkSize: Int
+  private var index: UInt32 = 0
+  private var done = false
+  private init(key: FileKeyHandle, input: FileHandle, chunkSize: Int) { self.key = key; self.input = input; self.chunkSize = chunkSize }
+  static func fromFileWithFileKey(fileKey: FileKeyHandle, fileId: String, inputPath: String, chunkSizeBytes: UInt64) throws -> ChunkEncryptorHandle {
+    ChunkEncryptorHandle(key: fileKey, input: try FileHandle(forReadingFrom: URL(fileURLWithPath: inputPath)), chunkSize: Int(chunkSizeBytes))
+  }
+  func applyRecordedPin(recordedPin: UInt8) throws { Self.appliedPins.append(recordedPin) }
+  func nextChunk() throws -> EncryptedChunkDto? {
+    guard !done else { return nil }
+    guard let plaintext = try input.read(upToCount: chunkSize), !plaintext.isEmpty else { done = true; return nil }
+    let blob = try key.encryptChunk(plaintext: plaintext)
+    defer { index += 1 }
+    return EncryptedChunkDto(index: index, data: blob.nonce + blob.ciphertext)
+  }
+  func versionCommitment(previousCounter: UInt64?) throws -> VersionCommitmentDto {
+    Self.commitmentRequests.append(previousCounter)
+    return VersionCommitmentDto(versionId: Data(repeating: 7, count: 16), versionCounter: (previousCounter ?? 0) + 1)
+  }
+  func finish() throws { Self.finished += 1; try? input.close() }
+}
 struct DecryptedChunkDto { let data: Data }
 struct ChunkDecryptorSummaryDto {}
 
@@ -219,8 +251,8 @@ final class ChunkDecryptorHandle {
   static var failFinish = false
   private let key: FileKeyHandle
   init(key: FileKeyHandle) { self.key = key }
-  static func forPush(masterKey: MasterKeyHandle, fileId: String, expectedChunkFormat: UInt8) throws -> ChunkDecryptorHandle {
-    formats.append(expectedChunkFormat)
+  static func forPush(masterKey: MasterKeyHandle, fileId: String, metadata: NameMetadataDto) throws -> ChunkDecryptorHandle {
+    formats.append(metadata.chunkFormat)
     return ChunkDecryptorHandle(key: FileKeyHandle(key: Data(SHA256.hash(data: masterKey.key + Data(fileId.utf8)))))
   }
   func pushFrame(frame: Data) throws -> DecryptedChunkDto {
@@ -253,6 +285,45 @@ final class FileKeyHandle {
     return try AES.GCM.open(box, using: key)
   }
   func encryptMetadata(metadata: String) throws -> EncryptedData { try encryptChunk(plaintext: Data(metadata.utf8)) }
+
+  // ---- version-carrying names (task 26). Core reads an envelope with a cipher_suite; the fixture records
+  // pin / counter / version id beside it. A name with no cipher_suite (the legacy base64 form) is unreadable. ----
+  private func fixtureFacts(_ raw: String) throws -> (pin: UInt8, counter: UInt64?, id: Data?) {
+    guard let data = raw.data(using: .utf8),
+          let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          object["cipher_suite"] != nil else { throw FixtureCryptoError() }
+    let pin = (object["fixture_pin"] as? Int) ?? 1
+    guard pin == 1 || pin == 2 else { throw FixtureCryptoError() }
+    let counter = (object["fixture_counter"] as? NSNumber)?.uint64Value
+    let id = (object["fixture_version_id"] as? String).flatMap { Data(base64Encoded: $0) }
+    return (UInt8(pin), counter, id)
+  }
+  private func fixtureSeal(_ filename: String, pin: UInt8, counter: UInt64?, versionId: Data?) throws -> String {
+    let blob = try encryptMetadata(metadata: filename)
+    var payload: [String: Any] = [
+      "cipher_suite": "V1Aes256Gcm",
+      "nonce": Array(blob.nonce),
+      "ciphertext": Array(blob.ciphertext),
+      "fixture_pin": Int(pin),
+    ]
+    if let counter { payload["fixture_counter"] = NSNumber(value: counter) }
+    if let versionId { payload["fixture_version_id"] = versionId.base64EncodedString() }
+    return String(data: try JSONSerialization.data(withJSONObject: payload), encoding: .utf8)!
+  }
+  func decryptFileMetadata(nameEncrypted: String) throws -> NameMetadataDto {
+    let facts = try fixtureFacts(nameEncrypted)
+    return NameMetadataDto(name: "fixture", mimeType: nil, chunkFormat: facts.pin, versionId: facts.id, versionCounter: facts.counter)
+  }
+  func encryptNameCarryingVersion(filename: String, mimeType: String?, currentNameEncrypted: String) throws -> String {
+    let facts = try fixtureFacts(currentNameEncrypted)
+    return try fixtureSeal(filename, pin: facts.pin, counter: facts.counter, versionId: facts.id)
+  }
+  func encryptNameForNextVersion(filename: String, mimeType: String?, currentNameEncrypted: String?, versionId: Data, versionCounter: UInt64, extrasJson: String?) throws -> String {
+    // A new file's frames are written under v2; a replacement keeps the pin of the name it replaces.
+    var pin: UInt8 = 2
+    if let currentNameEncrypted { pin = try fixtureFacts(currentNameEncrypted).pin }
+    return try fixtureSeal(filename, pin: pin, counter: versionCounter, versionId: versionId)
+  }
   func decryptMetadata(nonce: Data, ciphertext: Data) throws -> String {
     guard let text = String(data: try decryptChunk(nonce: nonce, ciphertext: ciphertext), encoding: .utf8) else { throw FixtureCryptoError() }
     return text
@@ -397,6 +468,8 @@ final class ApiClient {
   private(set) var patchedNames: [String?] = []
   private(set) var createdFolderNames: [String] = []
   private(set) var uploadInitNames: [String] = []
+  private(set) var uploadInitVersionMetadata: [String] = []
+  private(set) var uploadCompleteNames: [(name: String, versionMetadata: String)] = []
   private(set) var listLimits: [Int?] = []
   private(set) var listExpectedUsers: [String?] = []
   struct ListingReply {
@@ -423,7 +496,7 @@ final class ApiClient {
   var completeAsIdempotentRetry = false
   var deleteFailure: Error?
 
-  func reset() { listings = [:]; downloadResult = .failure(ApiError.invalidResponse); callsLock.lock(); recordedCalls = []; callsLock.unlock(); patchedNames = []; createdFolderNames = []; uploadInitNames = []; listLimits = []; listExpectedUsers = []; listingRepliesLock.lock(); listingReplies = [:]; activeListings = 0; maximumConcurrentListings = 0; listingRepliesLock.unlock(); createdFolderIds = []; createFolderFailure = nil; failCreateAfterServerWrite = false; folderEchoOverride = nil; uploadInitFileIds = []; chunkFailures = []; initFailures = []; completeFailures = []; serverFileRows = []; activeUploadFileIds = []; uploadSessionSequence = 0; initEchoOverride = nil; completeReplyData = nil; completeAsIdempotentRetry = false; deleteFailure = nil; chunkTimeoutsLock.lock(); recordedChunkTimeouts = []; chunkTimeoutsLock.unlock() }
+  func reset() { listings = [:]; downloadResult = .failure(ApiError.invalidResponse); callsLock.lock(); recordedCalls = []; callsLock.unlock(); patchedNames = []; createdFolderNames = []; uploadInitNames = []; uploadInitVersionMetadata = []; uploadCompleteNames = []; listLimits = []; listExpectedUsers = []; listingRepliesLock.lock(); listingReplies = [:]; activeListings = 0; maximumConcurrentListings = 0; listingRepliesLock.unlock(); createdFolderIds = []; createFolderFailure = nil; failCreateAfterServerWrite = false; folderEchoOverride = nil; uploadInitFileIds = []; chunkFailures = []; initFailures = []; completeFailures = []; serverFileRows = []; activeUploadFileIds = []; uploadSessionSequence = 0; initEchoOverride = nil; completeReplyData = nil; completeAsIdempotentRetry = false; deleteFailure = nil; chunkTimeoutsLock.lock(); recordedChunkTimeouts = []; chunkTimeoutsLock.unlock() }
   func count(_ prefix: String) -> Int { calls.filter { $0.hasPrefix(prefix) }.count }
   func scriptListings(_ key: String, _ replies: [ListingReply]) {
     listingRepliesLock.lock(); listingReplies[key] = replies; listingRepliesLock.unlock()
@@ -458,6 +531,14 @@ final class ApiClient {
     return FileEntryDto(id: fileId, parent_id: parentId, name_encrypted: nameEncrypted, name_nonce: nil, mime_type: nil,
                         size_bytes: 0, is_folder: false, chunk_count: 1, created_at: nil, updated_at: "2026-10-14T00:00:00Z")
   }
+  var currentNames: [String: String] = [:]
+  /// cvc 41: a move reads the row's current name before re-sending it.
+  func getFile(fileId: String, expectedUser: String?) async throws -> FileEntryDto {
+    record("get \(fileId)")
+    let name = currentNames[fileId] ?? "{\"current\":true}"
+    return FileEntryDto(id: fileId, parent_id: nil, name_encrypted: name, name_nonce: nil, mime_type: nil,
+                        size_bytes: 0, is_folder: false, chunk_count: 1, created_at: nil, updated_at: "2026-10-14T00:00:00Z")
+  }
   func deleteFile(fileId: String, expectedUser: String?) async throws {
     record("delete \(fileId)")
     if let deleteFailure { throw deleteFailure }
@@ -486,7 +567,7 @@ final class ApiClient {
     return try FolderCreateResponseDto.decode(data)
   }
   func initUploadV2(fileId: String, nameEncrypted: String, fileSizeBytes: Int64, mimeType: String?, parentId: String?,
-                    isMedia: Bool, chunkSizeBytes: Int, chunkCount: Int, isReplacement: Bool, expectedUser: String?) async throws -> UploadV2InitResponse {
+                    isMedia: Bool, chunkSizeBytes: Int, chunkCount: Int, isReplacement: Bool, versionMetadataEncrypted: String, expectedUser: String?) async throws -> UploadV2InitResponse {
     record("upload-init \(fileId)")
     if !initFailures.isEmpty { throw initFailures.removeFirst() }
     if activeUploadFileIds.contains(fileId) { throw ApiError.retryableConflict }
@@ -496,6 +577,7 @@ final class ApiClient {
     serverFileRows.insert(fileId)
     activeUploadFileIds.insert(fileId)
     uploadInitNames.append(nameEncrypted)
+    uploadInitVersionMetadata.append(versionMetadataEncrypted)
     uploadSessionSequence += 1
     return UploadV2InitResponse(file_id: initEchoOverride ?? fileId.lowercased(), upload_session_id: "session-\(uploadSessionSequence)", chunk_size_bytes: chunkSizeBytes, chunk_count: chunkCount)
   }
@@ -519,8 +601,9 @@ final class ApiClient {
     chunkTimeoutsLock.lock(); recordedChunkTimeouts.append(timeout); chunkTimeoutsLock.unlock()
     if !chunkFailures.isEmpty { throw chunkFailures.removeFirst() }
   }
-  func completeUploadV2(uploadSessionId: String, expectedUser: String?) async throws -> UploadCompleteResponseDto {
+  func completeUploadV2(uploadSessionId: String, nameEncrypted: String, versionMetadataEncrypted: String, expectedUser: String?) async throws -> UploadCompleteResponseDto {
     record("upload-complete")
+    uploadCompleteNames.append((nameEncrypted, versionMetadataEncrypted))
     if !completeFailures.isEmpty { throw completeFailures.removeFirst() }
     let id = uploadInitFileIds.last ?? "uploaded"
     activeUploadFileIds.remove(id)
@@ -601,6 +684,8 @@ func reset() {
   CacheManager.shared.reset()
   ApiClient.shared.reset()
   MasterKeyHandle.derivedFileIds = []
+  ChunkEncryptorHandle.appliedPins = []
+  ChunkEncryptorHandle.commitmentRequests = []
   BeebeebKeychainCore.strings = ["owner": "user-1", "user": "user-1"]
   BeebeebKeychainCore.keyResult = .success(BeebeebKeychainCore.goodKey)
   BeebeebKeychainCore.keyLoads = 0
@@ -994,9 +1079,10 @@ func renameOfUndecryptedItemNeverReachesTheServer() async {
 
   reset()
   CacheManager.shared.rows["u1"] = row("u1", parent: "H", name: nil, encrypted: undecryptable)
+  ApiClient.shared.currentNames["u1"] = undecryptable
   let (_, movePending, moveError) = await modifyReturningPending(Template("u1", parent: "K", filename: "Folder 2"), [.filename, .parentItemIdentifier])
   check(moveError == nil, "move of an undecrypted item: no error, got \(describe(moveError))")
-  check(ApiClient.shared.calls == ["patch u1 parent=K"], "move: one PATCH for the new parent, got \(ApiClient.shared.calls)")
+  check(ApiClient.shared.calls == ["get u1", "patch u1 parent=K"], "move: reads the current name (cvc 41), then one PATCH for the new parent, got \(ApiClient.shared.calls)")
   check(ApiClient.shared.patchedNames == [undecryptable], "move: carries the existing ciphertext name, never a new one")
   check(movePending.isEmpty, "move: nothing left pending, got \(movePending.rawValue)")
 
@@ -1896,7 +1982,7 @@ func createMintsALowercaseFileIdUsedForDerivation() async {
   check(bodyId == bodyId.lowercased(), "the upload-init file_id is lowercase, got \(bodyId)")
 
   let derived = MasterKeyHandle.derivedFileIds
-  check(derived.count == 2, "the name and the single chunk each derive a file key, got \(derived)")
+  check(derived.count == 1, "the upload derives its file key once, for the encryptor and the sealed name, got \(derived)")
   check(derived.allSatisfy { $0 == $0.lowercased() }, "every deriveFileKey id is lowercase, got \(derived)")
   check(derived.allSatisfy { $0 == bodyId }, "every deriveFileKey id equals the upload-init file_id, got \(derived) vs \(bodyId)")
 
@@ -2149,7 +2235,7 @@ func backupsRootIsProtected() async {
     reset()
     CacheManager.shared.rows["B"] = row("B", name: "Backups", folder: true)
     CacheManager.shared.rows["D"] = row("D", parent: "B", name: "Camera Roll", folder: true)
-    CacheManager.shared.rows["x"] = row("x", parent: "B", name: "notes.txt")
+    CacheManager.shared.rows["x"] = row("x", parent: "B", name: "notes.txt", encrypted: encryptedName("x", "notes.txt"))
     CacheManager.shared.rows["other"] = row("other", name: "Taxes", folder: true)
     CacheManager.shared.setSyncState(key: FileProviderItem.protectedBackupsRootKey, value: "b")
   }
@@ -2175,7 +2261,8 @@ func backupsRootIsProtected() async {
   check(CacheManager.shared.item(id: "B") != nil, "a refused delete keeps the cache row")
 
   let renameResult = await modifyReturningPending(Template("B", parent: NSFileProviderItemIdentifier.rootContainer.rawValue, filename: "Archive"), [.filename])
-  check(renameResult.2 != nil && renameResult.0 == nil, "renaming the Backups root is refused, got \(describe(renameResult.2))")
+  check(renameResult.2 != nil && renameResult.0 == nil && renameResult.2?.localizedDescription == "The Backups folder can't be renamed or moved.",
+        "renaming the Backups root is refused with its reason in words, got \(describe(renameResult.2)) \(renameResult.2?.localizedDescription ?? "")")
   let moveResult = await modifyReturningPending(Template("B", parent: "other", filename: "Backups"), [.parentItemIdentifier])
   check(moveResult.2 != nil && moveResult.0 == nil, "moving the Backups root is refused, got \(describe(moveResult.2))")
   check(ApiClient.shared.count("patch") == 0, "refused rename and move send nothing to the server, got \(ApiClient.shared.calls)")
@@ -2648,7 +2735,7 @@ func everyWrittenNameUsesTheCanonicalEnvelope() async {
 
   reset()
   CacheManager.shared.rows["rename-id"] = row(
-    "rename-id", name: "before.txt", encrypted: legacyEncryptedName("rename-id", "before.txt")
+    "rename-id", name: "before.txt", encrypted: encryptedName("rename-id", "before.txt")
   )
   let renamed = await modify(Template("rename-id", parent: "root", filename: "after.txt"), [.filename])
   check(renamed.1 == nil, "the canonical rename succeeds, got \(describe(renamed.1))")
@@ -2681,6 +2768,77 @@ func everyWrittenNameUsesTheCanonicalEnvelope() async {
         "the extension still reads the legacy base64 name envelope")
 }
 
+
+// ---- client-version-commitment 09: every Files-app write carries the commitment ----
+/// pin / counter / version id the fixture recorded beside a sealed name; nil for a name with none.
+func sealedFacts(_ raw: String?) -> (pin: Int, counter: Int, id: Data)? {
+  guard let raw, let data = raw.data(using: .utf8),
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+        let pin = object["fixture_pin"] as? Int, let counter = object["fixture_counter"] as? Int,
+        let id = (object["fixture_version_id"] as? String).flatMap({ Data(base64Encoded: $0) }) else { return nil }
+  return (pin, counter, id)
+}
+func protectedName(_ id: String, _ name: String, counter: UInt64) -> String {
+  let key = try! fixtureMaster.deriveFileKey(fileId: Data(id.utf8))
+  return try! key.encryptNameForNextVersion(filename: name, mimeType: nil, currentNameEncrypted: nil,
+                                            versionId: Data(repeating: 3, count: 16), versionCounter: counter, extrasJson: nil)
+}
+
+func versionedWritesCarryTheCommitment() async {
+  let versionUnreadableText = "Beebeeb can't read this file's details on this device, so it left the file unchanged."
+
+  // A rename of a protected item carries the name's version (pin 2, counter 4, same version id).
+  reset()
+  CacheManager.shared.rows["v1"] = row("v1", parent: "H", name: "old.txt", encrypted: protectedName("v1", "old.txt", counter: 4))
+  let renamed = await modify(Template("v1", parent: "H", filename: "new.txt"), [.filename])
+  check(renamed.1 == nil && ApiClient.shared.count("patch") == 1, "a protected rename sends one PATCH, got \(describe(renamed.1)) \(ApiClient.shared.calls)")
+  let carried = sealedFacts(ApiClient.shared.patchedNames.first ?? nil)
+  check(carried?.pin == 2 && carried?.counter == 4 && carried?.id == Data(repeating: 3, count: 16),
+        "the renamed name carries the pin, counter and version id of the current one, got \(String(describing: carried))")
+  let carriedName = (ApiClient.shared.patchedNames.first ?? nil).flatMap { try? CryptoBridge.decryptFilename(masterKeyHandle: fixtureMaster, fileId: "v1", nameEncrypted: $0) }
+  check(carriedName == "new.txt", "and it reads back as the new name, got \(carriedName ?? "nil")")
+
+  // A content change: the same sealed name at init and complete, counter = previous + 1, the pin of the current name.
+  reset()
+  CacheManager.shared.rows["v2"] = row("v2", parent: "H", name: "old.txt", encrypted: protectedName("v2", "old.txt", counter: 4))
+  let source = AppGroupContainer.directory("version-source").appendingPathComponent("edited.txt")
+  try! Data(repeating: 0x41, count: 3000).write(to: source)
+  let changed = await modifyOutcome(Template("v2", parent: "H", filename: "old.txt"), [.contents], contents: source)
+  check(changed.3 == nil && ApiClient.shared.count("upload-chunk") == 1, "a content change uploads its chunk, got \(describe(changed.3)) \(ApiClient.shared.calls)")
+  let initName = ApiClient.shared.uploadInitNames.first
+  let completeNames = ApiClient.shared.uploadCompleteNames.first
+  check(initName != nil && ApiClient.shared.uploadInitVersionMetadata.first == initName
+          && completeNames?.name == initName && completeNames?.versionMetadata == initName,
+        "init (name and version_metadata_encrypted) and complete (both) carry the same sealed name")
+  let successor = sealedFacts(initName)
+  check(successor?.counter == 5 && successor?.pin == 2, "the successor has counter previous + 1 and the current pin, got \(String(describing: successor))")
+  check(ChunkEncryptorHandle.appliedPins == [2] && ChunkEncryptorHandle.commitmentRequests == [4],
+        "the encryptor follows the recorded pin and commits from the previous counter, got \(ChunkEncryptorHandle.appliedPins) \(ChunkEncryptorHandle.commitmentRequests)")
+  check(ChunkEncryptorHandle.finished == 1, "the encryptor's integrity guard ran once, got \(ChunkEncryptorHandle.finished)")
+
+  // A create: counter 1, no pin applied, v2, the same sealed name at init and complete.
+  reset()
+  let created = await createItemFromFilesApp("New.txt", bytes: 64)
+  check(created.1 == nil, "the create succeeds, got \(describe(created.1))")
+  let createdFacts = sealedFacts(ApiClient.shared.uploadInitNames.first)
+  check(createdFacts?.counter == 1 && createdFacts?.pin == 2, "a new file starts at counter 1 under v2, got \(String(describing: createdFacts))")
+  check(ChunkEncryptorHandle.appliedPins.isEmpty && ChunkEncryptorHandle.commitmentRequests == [nil],
+        "a new file applies no recorded pin and commits from nothing, got \(ChunkEncryptorHandle.appliedPins) \(ChunkEncryptorHandle.commitmentRequests)")
+  check(ApiClient.shared.uploadCompleteNames.first?.name == ApiClient.shared.uploadInitNames.first, "complete repeats the sealed name")
+
+  // An unreadable current name (the legacy base64 form core cannot read): no request, -2005 with the reason.
+  reset()
+  CacheManager.shared.rows["v3"] = row("v3", parent: "H", name: "old.txt", encrypted: legacyEncryptedName("v3", "old.txt"))
+  let unreadableRename = await modify(Template("v3", parent: "H", filename: "new.txt"), [.filename])
+  check(isProviderError(unreadableRename.1, .cannotSynchronize) && unreadableRename.1?.localizedDescription == versionUnreadableText,
+        "an unreadable name refuses a rename with the plain reason, got \(describe(unreadableRename.1)) \(unreadableRename.1?.localizedDescription ?? "")")
+  check(ApiClient.shared.calls.isEmpty, "the refused rename made no request, got \(ApiClient.shared.calls)")
+  let unreadableContent = await modifyOutcome(Template("v3", parent: "H", filename: "old.txt"), [.contents], contents: source)
+  check(isProviderError(unreadableContent.3, .cannotSynchronize) && unreadableContent.3?.localizedDescription == versionUnreadableText,
+        "an unreadable name refuses a content change with the plain reason, got \(describe(unreadableContent.3))")
+  check(ApiClient.shared.calls.isEmpty && ChunkEncryptorHandle.commitmentRequests.isEmpty,
+        "the refused content change made no request and wrote no frame, got \(ApiClient.shared.calls)")
+}
 
 // The server's flat trash listing may or may not carry parent_id. Either way a trashed row has ONE
 // stable parent in the cache: it never moves between Trash and a trashed folder on a refresh.
@@ -2822,6 +2980,7 @@ let scenarioTable: [(String, () async -> Void)] = [
   ("files-create-folder-retry", folderCreateRetriesAreIdempotent),
   ("files-delete-missing", deletingAnAlreadyMissingItemSucceeds),
   ("files-canonical-names", everyWrittenNameUsesTheCanonicalEnvelope),
+  ("version-writes", versionedWritesCarryTheCommitment),
   ("files-trash-stable", trashedRowsKeepOneStableParent),
   ("manifest-hidden", backupManifestIsNotEnumerated),
 ]
@@ -2845,6 +3004,7 @@ const REAL_SOURCES = [
   'SyncEngine.swift',
   'CachedHandleIdentity.swift',
   'CryptoBridge.swift',
+  'MoveName.swift',
 ].map((file) => join(EXT, file)).concat([
   // Task 1962 r4: the File Provider target also compiles this shared helper (plugins/file-provider/withFileProvider.js
   // and the committed pbxproj list it); without it here the harness cannot compile FileProviderExtension.swift.
@@ -2855,7 +3015,7 @@ let compiled: { dir: string; binary: string } | null = null;
 const harnessRoots = new Set<string>();
 
 afterAll(() => {
-  for (const dir of harnessRoots) rmSync(dir, { recursive: true, force: true });
+  if (!process.env.KEEP_HARNESS) for (const dir of harnessRoots) rmSync(dir, { recursive: true, force: true });
   harnessRoots.clear();
   compiled = null;
 });
@@ -3117,6 +3277,38 @@ describe('a Files-app upload survives a dropped chunk request', () => {
     // The old ladder (4 x the shared 60 s + 7 s backoff) is what got the extension killed.
     expect(attempt * 4 + 7).toBeGreaterThan(budget);
   });
+});
+
+// client-version-commitment 09: every File Provider write carries the commitment.
+describe('client-version-commitment 09: Files-app writes carry the version', () => {
+  const ext = read(join(EXT, 'FileProviderExtension.swift'));
+
+  // Runs anywhere: the harness replaces ApiClient, so the shipped headers can only be checked at the source.
+  test('a sent name, an upload init and an upload complete all declare version-metadata-v1', () => {
+    expect(apiClient).toContain('static let capabilitiesHeader = "X-Beebeeb-Capabilities"');
+    expect(apiClient).toContain('static let versionMetadataCapability = "version-metadata-v1"');
+    const patch = declaration(apiClient, 'func patchFile(');
+    expect(patch).toMatch(/if let nameEncrypted \{[\s\S]*?capabilitiesHeader/);
+    expect(declaration(apiClient, 'func initUploadV2(')).toContain('forHTTPHeaderField: Self.capabilitiesHeader');
+    expect(declaration(apiClient, 'func initUploadV2(')).toContain('"version_metadata_encrypted": versionMetadataEncrypted');
+    const complete = declaration(apiClient, 'func completeUploadV2(');
+    expect(complete).toContain('forHTTPHeaderField: Self.capabilitiesHeader');
+    expect(complete).toContain('"name_encrypted": nameEncrypted');
+    expect(complete).toContain('"version_metadata_encrypted": versionMetadataEncrypted');
+  });
+
+  test('no Files-app file write seals a plain name or a v1 chunk any more', () => {
+    expect(declaration(ext, 'private static func streamUploadOneSession(')).not.toContain('encryptChunkForUpload');
+    expect(declaration(ext, 'private static func streamUploadOneSession(')).not.toContain('encryptFilename');
+    // Only a folder (no content version) still seals a plain name.
+    const modify = declaration(ext, 'func modifyItem(');
+    expect(modify).toContain('CryptoBridge.encryptRenamedFilename(');
+    expect(declaration(ext, 'func createItem(').match(/encryptFilename\(/g)?.length).toBe(1);
+  });
+
+  nativeSwiftHarnessTest('a rename carries the name, a content change and a create seal one commitment, an unreadable name makes no request', () => {
+    expectScenario('version-writes', 16);
+  }, 300_000);
 });
 
 // Files kept showing items deleted elsewhere because iOS invalidates the enumerator right after

@@ -13,6 +13,9 @@
  * module this file needs is mocked here (see mobile/CLAUDE.md "Tests").
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const store = new Map<string, string>();
 const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
@@ -123,7 +126,7 @@ describe('uploadEncryptedFileNative — encrypts under the server file id (task 
       masterKeyHandleId: 1,
       fileId: 'CLIENT-ID',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
     });
 
@@ -132,7 +135,7 @@ describe('uploadEncryptedFileNative — encrypts under the server file id (task 
     expect(nativeUploadCalls[0].fileId).toBe('CLIENT-ID');
   });
 
-  test('resumed upload: the bridge receives the stored client-minted id, and a mismatched stored id is abandoned', async () => {
+  test('stored session: a fresh session restarts at chunk 0 and the bridge receives the client-minted id', async () => {
     store.set('beebeeb_session_token', 'test-token');
     store.set('beebeeb_upload_resume_resume-key-1', JSON.stringify({
       protocol: 'v2',
@@ -147,7 +150,8 @@ describe('uploadEncryptedFileNative — encrypts under the server file id (task 
       selfMinted: true,
     }));
     fetchQueue.push(
-      // POST /api/v1/uploads/:id/complete — no init call, this is a resume
+      // A stored session is never continued: a fresh init, then complete.
+      async () => jsonResponse({ file_id: 'FRESH-CLIENT-ID-2', upload_session_id: 'upload-session-new', chunk_size_bytes: 4_194_304, chunk_count: 1 }),
       async () => jsonResponse({ id: 'FRESH-CLIENT-ID-2', name_encrypted: 'name-cipher' }),
     );
 
@@ -157,14 +161,16 @@ describe('uploadEncryptedFileNative — encrypts under the server file id (task 
       masterKeyHandleId: 1,
       fileId: 'FRESH-CLIENT-ID-2',
       inputUri: 'file:///tmp/clip.mp4',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
       resumeKey: 'resume-key-1',
     });
 
     expect(result?.id).toBe('FRESH-CLIENT-ID-2');
-    expect(fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))).toHaveLength(0);
+    expect(fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))).toHaveLength(1);
     expect(nativeUploadCalls).toHaveLength(1);
     expect(nativeUploadCalls[0].fileId).toBe('FRESH-CLIENT-ID-2');
+    expect(nativeUploadCalls[0].uploadSessionId).toBe('upload-session-new');
+    expect(nativeUploadCalls[0].startChunkIndex).toBe(0);
   });
 });

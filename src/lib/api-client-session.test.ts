@@ -1,5 +1,8 @@
 // @ts-nocheck
 import { afterEach, beforeEach, describe, expect, jest, mock, test } from 'bun:test';
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 import { DEFAULT_SCREEN_REQUEST_TIMEOUT_MS } from './fetch-deadline';
 
 const store = new Map<string, string>();
@@ -249,76 +252,5 @@ describe('ensureMobileIosBackupClientSession', () => {
       heartbeat_interval_secs: 30,
     });
     expect(store.get(CACHE_KEY)).toBe('created-session');
-  });
-});
-
-describe('uploadEncryptedChunked v2 name correction', () => {
-  test('retries a transient final name patch failure and clears resume state after repair', async () => {
-    store.set(TOKEN_KEY, 'upload-token');
-    fetchQueue.push(
-      async () => jsonResponse({
-        file_id: 'client-file',
-        upload_session_id: 'upload-session',
-        chunk_size_bytes: 1024,
-        chunk_count: 1,
-      }),
-      async () => new Response('{}', { status: 200 }),
-      async () => jsonResponse({ id: 'client-file', name_encrypted: 'initial-name' }),
-      async () => jsonResponse({ error: 'temporary' }, 503),
-      async () => jsonResponse({ id: 'client-file', name_encrypted: 'final-name' }),
-    );
-
-    const { uploadEncryptedChunked } = await loadFreshApi();
-
-    // SF-0001: the init name is computed for the id THIS client proposed; the
-    // server echoes that same id, so the finalize name is the one that changes.
-    let nameSeq = 0;
-    const completed = await uploadEncryptedChunked({
-      fileId: 'client-file',
-      nameEncrypted: async () => (nameSeq++ === 0 ? 'initial-name' : 'final-name'),
-      plaintextSizeBytes: 1,
-      resumeKey: 'retry-success',
-      readEncryptedChunk: async (_index: number, _chunkSizeBytes: number, fileId: string) => {
-        expect(fileId).toBe('client-file');
-        return new Uint8Array(29);
-      },
-    });
-
-    expect(JSON.parse(fetchCalls[0].init.body as string).file_id).toBe('client-file');
-    expect(completed.name_encrypted).toBe('final-name');
-    expect(fetchCalls.filter((call) => call.init.method === 'PATCH')).toHaveLength(2);
-    expect(store.has('beebeeb_upload_resume_retry-success')).toBe(false);
-  });
-
-  test('returns completed file and preserves resume state when final name patch keeps failing', async () => {
-    store.set(TOKEN_KEY, 'upload-token');
-    fetchQueue.push(
-      async () => jsonResponse({
-        file_id: 'client-file',
-        upload_session_id: 'upload-session',
-        chunk_size_bytes: 1024,
-        chunk_count: 1,
-      }),
-      async () => new Response('{}', { status: 200 }),
-      async () => jsonResponse({ id: 'client-file', name_encrypted: 'initial-name' }),
-      async () => jsonResponse({ error: 'temporary' }, 503),
-      async () => jsonResponse({ error: 'temporary' }, 503),
-      async () => jsonResponse({ error: 'temporary' }, 503),
-    );
-
-    const { uploadEncryptedChunked } = await loadFreshApi();
-
-    let nameSeq = 0;
-    const completed = await uploadEncryptedChunked({
-      fileId: 'client-file',
-      nameEncrypted: async () => (nameSeq++ === 0 ? 'initial-name' : 'final-name'),
-      plaintextSizeBytes: 1,
-      resumeKey: 'retry-failed',
-      readEncryptedChunk: async () => new Uint8Array(29),
-    });
-
-    expect(completed.name_encrypted).toBe('initial-name');
-    expect(fetchCalls.filter((call) => call.init.method === 'PATCH')).toHaveLength(3);
-    expect(store.has('beebeeb_upload_resume_retry-failed')).toBe(true);
   });
 });

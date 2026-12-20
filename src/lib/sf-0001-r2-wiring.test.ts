@@ -285,8 +285,8 @@ describe('M2/M9: FilesScreen', () => {
     'M9: both overwrite paths fall back to a new file on an add-only refusal',
     filesScreen,
     (s) =>
-      (s.match(/uploadReplacingOrAdding\(replacingExistingId, (?:uploadFileId|fileId), generateFileId, \(targetFileId, replacing\) => encryptedUpload\(\{/g) ?? []).length === 2 &&
-      (s.match(/v2InitNameEncrypted: replacing \? v2InitNameEncrypted : undefined,/g) ?? []).length === 2 &&
+      (s.match(/uploadReplacingOrAdding\(replacingExistingId, (?:uploadFileId|fileId), generateFileId, \(targetFileId, replacing, currentNameEncrypted\) => encryptedUpload\(\{/g) ?? []).length === 2 &&
+      (s.match(/v2InitNameEncrypted: replacing \? currentNameEncrypted : undefined,/g) ?? []).length === 2 &&
       (s.match(/replacingExistingId = (?:existingFile\.id|decision\.existingId);/g) ?? []).length === 2,
     (s) => s.replace('          replacingExistingId = decision.existingId;\n', ''),
   );

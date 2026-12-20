@@ -92,6 +92,11 @@ export interface SelfRepairArgs {
   isRequestUpload?: boolean;
   /** Per-file key provider from `useCrypto()` — passed straight through. */
   getFileKeyBytes: (fileId: string) => Promise<Uint8Array>;
+  /**
+   * The context's `sealThumbnail` (client-version-commitment): the repaired thumbnail is sealed under the pin the
+   * file's current sealed name records. Without it the legacy raw-key path runs (no commitment).
+   */
+  sealThumbnail?: (fileId: string, nameEncrypted: string, plaintext: Uint8Array) => Promise<Uint8Array>;
   /** Fired once after a successful upload so the caller can flip local state. */
   onRepaired?: (fileId: string) => void;
 }
@@ -118,6 +123,7 @@ async function runSelfRepair(args: SelfRepairArgs): Promise<boolean> {
     serverThumbnailBytes,
     isRequestUpload,
     getFileKeyBytes,
+    sealThumbnail,
     onRepaired,
   } = args;
 
@@ -157,6 +163,13 @@ async function runSelfRepair(args: SelfRepairArgs): Promise<boolean> {
         mimeType,
         getFileKeyBytes,
         'medium',
+        sealThumbnail
+          ? async (plaintext) => {
+              // Loaded on use: api.ts pulls in react-native, which the plain repair path never needs.
+              const { getFile } = await import('./api');
+              return sealThumbnail(fileId, (await getFile(fileId)).name_encrypted, plaintext);
+            }
+          : undefined,
       );
       if (ok) {
         repaired.add(fileId);

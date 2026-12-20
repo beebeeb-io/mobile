@@ -627,12 +627,16 @@ interface ThumbnailPreviewResult {
   source: 'photoKit' | 'remote' | 'cache' | 'local';
 }
 
+type SealThumbnailFn = (fileId: string, nameEncrypted: string, plaintext: Uint8Array) => Promise<Uint8Array>;
+
 interface PhotoPreviewLoadOptions {
   profile: PerformanceStorageProfile;
   allowOriginal: boolean;
   forceOriginal?: boolean;
   /** MB-0005: the request content key, from the single-file screen only. */
   getRequestKey?: FileKeyLoader;
+  /** Context `sealThumbnail`, for the thumbnail self-repair (version commitment). */
+  sealThumbnail?: SealThumbnailFn;
 }
 
 interface PreviewProgressState {
@@ -1022,6 +1026,7 @@ async function loadDecryptedPhotoForViewer(
       serverThumbnailBytes: entry.thumbnail_bytes,
       isRequestUpload: entry.is_request_upload,
       getFileKeyBytes,
+      sealThumbnail: options.sealThumbnail,
     });
   };
   const startedAt = Date.now();
@@ -1625,7 +1630,7 @@ export const PhotoPage = React.memo(function PhotoPage({
   saveToFilesBusy?: boolean;
 }) {
   const { colors: c } = useTheme();
-  const { isUnlocked, getFileKeyBytes, getMasterKeyHandleId } = useCrypto();
+  const { isUnlocked, getFileKeyBytes, getMasterKeyHandleId, sealThumbnail } = useCrypto();
   const isVideoEntry = !!entry.mime_type && entry.mime_type.startsWith('video/');
   // Task 1570 — RAW (CR2/CR3/ARW/NEF/RAF/DNG) joining the swipe pager (Codex
   // P2 follow-up, PR #126 review: `showPager` used to be `isImage || isVideo`
@@ -1856,6 +1861,7 @@ export const PhotoPage = React.memo(function PhotoPage({
             profile: previewProfile,
             allowOriginal: isVideoEntry,
             forceOriginal: false,
+            sealThumbnail,
           },
           (nextStage) => {
             if (!cancelled) {
@@ -2081,6 +2087,7 @@ export const PhotoPage = React.memo(function PhotoPage({
         profile: previewProfile,
         allowOriginal: true,
         forceOriginal: true,
+        sealThumbnail,
       },
       (nextStage) => {
         if (!cancelled) {
@@ -2147,7 +2154,7 @@ export const PhotoPage = React.memo(function PhotoPage({
       cancelled = true;
       controller.abort();
     };
-  }, [entry, getFileKeyBytes, getMasterKeyHandleId, isCurrent, isUnlocked, isVideoEntry, originalRequestNonce, previewProfile, uriKind, locked]);
+  }, [entry, getFileKeyBytes, getMasterKeyHandleId, isCurrent, isUnlocked, isVideoEntry, originalRequestNonce, previewProfile, uriKind, locked, sealThumbnail]);
 
   useEffect(() => {
     if (!uri) {
@@ -2853,7 +2860,7 @@ export default function PreviewScreen() {
     }).catch(() => {});
   }, []);
 
-  const { isUnlocked, getFileKeyBytes, getMasterKeyHandleId, getRequestContentKey, encryptChunk, encryptMetadata, decryptMetadata } = useCrypto();
+  const { isUnlocked, getFileKeyBytes, getMasterKeyHandleId, getRequestContentKey, encryptChunk, encryptMetadata, decryptMetadata, sealThumbnail } = useCrypto();
 
   // Resolve the key provider + master-key handle for decryptToTempFile. For a
   // file-request upload (0643) we hand it the request content key C and a null
@@ -3327,17 +3334,22 @@ export default function PreviewScreen() {
     meta: { nameEncrypted: string; parentId: string | null; versionNumber: number };
   }): Promise<void> => {
     const { text, meta } = opts;
+    // The name the server returned at complete: a second save in a row counts from it.
+    let savedName = meta.nameEncrypted;
     const result = await runTextSaveConfirmingClear(
       {
         save: async (baseVersionNumber) => {
           const updated = await saveTextFileVersion({
             fileId: currentFileId,
             nameEncrypted: meta.nameEncrypted,
+            name: previewFileName,
+            mimeType: currentMimeType ?? null,
             parentId: meta.parentId ?? undefined,
             text,
             encryptChunkFn: encryptChunk,
             versionReplace: { baseVersionNumber },
           });
+          if (updated.name_encrypted) savedName = updated.name_encrypted;
           return updated.version_number ?? baseVersionNumber + 1;
         },
         uploadStarted: saveFailedAfterUploadStarted,
@@ -3355,7 +3367,7 @@ export default function PreviewScreen() {
         await applySavedVersion({
           text,
           targetFileId: currentFileId,
-          nameEncrypted: meta.nameEncrypted,
+          nameEncrypted: savedName,
           parentId: meta.parentId,
           versionNumber: result.versionNumber,
         });
@@ -3376,7 +3388,7 @@ export default function PreviewScreen() {
         showSaveFailed(friendlyError(result.error));
         return;
     }
-  }, [currentFileId, encryptChunk, applySavedVersion, showSaveFailed, confirmClearInFlightUpload, loadFileMeta]);
+  }, [currentFileId, encryptChunk, applySavedVersion, showSaveFailed, confirmClearInFlightUpload, loadFileMeta, previewFileName, currentMimeType]);
 
   const handleSaveEdit = useCallback(async () => {
     if (editText == null) return;
@@ -3422,13 +3434,11 @@ export default function PreviewScreen() {
         // touches the OTHER device's version at all.
         const newFileId = await generateFileId();
         const keptName = buildKeepBothName(previewFileName, deviceNoun());
-        const metadataPlain = fileMetadataPlaintext(keptName, currentMimeType ?? null, null);
-        const encName = await encryptMetadata(newFileId, metadataPlain);
-        const nameEncrypted = encryptedMetadataToJson(encName);
         try {
           await saveTextFileVersion({
             fileId: newFileId,
-            nameEncrypted,
+            name: keptName,
+            mimeType: currentMimeType ?? null,
             parentId: refreshed.parentId ?? undefined,
             text,
             encryptChunkFn: encryptChunk,
@@ -3446,7 +3456,7 @@ export default function PreviewScreen() {
         setSaving(false);
       }
     });
-  }, [editText, loadFileMeta, fileMetaError, saveAsNewVersion, previewFileName, currentMimeType, encryptMetadata, encryptChunk, showToast, showSaveFailed]);
+  }, [editText, loadFileMeta, fileMetaError, saveAsNewVersion, previewFileName, currentMimeType, encryptChunk, showToast, showSaveFailed]);
 
   const showConflictDialog = useCallback(() => {
     if (!conflict) return;
@@ -3846,6 +3856,7 @@ export default function PreviewScreen() {
         serverThumbnailBytes: currentFileId === fileId ? thumbnailBytes : undefined,
         isRequestUpload: !!requestFileFields && currentFileId === fileId,
         getFileKeyBytes,
+        sealThumbnail,
       });
       return decryptedUri;
     }
@@ -3873,6 +3884,7 @@ export default function PreviewScreen() {
     resolveDecryptKey,
     isUnlocked,
     reloadNonce,
+    sealThumbnail,
   ]);
 
   // Task 2253 — the name the share sheet must show for an exported file.

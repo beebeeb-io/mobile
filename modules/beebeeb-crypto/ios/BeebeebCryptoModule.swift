@@ -682,10 +682,10 @@ func downloadDecryptedFileToDisk(
   var request = URLRequest(url: url)
   ProvenanceHeaders.apply(to: &request)
   request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-  let format = try SharedKeyOps.previewChunkFormat(master: master, fileId: fileId, nameEncrypted: nameEncrypted)
+  let sealedMetadata = try SharedKeyOps.previewMetadata(master: master, fileId: fileId, nameEncrypted: nameEncrypted)
   let progress = PreviewDownloadProgress(requestId: nil, fileId: fileId) { _ in }
   let delegate = PreviewStreamingDownloadDelegate(
-    progress: progress, fileId: fileId, outputURL: outputURL, master: master, expectedChunkFormat: format)
+    progress: progress, fileId: fileId, outputURL: outputURL, master: master, metadata: sealedMetadata)
   return try await delegate.download(request: request).plaintextSize
 }
 
@@ -699,14 +699,14 @@ private final class PreviewStreamingDownloadDelegate: NSObject, URLSessionDataDe
   private let fileId: String
   private let outputURL: URL
   private let master: MasterKeyHandle
-  private let expectedChunkFormat: UInt8
+  private let metadata: NameMetadataDto
 
-  init(progress: PreviewDownloadProgress, fileId: String, outputURL: URL, master: MasterKeyHandle, expectedChunkFormat: UInt8) {
+  init(progress: PreviewDownloadProgress, fileId: String, outputURL: URL, master: MasterKeyHandle, metadata: NameMetadataDto) {
     self.progress = progress
     self.fileId = fileId
     self.outputURL = outputURL
     self.master = master
-    self.expectedChunkFormat = expectedChunkFormat
+    self.metadata = metadata
   }
 
   func download(request: URLRequest) async throws -> PreviewChunkPipeline.Result {
@@ -776,7 +776,7 @@ private final class PreviewStreamingDownloadDelegate: NSObject, URLSessionDataDe
           ]
         )
       }
-      let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, expectedChunkFormat: expectedChunkFormat)
+      let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, metadata: metadata)
       pipeline = try PreviewChunkPipeline(
         plan: plan,
         outputURL: outputURL,
@@ -2758,6 +2758,7 @@ public class BeebeebCryptoModule: Module {
       // on every sign-out path. Placed AFTER the marker-failure check so the
       // fail-closed marker stays the first thing this purge reports.
       URLCache.shared.removeAllCachedResponses()
+      VersionEncryptorRegistry.shared.releaseAll()
       // The mirrored photo preview setting belongs to the outgoing account.
       PhotoPreviewSettingStore.clear()
       // Task 1593 round 6 (new-4, privacy consent) — a forced sign-out
@@ -3183,7 +3184,7 @@ public class BeebeebCryptoModule: Module {
     AsyncFunction("folderLinkRecoverKc") { [self] (masterId: Int, folderId: Int, wrapped: Data, shareId: String) throws -> String? in
       try SharedKeyOps.recoverKc(master: self.sharedMaster(masterId), folderId: folderId, wrapped: wrapped, shareId: shareId)
     }
-    AsyncFunction("sharedKeysClear") { [self] () in self.sharedKeys.clear() }
+    AsyncFunction("sharedKeysClear") { [self] () in self.sharedKeys.clear(); VersionEncryptorRegistry.shared.releaseAll() }
 
     AsyncFunction("openRequestUpload") { (rPriv: Data, ePub: Data, wrappedKey: Data) throws -> Data in
       // Recover the content key C for a request-uploaded file (owner decrypt).
@@ -3478,12 +3479,12 @@ public class BeebeebCryptoModule: Module {
     }
 
     AsyncFunction("clearCachedMasterKey") { [self] () in
-      self.sharedKeys.clear()
+      self.sharedKeys.clear(); VersionEncryptorRegistry.shared.releaseAll()
       BeebeebCryptoBridge.clearCachedMasterKey()
     }
 
     AsyncFunction("releaseHandle") { [self] (handleId: Int) in
-      self.sharedKeys.clear()
+      self.sharedKeys.clear(); VersionEncryptorRegistry.shared.releaseAll()
       self.cancelAllPreviewStreams()
       self.masterKeyHandles.removeValue(forKey: handleId)
       if self.masterKeyHandles.isEmpty {
@@ -3668,7 +3669,7 @@ public class BeebeebCryptoModule: Module {
       // moment the persisted keychain key is destroyed, means the in-process
       // cache can never outlive the keychain key it was read from, regardless
       // of handle-refcount bookkeeping on the JS side.
-      self.sharedKeys.clear()
+      self.sharedKeys.clear(); VersionEncryptorRegistry.shared.releaseAll()
       BeebeebCryptoBridge.clearCachedMasterKey()
       // Task 1594 round 4 (F4): `BeebeebCryptoBridge.clearCachedMasterKey()`
       // above does NOT touch `NativeBackupEngine`'s OWN separate copy
@@ -4785,7 +4786,11 @@ public class BeebeebCryptoModule: Module {
     // and writes in one call — no per-chunk JSI round-trips). The per-chunk
     // JS loop stays in place as the fallback path.
     AsyncFunction("decryptContiguousToFile") {
-      (fileKey: Data, body: Data, chunkSize: UInt64, outputPath: String) throws -> UInt64 in
+      (fileKey: Data, body: Data, chunkSize: UInt64, outputPath: String, fileId: String, nameEncrypted: String) throws -> UInt64 in
+      // Core binds the frames to the file id and the version's decrypted name metadata
+      // (v2 opens only as the upload its commitment names). The metadata is the file's own
+      // sealed name opened with this file key, never a record built here.
+      let metadata = try FileKeyHandle.fromKeyBytes(key: fileKey).decryptFileMetadata(nameEncrypted: nameEncrypted)
       // JS hands us an expo-file-system URI ("file:///var/.../preview/x.png").
       // Rust does File::create() on whatever string it gets, and a file:// URI
       // is not a POSIX path — it failed with
@@ -4797,7 +4802,7 @@ public class BeebeebCryptoModule: Module {
       // UniFFI emits this as a top-level function in `beebeeb_uniffi.swift`,
       // not under a namespace — call it directly.
       return try decryptContiguousToFile(
-        fileKey: fileKey, fileId: "", expectedChunkFormat: 0, body: body, chunkSize: chunkSize, outputPath: resolvedPath
+        fileKey: fileKey, fileId: fileId, metadata: metadata, body: body, chunkSize: chunkSize, outputPath: resolvedPath
       )
     }
 
@@ -5052,7 +5057,7 @@ public class BeebeebCryptoModule: Module {
                       userInfo: [NSLocalizedDescriptionKey: "Could not load encrypted file metadata"])
       }
       let metadata = try JSONDecoder().decode(PreviewFileMetadata.self, from: metadataData)
-      let expectedChunkFormat = try SharedKeyOps.previewChunkFormat(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)
+      let sealedMetadata = try SharedKeyOps.previewMetadata(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)
       guard !progress.isCancelled(), !Task.isCancelled else { throw CancellationError() }
       progress.emitProgress(stage: "downloading", bytesDownloaded: 0, bytesTotal: 0)
       let delegate = PreviewStreamingDownloadDelegate(
@@ -5060,7 +5065,7 @@ public class BeebeebCryptoModule: Module {
         fileId: fileId,
         outputURL: outputURL,
         master: master,
-        expectedChunkFormat: expectedChunkFormat
+        metadata: sealedMetadata
       )
       let result = try await delegate.download(request: request)
       progress.emitProgress(stage: "complete")
@@ -5152,6 +5157,31 @@ public class BeebeebCryptoModule: Module {
       ]
     }
 
+    // ── Version-commitment bridge (task 07; VersionSealBridge.swift) ───────
+    AsyncFunction("sealRenameName") { [self] (handleId: Int, fileId: String, currentNameEncrypted: String, newName: String, mime: String?) throws -> String in
+      try VersionSealBridge.sealRenameName(master: try self.getHandle(handleId), fileId: fileId,
+        currentNameEncrypted: currentNameEncrypted, newName: newName, mime: mime)
+    }
+    AsyncFunction("sealThumbnail") { [self] (handleId: Int, fileId: String, nameEncrypted: String, plaintext: Data) throws -> Data in
+      try VersionSealBridge.sealThumbnail(master: try self.getHandle(handleId), fileId: fileId,
+        nameEncrypted: nameEncrypted, plaintext: plaintext)
+    }
+    AsyncFunction("openUploadEncryptor") { [self] (handleId: Int, args: [String: Any]) throws -> [String: Any] in
+      try VersionSealBridge.open(master: try self.getHandle(handleId), args: args)
+    }
+    AsyncFunction("uploadEncryptorPushChunk") { (encryptorId: String, plaintext: Data) throws -> Data in
+      try VersionSealBridge.pushChunk(encryptorId: encryptorId, plaintext: plaintext)
+    }
+    AsyncFunction("uploadEncryptorSealName") { (encryptorId: String, newName: String, mime: String?, extrasJson: String?) throws -> String in
+      try VersionSealBridge.sealName(encryptorId: encryptorId, newName: newName, mime: mime, extrasJson: extrasJson)
+    }
+    AsyncFunction("uploadEncryptorFinish") { (encryptorId: String) throws in
+      try VersionSealBridge.finish(encryptorId: encryptorId)
+    }
+    AsyncFunction("releaseUploadEncryptor") { (encryptorId: String) in
+      VersionSealBridge.release(encryptorId: encryptorId)
+    }
+
     AsyncFunction("uploadChunksNative") { [self] (params: [String: Any]) async throws -> [String: Any] in
       func number(_ key: String) -> Double? {
         if let value = params[key] as? Double { return value }
@@ -5176,7 +5206,13 @@ public class BeebeebCryptoModule: Module {
         )
       }
       let startChunkIndex = UInt32(max(0, number("startChunkIndex") ?? 0))
-      let master = try self.getHandle(handleId)
+      // No uncommitted v2 write: the frames come from an open version-commitment encryptor.
+      guard let encryptorId = params["encryptorId"] as? String, !encryptorId.isEmpty else {
+        throw NativeUploadFailure(
+          status: 0, code: "encryptor_required",
+          message: "uploadChunksNative needs an encryptorId from openUploadEncryptor")
+      }
+      _ = try self.getHandle(handleId)
       let progress = NativeUploadProgress(requestId: requestId)
       self.storeUploadProgress(progress)
       defer { self.removeUploadProgress(requestId) }
@@ -5188,7 +5224,7 @@ public class BeebeebCryptoModule: Module {
         "startChunkIndex": Int(startChunkIndex),
       ])
       let request = NativeManualUploader.Request(
-        masterKey: master,
+        encryptorId: encryptorId,
         fileId: fileId,
         inputPath: fileURL(fromURI: inputUri).path,
         apiUrl: apiUrl,
@@ -5402,8 +5438,10 @@ public class BeebeebCryptoModule: Module {
 
       // 4. Decrypt via Rust to a temp file
       let decryptedPath = tempDir + "decrypted"
+      guard let nameEncrypted = meta["name_encrypted"] as? String else { return false }
+      let sealedMetadata = try SharedKeyOps.previewMetadata(master: masterKey, fileId: fileId, nameEncrypted: nameEncrypted)
       let _ = try masterKey.decryptFile(
-        fileId: fileId, expectedChunkFormat: 0, chunkPaths: chunkPaths,
+        fileId: fileId, metadata: sealedMetadata, chunkPaths: chunkPaths,
         outputPath: decryptedPath, callback: nil
       )
 

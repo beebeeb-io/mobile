@@ -152,6 +152,7 @@ describe('android-release-guard.sh (task 1943 M1 / S6, D15 amendment 2026-10-30)
       `${KT}/SharedKeyRegistry.kt`,
       `${KT}/BeebeebCryptoHandleRegistry.kt`,
       `${KT}/NativeManualUploader.kt`,
+      `${KT}/VersionSealBridge.kt`,
     ]) {
       expect(rels).toContain(required);
     }
@@ -177,6 +178,20 @@ describe('android-release-guard.sh (task 1943 M1 / S6, D15 amendment 2026-10-30)
     // made without setting the pin to "unverified" still turns CI red (s3-lead, #250 owner review).
     expect(readFileSync(join(ROOT, MOD, 'CORE_REV'), 'utf8').trim()).toBe(pin);
     for (const { rel, sha } of pinnedFiles().filter(({ rel }) => !rel.endsWith('.so'))) {
+      expect({ rel, sha256: sha256(join(ROOT, MOD, rel)) }).toEqual({ rel, sha256: sha });
+    }
+  });
+
+  test('cvc 08: the shipped pin is "unverified" and every pinned file hash is the current file', () => {
+    // Core bumped (cvc task 08): the files are re-pinned to the new binding, .so files and readers, but no
+    // Android verification run has happened, so the sentinel keeps every Android EAS build refused.
+    expect(scriptPin()).toBe('unverified');
+    for (const { rel, sha } of pinnedFiles()) {
+      // A checkout without Git LFS files holds pointer stubs: their hash can never match the binary's pin.
+      if (rel.endsWith('.so') && readFileSync(join(ROOT, MOD, rel)).subarray(0, LFS_PREFIX.length).toString() === LFS_PREFIX) {
+        console.log(`SKIP ${rel}: Git LFS pointer stub (run \`git lfs pull\` to check this hash)`);
+        continue;
+      }
       expect({ rel, sha256: sha256(join(ROOT, MOD, rel)) }).toEqual({ rel, sha256: sha });
     }
   });

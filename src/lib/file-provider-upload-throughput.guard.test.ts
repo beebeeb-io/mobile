@@ -42,7 +42,7 @@ describe('File Provider upload throughput', () => {
 
   test('rule 2: chunks go up one at a time', () => {
     expect(/TaskGroup|addTask|async let/.test(upload + restart)).toBe(false);
-    const read = upload.indexOf('handle.read(upToCount: chunkSize)');
+    const read = upload.indexOf('upload.frameZero');
     const put = upload.indexOf('try await uploadChunkWithRetry(');
     expect(read).toBeGreaterThan(-1);
     expect(put).toBeGreaterThan(read);

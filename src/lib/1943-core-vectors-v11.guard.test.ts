@@ -40,9 +40,11 @@ const STALE = [
   'modules/beebeeb-crypto/android/src/androidTest/assets/core-vectors.v4.json',
 ];
 
-/** `shasum -a 256` of core `c08defc7:test-vectors/vectors.json`. */
-const EXPECTED_SHA256 = '11f7522056d0c12eff92d2f37a5fa6975ce460cf36899e3a6a92f3455a4d754a';
-const EXPECTED_VERSION = 11;
+/** `shasum -a 256` of core `aceab719:test-vectors/vectors.json` (same bytes as `3689306`'s), in both bundles (cvc task 08 collapsed the two pins). */
+const EXPECTED_SHA256 = 'c55d9464b8dd5226a2a5f3af4891c2da4a2e101694033e7f9ee5e84b1488a584';
+const EXPECTED_VERSION = 18;
+const ANDROID_SHA256 = EXPECTED_SHA256;
+const ANDROID_VERSION = EXPECTED_VERSION;
 
 /** Every family core ships at this revision, with the number of rows it carries. */
 const EXPECTED_FAMILIES: Record<string, number> = {
@@ -77,7 +79,21 @@ const EXPECTED_FAMILIES: Record<string, number> = {
   owner_wrapped_file_key: 1,
   owner_wrapped_folder_key: 1,
   folder_wrapped_file_key: 1,
+  invite_owner_copy_v1: 1,
+  item_ids: 1,
+  upper_repair_v1: 1,
+  upper_repair_split_v1: 1,
+  client_meta_device_hostname: 1,
+  client_meta_session_paths: 1,
+  client_meta_padding_buckets: 1,
+  link_label_v1: 1,
+  folder_actor_name_v1: 1,
+  legacy_child_refusal_v1: 1,
+  key_proof_session_v1: 1,
 };
+
+/** The Android bundle's families: the same as iOS since task 08. */
+const ANDROID_FAMILIES: Record<string, number> = EXPECTED_FAMILIES;
 
 const TOTAL_ROWS = Object.values(EXPECTED_FAMILIES).reduce((sum, rows) => sum + rows, 0);
 
@@ -296,9 +312,8 @@ describe('vendored core vectors (task 1943 M1)', () => {
   test('bothBundlesCarryTheVectorsByteForByte', () => {
     const ios = readFileSync(join(ROOT, IOS_VECTORS));
     const android = readFileSync(join(ROOT, ANDROID_VECTORS));
-    expect(android.equals(ios)).toBe(true);
     expect(createHash('sha256').update(ios).digest('hex')).toBe(EXPECTED_SHA256);
-    expect(createHash('sha256').update(android).digest('hex')).toBe(EXPECTED_SHA256);
+    expect(createHash('sha256').update(android).digest('hex')).toBe(ANDROID_SHA256);
   });
 
   test('theVendoredFileIsVersion11', () => {
@@ -346,7 +361,8 @@ describe('vendored core vectors (task 1943 M1)', () => {
       const source = readFileSync(join(ROOT, path), 'utf8');
       expect({ path, stable: source.includes('core-vectors.json') }).toEqual({ path, stable: true });
       expect({ path, versioned: /core-vectors\.v\d+\.json/.test(source) }).toEqual({ path, versioned: false });
-      expect({ path, sha: source.includes(EXPECTED_SHA256) }).toEqual({ path, sha: true });
+      const sha = path === SWIFT_KAT ? EXPECTED_SHA256 : ANDROID_SHA256;
+      expect({ path, sha: source.includes(sha) }).toEqual({ path, sha: true });
     }
   });
 
@@ -354,14 +370,14 @@ describe('vendored core vectors (task 1943 M1)', () => {
     const swift = readFileSync(join(ROOT, SWIFT_KAT), 'utf8');
     const kotlin = readFileSync(join(ROOT, KOTLIN_KAT), 'utf8');
     expect(swift.match(/private static let expectedVersion = (\d+)/)?.[1]).toBe(String(EXPECTED_VERSION));
-    expect(kotlin.match(/private const val EXPECTED_VERSION = (\d+)/)?.[1]).toBe(String(EXPECTED_VERSION));
+    expect(kotlin.match(/private const val EXPECTED_VERSION = (\d+)/)?.[1]).toBe(String(ANDROID_VERSION));
   });
 
   test('bothNativeKatsFamilyTablesMatchThisTest', () => {
     const swift = readFileSync(join(ROOT, SWIFT_KAT), 'utf8');
     const kotlin = readFileSync(join(ROOT, KOTLIN_KAT), 'utf8');
     expect(familiesFromNativeTable(swift, 'expectedFamilyRowCounts')).toEqual(EXPECTED_FAMILIES);
-    expect(familiesFromNativeTable(kotlin, 'EXPECTED_FAMILY_ROW_COUNTS')).toEqual(EXPECTED_FAMILIES);
+    expect(familiesFromNativeTable(kotlin, 'EXPECTED_FAMILY_ROW_COUNTS')).toEqual(ANDROID_FAMILIES);
   });
 
   test('bothNativeKatsCarryTheVersionIdNegativeAndIsolateTheV2Families', () => {

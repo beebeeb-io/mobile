@@ -85,7 +85,7 @@ import SkeletonRow from '../components/SkeletonRow';
 import TrustDetailsSheet from '../components/TrustDetailsSheet';
 import FolderPickerModal, { type PickerFolder } from '../components/FolderPickerModal';
 import ExportProgressBanner, { type ExportProgressBannerHandle } from '../components/ExportProgressBanner';
-import { ApiError, listAllFiles, listFilesPage, createFolder, deleteFile, restoreFile, renameFile, moveFile, uploadFile, friendlyError, getStorageUsage, createProofOfExistence, storageLocation, trustLocation, getUploadStatus, getApiUrl, getToken, abortUploadForFile, abandonFileUpload, getUploadResumeForFile, forgetUploadResume, trashFiles as trashFilesApi, trashFiles, resumeUploadFileId, registerUploadAbort, settleUploadSignal } from '../lib/api';
+import { ApiError, listAllFiles, listFilesPage, createFolder, deleteFile, restoreFile, renameFile, moveFile, uploadFile, friendlyError, getStorageUsage, createProofOfExistence, storageLocation, trustLocation, getUploadStatus, getApiUrl, getToken, abortUploadForFile, abandonFileUpload, getUploadResumeForFile, forgetUploadResume, trashFiles as trashFilesApi, trashFiles, resumeUploadFileId, getFile, registerUploadAbort, settleUploadSignal } from '../lib/api';
 import type { UploadResumeInfo } from '../lib/api';
 import { guessMimeType, fileCategory as fileCategoryFromMime } from '../lib/media';
 import { ensurePhotoPermission } from '../lib/photo-permissions';
@@ -111,7 +111,7 @@ import {
 } from '../lib/file-provider-mount';
 import { useAuth } from '../lib/auth';
 import { encryptedUpload, generateFileId } from '../lib/encrypted-upload';
-import { uploadReplacingOrAdding } from '../lib/replace-or-add';
+import { uploadReplacingOrAdding, readCurrentNameEncrypted, sealRenameFromFresh } from '../lib/replace-or-add';
 import { buildAddMenuActions, NEW_FILE_ACTION_ID } from '../lib/new-document';
 import { createNewDocumentFile, decryptFolderNames, previewParamsForNewDocument } from '../lib/create-new-document';
 import { abandonTextFileUpload } from '../lib/text-file-save';
@@ -145,7 +145,7 @@ import {
 } from '../lib/drive-freshness';
 import type { ConnectionStatus } from '../lib/sync-client';
 import { useOfflineVersion } from '../lib/use-offline';
-import { cacheUploadedPreview, decryptToTempFile } from '../lib/native-decrypt';
+import { cacheUploadedPreview, decryptToTempFile, invalidatePreviewCache } from '../lib/native-decrypt';
 import { extensionForRaw } from '../lib/raw-format';
 import { fileCategory as previewFileCategory } from '../lib/file-category';
 import { BBActionSheet, type ActionSheetRow, type ActionSheetFileHeader } from '../components/BBActionSheet';
@@ -1486,6 +1486,21 @@ function FreshnessLine({
   );
 }
 
+/**
+ * After a replace the file's cached preview holds the OLD bytes: drop it so opening the file decrypts the new
+ * version (web "stale preview"). The cache is keyed by id + extension, so clear every extension the file could
+ * have been opened under: its name's and its mime's.
+ */
+async function dropPreviewCache(fileId: string, name: string, mime: string | null | undefined): Promise<void> {
+  const exts = new Set<string>();
+  const nameExt = name.includes('.') ? name.split('.').pop() : undefined;
+  if (nameExt) exts.add(nameExt.toLowerCase());
+  const sub = mime?.split('/')[1]?.split(';')[0]?.replace(/^x-/, '');
+  if (sub) exts.add(sub === 'jpeg' ? 'jpg' : sub === 'quicktime' ? 'mov' : sub);
+  if (mime === 'video/mp4') exts.add('mp4');
+  await Promise.all([...exts].map((ext) => invalidatePreviewCache(fileId, ext)));
+}
+
 export default function FilesScreen() {
   const isFocused = useIsFocused();
   const navigation = useNavigation<Nav>();
@@ -1663,7 +1678,14 @@ export default function FilesScreen() {
   const [lockStateReady, setLockStateReady] = useState(false);
 
   // Crypto
-  const { isUnlocked, unlock, unlockAttempted, decryptMetadata, decryptNames, encryptChunk, encryptMetadata, getFileKeyBytes, getRequestContentKey, getMasterKeyHandleId } = useCrypto();
+  const { isUnlocked, unlock, unlockAttempted, decryptMetadata, decryptNames, encryptChunk, encryptMetadata, sealRenameName, sealThumbnail, getFileKeyBytes, getRequestContentKey, getMasterKeyHandleId } = useCrypto();
+  // Client-version-commitment (task 14): thumbnails are sealed by the context under the pin the file's sealed name
+  // records. The name comes from the finished upload's row; an empty one is read fresh.
+  const thumbSealer = useCallback(
+    (fileId: string, nameEncrypted: string | undefined) => async (plaintext: Uint8Array): Promise<Uint8Array> =>
+      sealThumbnail(fileId, nameEncrypted || (await getFile(fileId)).name_encrypted, plaintext),
+    [sealThumbnail],
+  );
   useEffect(() => { if (isUnlocked) void loadFileIndex().catch(() => {}); }, [isUnlocked]);
   const [decryptedNames, setDecryptedNames] = useState<Record<string, string>>({});
   // Task 1592 — rows whose name the batch decrypt could not decrypt (shown as
@@ -1993,6 +2015,22 @@ export default function FilesScreen() {
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingFolder, setCreatingFolder] = useState(false);
+
+  // Rename modal (Android — Alert.prompt is iOS-only). `submit` is the same
+  // submitRename the iOS prompt runs.
+  const [renameTarget, setRenameTarget] = useState<{ currentName: string; submit: (next: string) => Promise<void> } | null>(null);
+  const [renameName, setRenameName] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const confirmRenameModal = useCallback(async () => {
+    if (!renameTarget || renaming) return;
+    setRenaming(true);
+    try {
+      await renameTarget.submit(renameName);
+    } finally {
+      setRenaming(false);
+      setRenameTarget(null);
+    }
+  }, [renameTarget, renameName, renaming]);
 
   // Task 1587 — "+" → New file: the type picker + name step (NewFileSheet,
   // on the shared BottomSheet). Errors are shown inline in the sheet.
@@ -2789,9 +2827,15 @@ export default function FilesScreen() {
       // too and forward it into the run, so Discard stops the restarted upload.
       const restartedAbort = target.restarted ? registerUploadAbort(file.id) : undefined;
       try {
+        // An interrupted OVERWRITE resumes as an overwrite: the row already carries a sealed name. Hand the
+        // upload that row's CURRENT sealed name, read now (the list copy may be behind a rename).
+        const currentNameEncrypted = !target.restarted && file.name_encrypted
+          ? await readCurrentNameEncrypted(target.fileId)
+          : undefined;
         const uploaded = await encryptedUpload({
           fileId: target.fileId,
           signal: restartedAbort,
+          v2InitNameEncrypted: currentNameEncrypted,
           uri: info.sourceUri,
           name: info.name,
           parentId: info.parentId ?? undefined,
@@ -2826,6 +2870,7 @@ export default function FilesScreen() {
         const finalLoc = trustLocation(uploaded.storage_pool_id, uploaded);
         setUpload({ fileName: display, stage: 'done', percent: 100, place: finalLoc.place, region: finalLoc.region });
         const copyUri = info.sourceUri;
+        if (currentNameEncrypted) await dropPreviewCache(uploaded.id, info.name, info.mimeType);
         const seedPreview = queueRawUploadedPreview(uploaded.id, info.name, info.mimeType, copyUri, uploaded.size_bytes);
         setFiles((prev) => upsertFileEntry(prev, uploaded));
         indexFile(uploaded.id, toSearchIndexEntry(uploaded, info.name, currentFolder.id));
@@ -2845,9 +2890,9 @@ export default function FilesScreen() {
         // (only the screen-owned `upload-*` cache file — never the picker's own).
         void Promise.allSettled([
           seedPreview,
-          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, info.mimeType, getFileKeyBytes)),
-          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, info.mimeType, getFileKeyBytes, 'small')),
-          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, info.mimeType, getFileKeyBytes, 'large')),
+          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, info.mimeType, getFileKeyBytes, 'medium', thumbSealer(uploaded.id, uploaded.name_encrypted))),
+          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, info.mimeType, getFileKeyBytes, 'small', thumbSealer(uploaded.id, uploaded.name_encrypted))),
+          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, info.mimeType, getFileKeyBytes, 'large', thumbSealer(uploaded.id, uploaded.name_encrypted))),
         ]).then(() => {
           const leaf = copyUri.split('/').pop() ?? '';
           if (leaf.startsWith('upload-')) void discardUploadCacheCopy(copyUri, '');
@@ -2872,7 +2917,7 @@ export default function FilesScreen() {
     void gate.run(runResume).catch(() => {
       // The resume path toasts its own failures; this only guards the gate.
     });
-  }, [currentFolder.id, fetchFiles, showToast, encryptChunk, encryptMetadata, getMasterKeyHandleId, getFileKeyBytes, indexFile]);
+  }, [currentFolder.id, fetchFiles, showToast, encryptChunk, encryptMetadata, getMasterKeyHandleId, getFileKeyBytes, indexFile, thumbSealer]);
 
   // Task 1685 fix 3 — respond to the tap IMMEDIATELY. The old handler awaited
   // getUploadStatus (a network round-trip) BEFORE showing anything, which read
@@ -3026,7 +3071,6 @@ export default function FilesScreen() {
     uploadTrace.mark('picker_return', { sizeBytes: asset.size ?? null });
     let uploadFileId = await generateFileId();   // new UUID by default
     let uploadFileName = asset.name;       // original name by default
-    let v2InitNameEncrypted: string | undefined;
     // Task SF-0001 (mobile#259 review M9): the listed row the user chose to
     // overwrite; an add-only member's 403 falls back to a new file.
     let replacingExistingId: string | undefined;
@@ -3105,7 +3149,6 @@ export default function FilesScreen() {
       if (choice.action === 'overwrite') {
         // Reuse the existing file ID → server stores a new version of it
         uploadFileId = existingFile.id;
-        v2InitNameEncrypted = existingFile.name_encrypted;
         replacingExistingId = existingFile.id;
       } else {
         // Keep both: upload under the suffixed name with a fresh ID
@@ -3127,13 +3170,13 @@ export default function FilesScreen() {
       activeUploadFileIdRef.current = uploadFileId;
       try {
         uploadTrace.mark('encrypted_upload_start');
-        const uploaded = await uploadReplacingOrAdding(replacingExistingId, uploadFileId, generateFileId, (targetFileId, replacing) => encryptedUpload({
+        const uploaded = await uploadReplacingOrAdding(replacingExistingId, uploadFileId, generateFileId, (targetFileId, replacing, currentNameEncrypted) => encryptedUpload({
           fileId: targetFileId,
           uri: asset.uri,
           name: uploadFileName,
           parentId: currentFolder.id ?? undefined,
           mimeType: asset.mimeType ?? undefined,
-          v2InitNameEncrypted: replacing ? v2InitNameEncrypted : undefined,
+          v2InitNameEncrypted: replacing ? currentNameEncrypted : undefined,
           encryptChunkFn: encryptChunk,
           encryptMetadataFn: encryptMetadata,
           masterKeyHandleId: getMasterKeyHandleId(),
@@ -3163,6 +3206,7 @@ export default function FilesScreen() {
           },
         }));
         uploadTrace.mark('complete_done');
+        if (uploaded.id === replacingExistingId) await dropPreviewCache(uploaded.id, uploadFileName, asset.mimeType ?? null);
         uploadTrace.mark('shared_key_outcome_done', {
           outcome: sharedKeyOutcome(uploaded.id) ?? 'clear',
         });
@@ -3214,9 +3258,9 @@ export default function FilesScreen() {
         // decodes (the bulk-crash class of task 1669).
         void Promise.allSettled([
           seedPreview,
-          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(completed.id, asset.uri, asset.mimeType ?? null, getFileKeyBytes)),
-          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(completed.id, asset.uri, asset.mimeType ?? null, getFileKeyBytes, 'small')),
-          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(completed.id, asset.uri, asset.mimeType ?? null, getFileKeyBytes, 'large')),
+          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(completed.id, asset.uri, asset.mimeType ?? null, getFileKeyBytes, 'medium', thumbSealer(completed.id, completed.name_encrypted))),
+          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(completed.id, asset.uri, asset.mimeType ?? null, getFileKeyBytes, 'small', thumbSealer(completed.id, completed.name_encrypted))),
+          thumbnailUploadQueue.run(() => generateAndUploadThumbnail(completed.id, asset.uri, asset.mimeType ?? null, getFileKeyBytes, 'large', thumbSealer(completed.id, completed.name_encrypted))),
         ]).then((results) => {
           uploadTrace.mark('thumbnails_done', { rejected: results.filter((result) => result.status === 'rejected').length });
         });
@@ -3252,7 +3296,7 @@ export default function FilesScreen() {
     void gate.run(runSingleFile).catch(() => {
       // The single-file path toasts its own failure; this only guards the gate.
     });
-  }, [currentFolder.id, fetchFiles, phraseVerified, blockIfReadOnly, showToast, findConflict, waitForFolderNames, folderFileNames, encryptChunk, encryptMetadata, indexFile]);
+  }, [currentFolder.id, fetchFiles, phraseVerified, blockIfReadOnly, showToast, findConflict, waitForFolderNames, folderFileNames, encryptChunk, encryptMetadata, indexFile, thumbSealer]);
 
   const pickAndUploadPhotos = useCallback(async () => {
     if (!phraseVerified) {
@@ -3400,13 +3444,11 @@ export default function FilesScreen() {
         const isVideoAsset = asset.type === 'video';
         let name = rawNames[i]!;
         let fileId = await generateFileId();
-        let v2InitNameEncrypted: string | undefined;
         // Task SF-0001 (mobile#259 review M9): see the single-file path.
         let replacingExistingId: string | undefined;
         if (decision?.action === 'version-existing') {
           // Overwrite → a new version of the existing row (same id + name bytes).
           fileId = decision.existingId;
-          v2InitNameEncrypted = decision.existingNameEncrypted;
           replacingExistingId = decision.existingId;
         } else if (decision?.action === 'keep-both') {
           name = decision.finalName;
@@ -3433,13 +3475,13 @@ export default function FilesScreen() {
           uploadUri = await copyPhotoAssetToUploadCache(asset.uri, fileId, name);
           recordRuntimeTrace('upload.photo.source_ready', { fileId, elapsedMs: Date.now() - preparationStartedAt });
           const sourceUri = uploadUri;
-          const uploaded = await uploadReplacingOrAdding(replacingExistingId, fileId, generateFileId, (targetFileId, replacing) => encryptedUpload({
+          const uploaded = await uploadReplacingOrAdding(replacingExistingId, fileId, generateFileId, (targetFileId, replacing, currentNameEncrypted) => encryptedUpload({
             fileId: targetFileId,
             uri: sourceUri,
             name,
             parentId: currentFolder.id ?? undefined,
             mimeType: asset.mimeType ?? (isVideoAsset ? 'video/mp4' : 'image/jpeg'),
-            v2InitNameEncrypted: replacing ? v2InitNameEncrypted : undefined,
+            v2InitNameEncrypted: replacing ? currentNameEncrypted : undefined,
             encryptChunkFn: encryptChunk,
             encryptMetadataFn: encryptMetadata,
             masterKeyHandleId: getMasterKeyHandleId(),
@@ -3470,6 +3512,7 @@ export default function FilesScreen() {
           // Retain the completed RAW source before publishing its row. Opening it
           // immediately must not download the same 50–100 MB we just uploaded.
           const copyUri = uploadUri;
+          if (uploaded.id === replacingExistingId) await dropPreviewCache(uploaded.id, name, asset.mimeType ?? null);
           const seedPreview = queueRawUploadedPreview(uploaded.id, name, asset.mimeType, copyUri, uploaded.size_bytes);
           lastLoc = trustLocation(uploaded.storage_pool_id, uploaded);
           setFiles((prev) => upsertFileEntry(prev, uploaded));
@@ -3481,9 +3524,9 @@ export default function FilesScreen() {
           uploadUri = null;
           void Promise.allSettled([
             seedPreview,
-            thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, asset.mimeType ?? 'image/jpeg', getFileKeyBytes)),
-            thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, asset.mimeType ?? 'image/jpeg', getFileKeyBytes, 'small')),
-            thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, asset.mimeType ?? 'image/jpeg', getFileKeyBytes, 'large')),
+            thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, asset.mimeType ?? 'image/jpeg', getFileKeyBytes, 'medium', thumbSealer(uploaded.id, uploaded.name_encrypted))),
+            thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, asset.mimeType ?? 'image/jpeg', getFileKeyBytes, 'small', thumbSealer(uploaded.id, uploaded.name_encrypted))),
+            thumbnailUploadQueue.run(() => generateAndUploadThumbnail(uploaded.id, copyUri, asset.mimeType ?? 'image/jpeg', getFileKeyBytes, 'large', thumbSealer(uploaded.id, uploaded.name_encrypted))),
           ]).then(() => discardUploadCacheCopy(copyUri, asset.uri));
           successCount += 1;
         } catch (err) {
@@ -3538,7 +3581,7 @@ export default function FilesScreen() {
     void gate.run(runBatch).catch(() => {
       // Per-file errors are toasted inside runBatch; this only guards the gate.
     });
-  }, [files, currentFolder.id, fetchFiles, phraseVerified, blockIfReadOnly, showToast, waitForFolderNames, encryptChunk, encryptMetadata, indexFile]);
+  }, [files, currentFolder.id, fetchFiles, phraseVerified, blockIfReadOnly, showToast, waitForFolderNames, encryptChunk, encryptMetadata, indexFile, thumbSealer]);
 
   const openDocumentScanner = useCallback(() => {
     if (!phraseVerified) {
@@ -4393,52 +4436,60 @@ export default function FilesScreen() {
     const destructiveIndex = options.indexOf(item.is_folder ? 'Delete' : 'Move to Trash');
     const cancelIndex = options.length - 1;
 
+    // Shared by the iOS Alert.prompt and the Android modal.
+    const submitRename = async (input: string) => {
+      const next = input.trim();
+      if (!next || next === name) return;
+      try {
+        // Client-version-commitment (task 14): the context seals the new name against the
+        // row's CURRENT sealed name, read fresh (a list copy can be stale; owned and shared-folder items alike).
+        const nameEncrypted = await sealRenameFromFresh(item.id, (id, current) => sealRenameName(id, current, next, mimeTypeFor(item)));
+        await renameFile(item.id, nameEncrypted);
+        // R13 — mirror the rename into the sync tree so a focus /
+        // treeVersion re-derive doesn't flash the old name before the
+        // server's SSE echo lands.
+        sync.applyLocalOp(item.is_folder ? 'folder_rename' : 'file_rename', {
+          id: item.id,
+          new_name_encrypted: nameEncrypted,
+        });
+        setFiles((prev) =>
+          prev.map((f) => (
+            f.id === item.id
+              ? { ...f, name_encrypted: nameEncrypted, updated_at: new Date().toISOString() }
+              : f
+          )),
+        );
+        setDecryptedNames((prev) => ({ ...prev, [item.id]: next }));
+        indexFile(item.id, toSearchIndexEntry(
+          { ...item, name_encrypted: nameEncrypted, updated_at: new Date().toISOString() },
+          next,
+          currentFolder.id,
+        ));
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        showToast({ type: 'success', message: `Renamed to "${next}"` });
+      } catch (err) {
+        // VersionUnreadableError: nothing was sent; friendlyError shows its copy.
+        Alert.alert('Error', friendlyError(err));
+      }
+    };
+
     const promptRename = () => {
-      Alert.prompt(
-        'Rename',
-        undefined,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Save',
-            onPress: async (input?: string) => {
-              const next = (input ?? '').trim();
-              if (!next || next === name) return;
-              try {
-                const encName = await encryptMetadata(item.id, fileMetadataPlaintext(next, mimeTypeFor(item)));
-                const nameEncrypted = encryptedMetadataToJson(encName);
-                await renameFile(item.id, nameEncrypted);
-                // R13 — mirror the rename into the sync tree so a focus /
-                // treeVersion re-derive doesn't flash the old name before the
-                // server's SSE echo lands.
-                sync.applyLocalOp(item.is_folder ? 'folder_rename' : 'file_rename', {
-                  id: item.id,
-                  new_name_encrypted: nameEncrypted,
-                });
-                setFiles((prev) =>
-                  prev.map((f) => (
-                    f.id === item.id
-                      ? { ...f, name_encrypted: nameEncrypted, updated_at: new Date().toISOString() }
-                      : f
-                  )),
-                );
-                setDecryptedNames((prev) => ({ ...prev, [item.id]: next }));
-                indexFile(item.id, toSearchIndexEntry(
-                  { ...item, name_encrypted: nameEncrypted, updated_at: new Date().toISOString() },
-                  next,
-                  currentFolder.id,
-                ));
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                showToast({ type: 'success', message: `Renamed to "${next}"` });
-              } catch (err) {
-                Alert.alert('Error', friendlyError(err));
-              }
-            },
-          },
-        ],
-        'plain-text',
-        name,
-      );
+      if (Platform.OS === 'ios') {
+        Alert.prompt(
+          'Rename',
+          undefined,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Save', onPress: (input?: string) => { void submitRename(input ?? ''); } },
+          ],
+          'plain-text',
+          name,
+        );
+      } else {
+        // Android: Alert.prompt is iOS-only, so drive a controlled Modal.
+        setRenameName(name);
+        setRenameTarget({ currentName: name, submit: submitRename });
+      }
     };
 
     // 0796 — open the native nested folder picker (drill-in + breadcrumb).
@@ -6090,6 +6141,64 @@ export default function FilesScreen() {
                 accessibilityLabel="Create folder"
               >
                 <Text style={[styles.modalPrimaryText, { color: c.ink }]}>{creatingFolder ? 'Creating…' : 'Create'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Android rename modal — Alert.prompt is iOS-only. */}
+      <Modal
+        visible={renameTarget !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !renaming && setRenameTarget(null)}
+      >
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            style={[styles.modalBackdrop, { backgroundColor: modalScrim(themeScheme) }]}
+            onPress={() => !renaming && setRenameTarget(null)}
+          />
+          <View style={[styles.modalCard, { backgroundColor: c.paper, borderColor: c.line }]}>
+            <Text style={[styles.modalTitle, { color: c.ink }]}>Rename</Text>
+            <TextInput
+              value={renameName}
+              onChangeText={setRenameName}
+              placeholder="Name"
+              placeholderTextColor={c.ink4}
+              autoFocus
+              selectTextOnFocus
+              autoCapitalize="sentences"
+              returnKeyType="done"
+              onSubmitEditing={() => void confirmRenameModal()}
+              editable={!renaming}
+              style={[styles.modalInput, { color: c.ink, borderColor: c.line2, backgroundColor: c.paper2 }]}
+              testID="rename-input"
+              accessibilityLabel="Name"
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalSecondary}
+                onPress={() => setRenameTarget(null)}
+                disabled={renaming}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+              >
+                <Text style={[styles.modalSecondaryText, { color: c.ink2 }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalPrimary, { backgroundColor: c.amber, opacity: !renameName.trim() || renaming ? 0.5 : 1 }]}
+                onPress={() => void confirmRenameModal()}
+                disabled={!renameName.trim() || renaming}
+                testID="rename-confirm"
+                accessibilityRole="button"
+                accessibilityLabel="Save"
+              >
+                <Text style={[styles.modalPrimaryText, { color: c.ink }]}>{renaming ? 'Saving…' : 'Save'}</Text>
               </TouchableOpacity>
             </View>
           </View>

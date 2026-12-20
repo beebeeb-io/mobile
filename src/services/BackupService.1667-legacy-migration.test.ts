@@ -66,6 +66,7 @@ mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
 mock.module('expo-device', () => ({ deviceName: 'bb-ios27', modelName: 'iPhone 17 Pro', osName: 'iOS', osVersion: '27.0' }));
 
 mock.module('../lib/api', () => ({
+  getFile: async () => ({ name_encrypted: '' }),
   createFolder: async (_nameEncrypted: string, parentId: string | undefined, folderId: string) => {
     created.push({ parentId, id: folderId });
     return { id: folderId };
@@ -176,6 +177,7 @@ beforeEach(() => {
       if (name == null) throw new Error('decryption failed: ciphertext is invalid or key is wrong');
       return JSON.stringify({ name, mime_type: null });
     },
+    sealRenameName: async () => JSON.stringify({ nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'QUFBQUFBQUFBQUFBQUFBQUFBQUE=' }),
   });
 });
 

@@ -64,6 +64,13 @@ export interface FileMetadataExtras {
   ai?: boolean
 }
 
+/** The extras that ride in the sealed name, snake_case like the metadata blob; undefined when there are none. */
+export function versionSealExtras(extras?: FileMetadataExtras | null): Record<string, unknown> | undefined {
+  if (!extras) return undefined
+  const { name: _n, mime_type: _m, ...rest } = JSON.parse(fileMetadataPlaintext('', null, extras))
+  return Object.keys(rest).length > 0 ? rest : undefined
+}
+
 export function fileMetadataPlaintext(
   name: string,
   mimeType?: string | null,

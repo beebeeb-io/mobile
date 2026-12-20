@@ -2,6 +2,9 @@
 // Task 1578 — the editor's network layer: foreground chunk transport, the
 // "upload started" marker that drives abandon, and the narrowed conflict test.
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const uploadCalls: Array<Record<string, unknown>> = []
 let uploadImpl: (params: Record<string, unknown>) => Promise<unknown> = async () => ({ id: 'f', version_number: 2 })
@@ -47,7 +50,7 @@ const progress = (params: Record<string, unknown>) =>
 
 describe('saveTextFileVersion', () => {
   test('sends chunks over a FOREGROUND transfer (the editor is waiting on it)', async () => {
-    await saveTextFileVersion({ fileId: 'f', nameEncrypted: 'n', text: 'hi', encryptChunkFn, versionReplace: { baseVersionNumber: 1 } })
+    await saveTextFileVersion({ fileId: 'f', nameEncrypted: 'n', name: 'a.txt', text: 'hi', encryptChunkFn, versionReplace: { baseVersionNumber: 1 } })
     expect(uploadCalls).toHaveLength(1)
     expect(uploadCalls[0].foregroundTransfer).toBe(true)
     expect(uploadCalls[0].versionReplace).toEqual({ fileId: 'f', baseVersionNumber: 1 })
@@ -58,7 +61,7 @@ describe('saveTextFileVersion', () => {
       ;(params.onProgress as (p: unknown) => void)({ phase: 'preparing' })
       throw new ApiError(0, 'Could not reach the server.')
     }
-    const err = await saveTextFileVersion({ fileId: 'f', nameEncrypted: 'n', text: 'hi', encryptChunkFn }).catch((e) => e)
+    const err = await saveTextFileVersion({ fileId: 'f', nameEncrypted: 'n', name: 'a.txt', text: 'hi', encryptChunkFn }).catch((e) => e)
     expect(saveFailedAfterUploadStarted(err)).toBe(true)
   })
 
@@ -66,7 +69,7 @@ describe('saveTextFileVersion', () => {
     uploadImpl = async () => {
       throw new ApiError(409, 'upload is already in progress for this file', 'upload is already in progress for this file')
     }
-    const err = await saveTextFileVersion({ fileId: 'f', nameEncrypted: 'n', text: 'hi', encryptChunkFn }).catch((e) => e)
+    const err = await saveTextFileVersion({ fileId: 'f', nameEncrypted: 'n', name: 'a.txt', text: 'hi', encryptChunkFn }).catch((e) => e)
     expect(saveFailedAfterUploadStarted(err)).toBe(false)
   })
 })
@@ -91,7 +94,7 @@ describe('upload-started marker is per attempt, never persisted (Codex P1/P2, PR
       progress(params)
       throw new ApiError(409, 'upload is already in progress for this file', 'upload is already in progress for this file')
     }
-    const err = await saveTextFileVersion({ fileId: 'f1', nameEncrypted: 'n', text: 'hi', encryptChunkFn }).catch((e) => e)
+    const err = await saveTextFileVersion({ fileId: 'f1', nameEncrypted: 'n', name: 'a.txt', text: 'hi', encryptChunkFn }).catch((e) => e)
     expect(saveFailedAfterUploadStarted(err)).toBe(false)
   })
 
@@ -100,12 +103,12 @@ describe('upload-started marker is per attempt, never persisted (Codex P1/P2, PR
       progress(params)
       throw new ApiError(0, 'offline')
     }
-    const first = await saveTextFileVersion({ fileId: 'f1', nameEncrypted: 'n', text: 'hi', encryptChunkFn }).catch((e) => e)
+    const first = await saveTextFileVersion({ fileId: 'f1', nameEncrypted: 'n', name: 'a.txt', text: 'hi', encryptChunkFn }).catch((e) => e)
     expect(saveFailedAfterUploadStarted(first)).toBe(true)
     uploadImpl = async () => {
       throw new ApiError(409, 'upload is already in progress for this file', 'upload is already in progress for this file')
     }
-    const second = await saveTextFileVersion({ fileId: 'f1', nameEncrypted: 'n', text: 'hi', encryptChunkFn }).catch((e) => e)
+    const second = await saveTextFileVersion({ fileId: 'f1', nameEncrypted: 'n', name: 'a.txt', text: 'hi', encryptChunkFn }).catch((e) => e)
     expect(saveFailedAfterUploadStarted(second)).toBe(false)
   })
 })

@@ -256,7 +256,8 @@ test('a large catch-up publishes one settled tree event instead of one React upd
 
 async function flushFakeTimerTurns(turns = 30) {
   for (let turn = 0; turn < turns; turn += 1) {
-    jest.advanceTimersByTime(0);
+    // Bun 1.3.x fake timers do not fire a 0ms timer on advanceTimersByTime(0).
+    jest.advanceTimersByTime(1);
     await drain(100);
   }
 }

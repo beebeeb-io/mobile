@@ -19,7 +19,8 @@ import { collectPaged, findInPages } from './paginate';
 import { rateLimitedFetch } from './rate-limited-fetch';
 import { withServerBusyRetry } from './server-busy-retry';
 import { isNativeUploadAvailable, planUploadChunksNative, uploadChunksNative } from '../../modules/beebeeb-crypto';
-import { assertNativeUploadEncryptedUnderSessionId, nativeProgressToUploadProgress, parseNativeUploadError, resumeStateMatchesNativePlan, uploadChunksNativeTracked } from './native-upload-bridge';
+import { assertNativeUploadEncryptedUnderSessionId, nativeProgressToUploadProgress, parseNativeUploadError, uploadChunksNativeTracked } from './native-upload-bridge';
+import { VersionUnreadableError, toVersionError, versionedUploadCrypto } from './versioned-upload-crypto';
 import { getDeviceId } from './sync-client';
 import { deviceIdHeader } from './upload-device-header';
 import { setAnnouncement, clearAnnouncement } from './announcement-context';
@@ -397,6 +398,33 @@ function isNewerClientCode(code: string | undefined): boolean {
 }
 
 /**
+ * Client-version-commitment (task 12): the capability this client announces whenever it sends a sealed
+ * name that carries a version commitment (same value as web `api-files.ts` and the CLI).
+ */
+export const VERSION_METADATA_CAPABILITY = 'version-metadata-v1'
+
+/** `X-Beebeeb-Capabilities`: `version-metadata-v1` plus any other capability this call needs, comma-joined. */
+export function versionMetadataHeaders(extra: string[] = []): Record<string, string> {
+  return { 'X-Beebeeb-Capabilities': [VERSION_METADATA_CAPABILITY, ...extra].join(',') }
+}
+
+/** What the person reads when the file's open upload session is not provably this client's own. */
+export const FILE_CHANGED_ELSEWHERE_COPY = 'This file is being changed somewhere else. Try again in a moment.'
+
+export const FILE_CHANGED_ELSEWHERE_CODE = 'file_changed_elsewhere'
+
+/** An init 409 whose open session is another client's live upload: nothing was abandoned, nothing was written. */
+export class FileChangedElsewhereError extends ApiError {
+  constructor() {
+    super(409, FILE_CHANGED_ELSEWHERE_COPY, FILE_CHANGED_ELSEWHERE_CODE)
+    this.name = 'FileChangedElsewhereError'
+  }
+}
+
+/** The file's current sealed name could not be read here, so nothing was sent. */
+export const VERSION_UNREADABLE_COPY = "Beebeeb can't read this file's details on this device, so it left the file unchanged."
+
+/**
  * The refusal of a first init. A plain `forbidden` is an `UploadInitRefusedError`
  * (replaceOrAdd may put the bytes up as a new file). The newer-client codes are a
  * typed `ApiError` instead, deliberately NOT that class: the file must stay as it
@@ -505,6 +533,12 @@ export function friendlyError(err: unknown): string {
   }
   if (err instanceof AccountDeletedError) {
     return formatAccountDeletedMessage(err.deletedAt, err.shredAfter);
+  }
+  if (err instanceof VersionUnreadableError) {
+    return VERSION_UNREADABLE_COPY;
+  }
+  if (err instanceof FileChangedElsewhereError) {
+    return FILE_CHANGED_ELSEWHERE_COPY;
   }
   // Task 1709 — typed client errors are mapped explicitly so their authored
   // copy is the ONLY thing these classes can ever put on screen.
@@ -691,7 +725,7 @@ async function throwUploadError(
     await endSessionForAccountMismatch(authSnapshot);
     throw new ApiError(409, err.message ?? 'This session does not match the account of the vault key on this device.', 'account_mismatch');
   }
-  throw new ApiError(status, err.message ?? err.error ?? fallbackMessage, err.error, retryAfterSeconds, err.is_trial_cap, typeof err.limit_bytes === 'number' ? err.limit_bytes : undefined, strictRefusalDetails(status, err));
+  throw new ApiError(status, err.message ?? err.error ?? fallbackMessage, err.error, retryAfterSeconds, err.is_trial_cap, typeof err.limit_bytes === 'number' ? err.limit_bytes : undefined, strictRefusalDetails(status, err), status === 409 ? err : undefined);
 }
 
 async function headers(auth = true, extra?: Record<string, string>): Promise<RequestHeaders> {
@@ -2011,24 +2045,45 @@ async function uploadFileSimple(
 }
 
 /**
- * Encrypted chunked upload.
+ * What a new file or replace commits to (client-version-commitment, task 12): the plaintext name and mime that
+ * are sealed into the sealed name, and the file's CURRENT sealed name (null for a new file) whose version
+ * commitment the new one succeeds. If the current name cannot be read the upload does not start.
+ */
+export interface UploadVersionInput {
+  name: string
+  mime: string | null
+  currentNameEncrypted: string | null
+  /** On-device OCR note and summary (snake_case, see `versionSealExtras`); sealed with the name. */
+  extras?: Record<string, unknown>
+}
+
+/** The server has no v2 upload session endpoint: a protected upload cannot go over the legacy route. */
+function uploadsUnavailableError(): ApiError {
+  return new ApiError(501, 'Uploads are not available on this server right now. Nothing was sent.', 'upload_v2_unavailable')
+}
+
+/** Runs a versioned-crypto call, mapping the native ERR_VERSION_UNREADABLE rejection. */
+async function versioned<T>(call: Promise<T>): Promise<T> {
+  try {
+    return await call
+  } catch (err) {
+    throw toVersionError(err)
+  }
+}
+
+/**
+ * Encrypted chunked upload (storage-v2 session) with a version commitment.
  *
- * Differs from the plain `uploadFileChunked` in two ways:
- * 1. Negotiates the upload session/chunk size with storage-v2 when available,
- *    then falls back to the legacy client-planned upload endpoints.
- * 2. Accepts pre-encrypted binary chunks (nonce || ciphertext, each as
- *    Uint8Array) rather than plain Blob slices.
+ * Per attempt: open the encryptor (its chunk size and count go to init), push frame 0, seal the name, init with
+ * `version_metadata_encrypted` and the capability header, push and PUT each chunk, `finish`, then complete with
+ * the same sealed name. The legacy v1 init is never used. The encryptor is released on every exit.
  *
- * `sizeBytes` must be the total **ciphertext** size, not the plaintext size.
- * For AES-256-GCM the overhead is deterministic: 12 (nonce) + 16 (auth tag)
- * = 28 bytes per chunk, so `ciphertextSize = plaintextSize + chunkCount × 28`.
+ * `plaintextSizeBytes` is the plaintext size; `readPlainChunk` returns the plaintext of one negotiated chunk.
  */
 export async function uploadEncryptedChunked(params: {
   fileId: string                // client-generated UUID, sent to server
-  nameEncrypted: string | ((fileId: string) => Promise<string>) // JSON {cipher_suite, nonce: byte[], ciphertext: byte[]}
-  v2InitNameEncrypted?: string  // Existing encrypted name for replacement uploads
+  version: UploadVersionInput
   parentId?: string
-  mimeType?: string
   isMedia?: boolean
   /** Original creation date (ISO 8601) for camera roll backups. */
   createdAt?: string
@@ -2037,51 +2092,37 @@ export async function uploadEncryptedChunked(params: {
   /**
    * Task 1685 — written once per attempt into the per-file resume pointer so a
    * post-crash placeholder row can re-run this exact attempt
-   * (api.ts → getUploadResumeForFile). `mimeType` is the CALLER's mime (it
-   * feeds the resumeKey hash and must round-trip exactly). Absent → no pointer.
+   * (api.ts → getUploadResumeForFile). Absent → no pointer.
    */
   resumeMeta?: { sourceUri: string; name: string; mimeType?: string | null }
   onProgress?: (p: UploadProgress) => void
-  /** Called once per chunk index — must return nonce||ciphertext bytes */
-  readEncryptedChunk: (index: number, chunkSizeBytes: number, fileId: string) => Promise<Uint8Array>
+  /** Called once per chunk index — must return the PLAINTEXT of that chunk (the encryptor seals it). */
+  readPlainChunk: (index: number, chunkSizeBytes: number) => Promise<Uint8Array>
   /**
    * Task 1563 (text editor Save) — explicit, id-based version-replace with
-   * an optimistic-concurrency guard. When present, `fileId` is sent to the
-   * server as `file_id` (not just used locally for key derivation) and
-   * `baseVersionNumber` rides along as `base_version_number`: the server
-   * 409s (`ApiError.status === 409`) if the file's current version has
-   * moved on since the caller read it. Every other caller leaves this
-   * unset and keeps today's byte-match-on-`v2InitNameEncrypted` behavior.
+   * an optimistic-concurrency guard: `fileId` is sent as `file_id` and
+   * `baseVersionNumber` as `base_version_number` (409 when stale).
    */
   versionReplace?: { fileId: string; baseVersionNumber: number }
   /**
    * Task 1578 — send chunk PUTs over a FOREGROUND URLSession instead of the
-   * expo-file-system default BACKGROUND one. For an upload the user is
-   * actively waiting on (the text editor's Save): background-session tasks
-   * run in `nsurlsessiond` and iOS may defer them, which left the editor's
-   * Save spinner running on device. Every other caller keeps the default.
+   * expo-file-system default BACKGROUND one (text editor Save).
    */
   foregroundTransfer?: boolean
-  /**
-   * Task 1683f — trash-cancels-in-flight: aborting this signal stops the JS
-   * chunk loop at the next chunk boundary (before the next PUT). Threading
-   * comes from `encryptedUpload`'s `signal` option.
-   */
+  /** Task 1683f — trash-cancels-in-flight: stops the chunk loop at the next chunk boundary. */
   signal?: AbortSignal
 }): Promise<FileEntry> {
   const {
     fileId,
-    nameEncrypted,
-    v2InitNameEncrypted,
+    version,
     parentId,
-    mimeType,
     isMedia,
     createdAt,
     plaintextSizeBytes,
     resumeKey,
     resumeMeta,
     onProgress: onProgressRaw,
-    readEncryptedChunk,
+    readPlainChunk,
     versionReplace,
     foregroundTransfer,
     signal,
@@ -2089,8 +2130,6 @@ export async function uploadEncryptedChunked(params: {
   // Task SF-0001 (2275 L13/A7b): the id this attempt proposes — minted on the
   // client for a create, or the listed row's id for a version-replace — is the
   // ONLY id this upload may ever be completed under.
-  // mobile#259 round 3: the two can never differ — the v1 init, the name and
-  // the persisted state are keyed by `fileId`, the chunks by `chosenFileId`.
   if (versionReplace && versionReplace.fileId !== fileId) {
     throw new Error('A version replace must upload under the file it replaces')
   }
@@ -2098,325 +2137,199 @@ export async function uploadEncryptedChunked(params: {
   // Task 2062: every progress event carries the country the init named.
   const initCountry = trackInitCountry(onProgressRaw)
   const onProgress = initCountry.onProgress
-  // Task 1594 round 3 (T5): snapshot the session at this upload's own start —
-  // see `endSessionForAccountMismatch`. Threaded into `initUploadV2` and
-  // `finalizeUpload` below, plus every direct throwUploadError call here.
+  // Task 1594 round 3 (T5): snapshot the session at this upload's own start.
   const authSnapshot = await captureRequestAuthSnapshot()
   const token = authSnapshot.token
-  const resolveNameEncrypted = async (id: string) =>
-    typeof nameEncrypted === 'function' ? nameEncrypted(id) : nameEncrypted
-
-  let protocol: 'v1' | 'v2' = 'v1'
-  let serverFileId = fileId
-  let uploadSessionId: string | undefined
-  let chunkSizeBytes = CHUNK_SIZE
-  let chunkCount = Math.max(1, Math.ceil(plaintextSizeBytes / CHUNK_SIZE))
-  let startChunkIndex = 0
-  let initialNameEncrypted = v2InitNameEncrypted ?? await resolveNameEncrypted(fileId)
-  // Task 1589: the server's recommended heartbeat cadence for the CURRENT
-  // session (set on every (re-)init; a resumed-from-storage session has no
-  // fresh value, so it falls back to a conservative default).
-  let heartbeatIntervalSecs = DEFAULT_HEARTBEAT_INTERVAL_SECS
-  // Task 1599 followup 4: the sibling `lease_seconds` from the same (re-)init
-  // response — the ceiling `startUploadHeartbeatPulse` clamps against.
-  let leaseSeconds: number | undefined
+  const vcrypto = versionedUploadCrypto()
 
   const storedResumeState = resumeKey ? await loadUploadResumeState(resumeKey) : null
-  // Task SF-0001 (2275 L13/A7c): a stored session this client did not mint
-  // (or that targets another id) is abandoned — never resumed, never looped.
-  if (storedResumeState && !isResumableSelfMintedSession(storedResumeState, chosenFileId)) {
-    await abandonLegacyResumeSession(storedResumeState, resumeKey)
-  }
-  const resumeState = storedResumeState && isResumableSelfMintedSession(storedResumeState, chosenFileId)
-    ? storedResumeState
-    : null
-  const resumable =
-    resumeState?.protocol === 'v2' &&
-    resumeState.plaintextSizeBytes === plaintextSizeBytes &&
-    resumeState.parentId === (parentId ?? null) &&
-    resumeState.mimeType === (mimeType ?? null)
-  // mobile#259 review M8: a session this client minted for the SAME id that
-  // cannot be resumed (v1, another size/parent/type) still holds the id on the
-  // server, so the new init would 409 until the sweep. Abandon it first.
-  if (resumeState && !resumable) await abandonStoredSession(resumeState, resumeKey)
-  if (resumable) {
-    protocol = 'v2'
-    serverFileId = resumeState.fileId
-    uploadSessionId = resumeState.uploadSessionId ?? undefined
-    chunkSizeBytes = resumeState.chunkSizeBytes
-    chunkCount = resumeState.chunkCount
-    startChunkIndex = Math.min(resumeState.lastUploadedChunkIndex + 1, chunkCount)
-  } else {
-    const v2Init = await initUploadV2({
-      token,
-      authSnapshot,
-      fileName: initialNameEncrypted,
-      fileSizeBytes: plaintextSizeBytes,
-      parentId,
-      isMedia,
-      createdAt,
+  const ownStored = await reconcileStoredSession(storedResumeState, chosenFileId, resumeKey)
+
+  /** One whole pass: open → frame 0 → seal → init → chunks → finish → complete. `takeover` re-inits under the same id. */
+  const runAttempt = async (takeover: UploadSessionGoneSignal | null): Promise<FileEntry> => {
+    const opened = await versioned(vcrypto.open({
       fileId: chosenFileId,
-      baseVersionNumber: versionReplace?.baseVersionNumber,
-      firstInit: true,
-    })
-    if (v2Init) {
-      initCountry.note(v2Init)
-      // Task SF-0001 (2275 L13/A7): the id the client proposed must be the id
-      // the answer names — checked before anything adopts the echoed value.
-      assertEchoedItemId(chosenFileId, v2Init.file_id)
-      protocol = 'v2'
-      serverFileId = v2Init.file_id
-      uploadSessionId = v2Init.upload_session_id
-      chunkSizeBytes = v2Init.chunk_size_bytes
-      chunkCount = v2Init.chunk_count
-      heartbeatIntervalSecs = v2Init.heartbeat_interval_secs ?? DEFAULT_HEARTBEAT_INTERVAL_SECS
-      leaseSeconds = v2Init.lease_seconds
-
-      if (chunkSizeBytes <= 0 || chunkSizeBytes > MOBILE_UPLOAD_CHUNK_SIZE_CAP_BYTES) {
-        protocol = 'v1'
-        serverFileId = fileId
-        uploadSessionId = undefined
-        chunkSizeBytes = CHUNK_SIZE
-        chunkCount = Math.max(1, Math.ceil(plaintextSizeBytes / CHUNK_SIZE))
+      fileSize: plaintextSizeBytes,
+      currentNameEncrypted: version.currentNameEncrypted,
+      inputUri: null,
+    }))
+    const encryptorId = opened.encryptorId
+    let stopHeartbeat: () => void = () => {}
+    try {
+      const { chunkSizeBytes, chunkCount } = opened
+      if (!(chunkSizeBytes > 0) || chunkSizeBytes > MOBILE_UPLOAD_CHUNK_SIZE_CAP_BYTES || !(chunkCount > 0)) {
+        throw new Error('The upload layout is not usable')
       }
-    }
-  }
+      // Frame 0 first: the sealed name commits to it.
+      // Measured on-device encryption rate (task 1301, restored on the versioned path): plaintext bytes over the
+      // time spent inside pushChunk. Reported only once >50ms of encrypting is behind it.
+      let cryptoPlainBytes = 0
+      let cryptoElapsedMs = 0
+      const pushTimed = async (plain: Uint8Array): Promise<Uint8Array> => {
+        const t0 = Date.now()
+        const out = await versioned(vcrypto.pushChunk(encryptorId, plain))
+        cryptoElapsedMs += Date.now() - t0
+        cryptoPlainBytes += plain.length
+        return out
+      }
+      const cryptoRate = (): number | undefined =>
+        cryptoElapsedMs > 50 ? (cryptoPlainBytes / cryptoElapsedMs) * 1000 : undefined
+      const firstFrame = await pushTimed(await readPlainChunk(0, chunkSizeBytes))
+      const sealedName = await versioned(vcrypto.sealName(encryptorId, version.name, version.mime, version.extras))
 
-  const sizeBytes = plaintextSizeBytes + chunkCount * 28
-
-  onProgress?.({
-    phase: 'preparing',
-    chunksTotal: chunkCount,
-    chunksUploaded: startChunkIndex,
-    bytesTotal: sizeBytes,
-    bytesUploaded: estimateUploadedBytes(startChunkIndex, chunkSizeBytes, plaintextSizeBytes),
-    chunkSizeBytes,
-    uploadSessionId,
-    protocol,
-  })
-
-  // ── Step 1: Init — register the file/upload session ────────────────────
-  if (protocol === 'v1') {
-    initialNameEncrypted = await resolveNameEncrypted(fileId)
-    const initRes = await fetchWithDeadline(rateLimitedFetch, `${BASE_URL}/api/v1/files/upload/init`, {
-      method: 'POST',
-      // Writer-provenance headers (task 1436) — this call creates the
-      // object_versions row the server records them on.
-      headers: { Authorization: `Bearer ${token}`, ...expectedUserHeaders(), 'Content-Type': 'application/json', ...mobileClientHeaders(), ...(await uploadDeviceHeader()) },
-      body: JSON.stringify({
-        file_id: fileId,
-        name_encrypted: initialNameEncrypted,
-        parent_id: parentId ?? null,
-        // MIME type is encrypted inside name_encrypted; the server has no
-        // plaintext mime_type column to store it in.
-        is_media: isMedia ?? false,
-        // Server expects PLAINTEXT size — `sizeBytes` (= plaintext + chunkCount*28)
-        // is only used for progress reporting (total encrypted bytes in flight).
-        size_bytes: plaintextSizeBytes,
-        chunk_count: chunkCount,
-        created_at: createdAt ?? null,
-      }),
-    }, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
-    if (!initRes.ok) {
-      const err = await boundedResponseJson<{ error?: string; message?: string }>(initRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
-        .catch(() => ({ error: initRes.statusText }))
-      const refusal = firstInitRefusal(initRes.status, err)
-      if (refusal) throw refusal
-      // Task 1594 round 2 (F5) / round 3 (T5): route account_mismatch the
-      // same as request(), guarded against a session that has since moved on.
-      await throwUploadError(initRes.status, err, initRes.statusText, authSnapshot)
-    }
-    const init = await boundedResponseJson<{ file_id: string }>(initRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
-    initCountry.note(init)
-    // Task SF-0001 (2275 L13/A7): the v1 init also names the id it created —
-    // it must be the one this client sent, never a substitute. On a mismatch
-    // the REQUESTED id's upload is abandoned (mobile#259 review M5).
-    if (init.file_id !== fileId) {
-      await abandonFileUpload(fileId).catch(() => {})
-      throw new ServerChangedItemIdError()
-    }
-    serverFileId = init.file_id
-  }
-
-  // Task 1685 — one persist closure for the whole JS attempt (initial, per-chunk
-  // and post-re-init saves all had the identical shape), which ALSO records the
-  // per-file resume pointer exactly once per (fileId, resumeKey).
-  const persistResume = (lastUploadedChunkIndex: number): void => {
-    saveUploadResumeStateSoon(resumeKey, {
-      protocol,
-      fileId: serverFileId,
-      uploadSessionId: uploadSessionId ?? null,
-      chunkSizeBytes,
-      chunkCount,
-      plaintextSizeBytes,
-      parentId: parentId ?? null,
-      mimeType: mimeType ?? null,
-      lastUploadedChunkIndex,
-      // Task SF-0001 (2275 A7c): the id in this state was chosen here (minted
-      // for a create, listed for a version-replace) — never adopted from an
-      // echo. A session without this marker predates the rule and is abandoned.
-      selfMinted: true,
-    })
-    saveUploadResumeIndexEntrySoon(serverFileId, resumeKey, resumeMeta, {
-      parentId,
-      plaintextSizeBytes,
-    })
-  }
-  persistResume(startChunkIndex - 1)
-
-  // ── Steps 2+3: upload every chunk, then complete ────────────────────────
-  // Task 1589: extracted so a swept v2 session (404, or the legacy 400 "not
-  // writable: expired") can be recovered by re-initing the SAME file id and
-  // re-running this from chunk 0, at most once per attempt.
-  const runChunksAndComplete = async (fromIndex: number): Promise<FileEntry> => {
-    let bytesUploaded = estimateUploadedBytes(fromIndex, chunkSizeBytes, plaintextSizeBytes)
-    for (let i = fromIndex; i < chunkCount; i++) {
-      // Task 1683f: trash aborted this upload — stop BEFORE the next PUT (the
-      // abort also trips any fetch inside putBinaryBytes mid-flight).
-      if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
-      // Task SF-0001 (2275 L13/A7): encryption always keys off the id this
-      // client proposed (equal to `serverFileId` by the init assertion above).
-      const encBytes = await readEncryptedChunk(i, chunkSizeBytes, chosenFileId)
-
-      const chunkPath = protocol === 'v2' && uploadSessionId
-        ? `/api/v1/uploads/${uploadSessionId}/chunks/${i}`
-        : `/api/v1/files/${serverFileId}/chunks/${i}`
-      const chunkRes = await putBinaryBytes(`${BASE_URL}${chunkPath}`, token, encBytes, foregroundTransfer === true)
-      if (!chunkRes.ok) {
-        const err = (await chunkRes.error()) as { error?: string; message?: string }
-        // Task 1589: the lease sweeper reclaimed this session mid-upload —
-        // signal the re-init wrapper below instead of failing outright.
-        if (protocol === 'v2' && isUploadSessionGone(chunkRes.status, err)) {
-          throw new UploadSessionGoneSignal(chunkRes.status, err)
+      const initArgs = {
+        token,
+        authSnapshot,
+        fileName: sealedName,
+        versionMetadataEncrypted: sealedName,
+        fileSizeBytes: plaintextSizeBytes,
+        parentId,
+        isMedia,
+        createdAt,
+        chunkSizeBytes,
+        chunkCount,
+        fileId: chosenFileId,
+        baseVersionNumber: versionReplace?.baseVersionNumber,
+      }
+      let init: UploadV2InitResponse | null
+      if (takeover) {
+        // One bounded re-init: same file id (the server recreates/reverts under it).
+        try {
+          init = await initUploadV2WithRetry(initArgs)
+        } catch (reinitErr) {
+          if (reinitErr instanceof ServerChangedItemIdError) throw reinitErr
+          init = null
         }
-        // Task 1594 round 2 (F5) / round 3 (T2, T5): a 409 account_mismatch
-        // here ends the local session the same way request()'s own 409 handler
-        // does — guarded against a session that has since moved on — the
-        // machine code otherwise still reaches friendlyError() via
-        // throwUploadError's fallback throw (e.g. object_budget_exceeded).
-        await throwUploadError(chunkRes.status, err, `Chunk ${i} failed`, authSnapshot)
+        if (!init || init.file_id !== chosenFileId || init.chunk_size_bytes !== chunkSizeBytes || init.chunk_count !== chunkCount) {
+          return await throwUploadError(takeover.status, takeover.body, 'Upload session expired', authSnapshot)
+        }
+      } else {
+        init = await initOverStoredSession(() => initUploadV2({ ...initArgs, firstInit: true }), ownStored, resumeKey)
+        if (!init) throw uploadsUnavailableError()
+        initCountry.note(init)
+        // Task SF-0001 (2275 L13/A7): the id the client proposed must be the id the answer names.
+        assertEchoedItemId(chosenFileId, init.file_id)
+        if (init.chunk_size_bytes !== chunkSizeBytes || init.chunk_count !== chunkCount) {
+          await abandonFileUpload(chosenFileId).catch(() => {})
+          throw new ApiError(500, 'Server changed the upload chunk plan', 'chunk_plan_mismatch')
+        }
       }
+      const serverFileId = init.file_id
+      const uploadSessionId = init.upload_session_id
+      const sizeBytes = plaintextSizeBytes + chunkCount * 28
 
-      bytesUploaded += encBytes.length
-      persistResume(i)
+      const persistResume = (lastUploadedChunkIndex: number): void => {
+        saveUploadResumeStateSoon(resumeKey, {
+          protocol: 'v2',
+          fileId: serverFileId,
+          uploadSessionId,
+          chunkSizeBytes,
+          chunkCount,
+          plaintextSizeBytes,
+          parentId: parentId ?? null,
+          mimeType: version.mime,
+          lastUploadedChunkIndex,
+          selfMinted: true,
+        })
+        saveUploadResumeIndexEntrySoon(serverFileId, resumeKey, resumeMeta, { parentId, plaintextSizeBytes })
+      }
+      persistResume(-1)
       onProgress?.({
-        phase: 'uploading',
+        phase: 'preparing',
         chunksTotal: chunkCount,
-        chunksUploaded: i + 1,
+        chunksUploaded: 0,
         bytesTotal: sizeBytes,
-        bytesUploaded,
+        bytesUploaded: 0,
         chunkSizeBytes,
         uploadSessionId,
-        protocol,
+        protocol: 'v2',
       })
-      if (i + 1 < chunkCount) {
-        await uploadPaceDelay()
+      // Task 1589: heartbeat covers the gaps between requests; stopped on every exit path.
+      stopHeartbeat = startUploadHeartbeatPulse(
+        uploadSessionId, token,
+        init.heartbeat_interval_secs ?? DEFAULT_HEARTBEAT_INTERVAL_SECS, init.lease_seconds,
+      )
+
+      let bytesUploaded = 0
+      for (let i = 0; i < chunkCount; i++) {
+        // Task 1683f: trash aborted this upload — stop BEFORE the next PUT.
+        if (signal?.aborted) throw new DOMException('Upload cancelled.', 'AbortError')
+        const encBytes = i === 0
+          ? firstFrame
+          : await pushTimed(await readPlainChunk(i, chunkSizeBytes))
+        const chunkRes = await putBinaryBytes(`${BASE_URL}/api/v1/uploads/${uploadSessionId}/chunks/${i}`, token, encBytes, foregroundTransfer === true)
+        if (!chunkRes.ok) {
+          const err = (await chunkRes.error()) as { error?: string; message?: string }
+          // Task 1589: the lease sweeper reclaimed this session mid-upload.
+          if (isUploadSessionGone(chunkRes.status, err)) throw new UploadSessionGoneSignal(chunkRes.status, err)
+          await throwUploadError(chunkRes.status, err, `Chunk ${i} failed`, authSnapshot)
+        }
+        bytesUploaded += encBytes.length
+        persistResume(i)
+        onProgress?.({
+          phase: 'uploading',
+          chunksTotal: chunkCount,
+          chunksUploaded: i + 1,
+          bytesTotal: sizeBytes,
+          bytesUploaded,
+          chunkSizeBytes,
+          cryptoBytesPerSec: cryptoRate(),
+          uploadSessionId,
+          protocol: 'v2',
+        })
+        if (i + 1 < chunkCount) await uploadPaceDelay()
       }
+      await versioned(vcrypto.finish(encryptorId))
+
+      onProgress?.({
+        phase: 'finalizing',
+        chunksTotal: chunkCount,
+        chunksUploaded: chunkCount,
+        bytesTotal: sizeBytes,
+        bytesUploaded: sizeBytes,
+        chunkSizeBytes,
+        uploadSessionId,
+        protocol: 'v2',
+      })
+      return await finalizeUpload({
+        serverFileId, uploadSessionId, token, authSnapshot, sealedName, resumeKey, isMedia,
+        plaintextSizeBytes, chunkCount, parentId, createdAt,
+      })
+    } finally {
+      stopHeartbeat()
+      await vcrypto.release(encryptorId).catch(() => {})
     }
-
-    onProgress?.({
-      phase: 'finalizing',
-      chunksTotal: chunkCount,
-      chunksUploaded: chunkCount,
-      bytesTotal: sizeBytes,
-      bytesUploaded: sizeBytes,
-      chunkSizeBytes,
-      uploadSessionId,
-      protocol,
-    })
-
-    return finalizeUpload({
-      protocol, serverFileId, uploadSessionId, token, authSnapshot,
-      resolveNameEncrypted, initialNameEncrypted, resumeKey, isMedia,
-      plaintextSizeBytes, chunkCount, parentId, createdAt,
-    })
   }
 
-  // Task 1589: a heartbeat while a v2 upload is active covers the GAP between
-  // requests (pacing, encrypt time, a background pause the process survives)
-  // — the in-flight renewal on the server already covers one chunk's own
-  // streaming time. Stopped on every exit path (success, re-init, failure).
-  let stopHeartbeat = protocol === 'v2' && uploadSessionId
-    ? startUploadHeartbeatPulse(uploadSessionId, token, heartbeatIntervalSecs, leaseSeconds)
-    : (): void => {}
-
   try {
+    return await runAttempt(null)
+  } catch (err) {
+    if (!(err instanceof UploadSessionGoneSignal)) throw err
+    // One bounded re-init, never a second time in this call: a second sweep is a typed error.
+    await clearUploadResumeState(resumeKey)
     try {
-      return await runChunksAndComplete(startChunkIndex)
-    } catch (err) {
-      if (!(err instanceof UploadSessionGoneSignal) || protocol !== 'v2') throw err
-
-      // One bounded re-init: same file id, restart from chunk 0. Never a
-      // second time in this call — a second sweep is a typed error.
-      stopHeartbeat()
-      await clearUploadResumeState(resumeKey)
-      let reinit: UploadV2InitResponse | null
-      try {
-        reinit = await initUploadV2WithRetry({
-          token,
-          authSnapshot,
-          fileName: initialNameEncrypted,
-          fileSizeBytes: plaintextSizeBytes,
-          parentId,
-          isMedia,
-          createdAt,
-          fileId: serverFileId, // takeover: server recreates/reverts under the SAME id
-          baseVersionNumber: versionReplace?.baseVersionNumber,
-        })
-      } catch (reinitErr) {
-        // mobile#259 round 3: a re-init answered with another item has already
-        // abandoned the requested id (initUploadV2). Its typed sentence is the
-        // honest answer, not "Upload session expired".
-        if (reinitErr instanceof ServerChangedItemIdError) throw reinitErr
-        reinit = null
+      return await runAttempt(err)
+    } catch (err2) {
+      if (err2 instanceof UploadSessionGoneSignal) {
+        await clearUploadResumeState(resumeKey)
+        throw new UploadRestartFailedError()
       }
-      if (!reinit || reinit.file_id !== serverFileId) {
-        // Could not re-init (5xx exhausted, or a 404/405 — v2 unexpectedly
-        // unavailable mid-upload), OR the server violated the takeover
-        // contract (task 1589: a re-init MUST hand back the SAME file id —
-        // the already-staged chunks and name were encrypted under the
-        // original one; task 1599 followup 1). Either way, never adopt the
-        // response — surface the ORIGINAL session-gone failure, shaped
-        // exactly as it would have been without this recovery path.
-        return await throwUploadError(err.status, err.body, 'Upload session expired', authSnapshot)
-      }
-
-      uploadSessionId = reinit.upload_session_id
-      chunkSizeBytes = reinit.chunk_size_bytes
-      chunkCount = reinit.chunk_count
-      heartbeatIntervalSecs = reinit.heartbeat_interval_secs ?? DEFAULT_HEARTBEAT_INTERVAL_SECS
-      leaseSeconds = reinit.lease_seconds
-      persistResume(-1)
-      stopHeartbeat = startUploadHeartbeatPulse(uploadSessionId, token, heartbeatIntervalSecs, leaseSeconds)
-
-      try {
-        return await runChunksAndComplete(0)
-      } catch (err2) {
-        if (err2 instanceof UploadSessionGoneSignal) {
-          await clearUploadResumeState(resumeKey)
-          throw new UploadRestartFailedError()
-        }
-        throw err2
-      }
+      throw err2
     }
-  } finally {
-    stopHeartbeat()
   }
 }
 
 /**
- * Step 3 of both upload paths: tell the server the session is complete, then
- * (v2) bind the encrypted name to the server-assigned file id and clear the
- * resume state. Shared by the JS chunk loop and the native streaming path.
+ * Step 3 of both upload paths: complete the v2 session with the sealed name (also the version commitment,
+ * with the capability header), then clear the resume state. The name is never patched afterwards.
  */
 async function finalizeUpload(params: {
-  protocol: 'v1' | 'v2'
   serverFileId: string
-  uploadSessionId?: string
+  uploadSessionId: string
   token: string | null
   authSnapshot: RequestAuthSnapshot
-  resolveNameEncrypted: (fileId: string) => Promise<string>
-  initialNameEncrypted: string
+  /** The sealed name the init carried; sent again as both `name_encrypted` and `version_metadata_encrypted`. */
+  sealedName: string
   resumeKey?: string
   /** The `is_media` this upload sent on init (absent → false, as sent). */
   isMedia?: boolean
@@ -2425,67 +2338,39 @@ async function finalizeUpload(params: {
   parentId?: string | null
   createdAt?: string
 }): Promise<FileEntry> {
-  const { protocol, serverFileId, uploadSessionId, token, authSnapshot, resolveNameEncrypted, initialNameEncrypted, resumeKey } = params
-  // Task 1959 round 4: remember the classification this device sent, BEFORE
-  // the complete call — the server's `file_create` sync op follows it, and
-  // the row that op writes into the index cache has no `is_media`
-  // (upload-classification.ts).
+  const { serverFileId, uploadSessionId, token, authSnapshot, sealedName, resumeKey } = params
+  // Task 1959 round 4: remember the classification this device sent, BEFORE the complete call.
   rememberUploadClassification(serverFileId, params.isMedia ?? false)
-  const completePath = protocol === 'v2' && uploadSessionId
-    ? `/api/v1/uploads/${uploadSessionId}/complete`
-    : `/api/v1/files/${serverFileId}/upload/complete`
-  const completeRes = await fetchWithDeadline(rateLimitedFetch, `${BASE_URL}${completePath}`, {
+  const completeRes = await fetchWithDeadline(rateLimitedFetch, `${BASE_URL}/api/v1/uploads/${uploadSessionId}/complete`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, ...expectedUserHeaders(), 'Content-Type': 'application/json', ...(await uploadDeviceHeader()) },
-    body: JSON.stringify({}),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...expectedUserHeaders(),
+      'Content-Type': 'application/json',
+      ...(await uploadDeviceHeader()),
+      ...versionMetadataHeaders(['file-write-v2']),
+    },
+    body: JSON.stringify({ name_encrypted: sealedName, version_metadata_encrypted: sealedName }),
   }, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
   if (!completeRes.ok) {
     const err = await boundedResponseJson<{ error?: string; message?: string }>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
       .catch(() => ({ error: completeRes.statusText }))
-    // Task 1589: the lease sweeper reclaimed this session between the last
-    // chunk PUT and complete — signal the caller's re-init path instead of
-    // surfacing a generic failure. v1 has no session/lease, so this only
-    // ever applies to v2.
-    if (protocol === 'v2' && isUploadSessionGone(completeRes.status, err)) {
-      throw new UploadSessionGoneSignal(completeRes.status, err)
-    }
-    // Task 1594 round 2 (F5) / round 3 (T5): route account_mismatch the same
-    // as request(), guarded against a session that has since moved on.
+    // Task 1589: swept between the last chunk PUT and complete — the caller's re-init path takes over.
+    if (isUploadSessionGone(completeRes.status, err)) throw new UploadSessionGoneSignal(completeRes.status, err)
     await throwUploadError(completeRes.status, err, 'Finalize failed', authSnapshot)
   }
   const completedPayload = await boundedResponseJson<Partial<FileEntry> & {
     status?: string
     already_completed?: boolean
   }>(completeRes, UPLOAD_CONTROL_REQUEST_TIMEOUT_MS)
-  // Task SF-0001 (2275 L13/A7): the completion answer names the item it
-  // finalized. It must be the id this client proposed — nothing is renamed,
-  // published or treated as a destination under any other id. The server has
-  // finished by now, so the sentence says so (mobile#259 review M6).
+  // Task SF-0001 (2275 L13/A7): the completion answer names the item it finalized — it must be ours.
   assertEchoedItemId(serverFileId, completedPayload.id, 'completion')
-  let shouldClearResumeState = true
-  let finalNameEncrypted = completedPayload.name_encrypted ?? initialNameEncrypted
-  if (protocol === 'v2') {
-    const resolvedFinalName = await resolveNameEncrypted(serverFileId)
-    if (resolvedFinalName !== initialNameEncrypted) {
-      const patched = await patchCompletedUploadNameEncrypted(serverFileId, resolvedFinalName)
-      if (!patched) {
-        shouldClearResumeState = false
-      } else {
-        finalNameEncrypted = resolvedFinalName
-      }
-    } else {
-      finalNameEncrypted = resolvedFinalName
-    }
-  }
-  if (shouldClearResumeState) {
-    clearUploadResumeStateSoon(resumeKey)
-    // Task 1685 — the upload is complete: drop the per-file resume pointer so
-    // the row never offers a resume that has nothing to resume.
-    forgetUploadResumeSoon(serverFileId)
-  }
+  clearUploadResumeStateSoon(resumeKey)
+  // Task 1685 — the upload is complete: drop the per-file resume pointer.
+  forgetUploadResumeSoon(serverFileId)
   return normalizeCompletedUpload(completedPayload, {
     id: serverFileId,
-    nameEncrypted: finalNameEncrypted,
+    nameEncrypted: completedPayload.name_encrypted ?? sealedName,
     sizeBytes: params.plaintextSizeBytes,
     chunkCount: params.chunkCount,
     parentId: params.parentId,
@@ -2494,23 +2379,22 @@ async function finalizeUpload(params: {
 }
 
 /**
- * Native streaming upload (task 1310, iOS).
+ * Native streaming upload (task 1310), with a version commitment (task 12).
  *
- * Same wire protocol as `uploadEncryptedChunked` (storage-v2 session), but the
- * file is read, encrypted and PUT by the Swift engine — plaintext never enters
- * the JS heap and progress is byte-level instead of one tick per chunk. JS
- * still owns init, resume state, complete and the encrypted-name patch.
+ * Same wire protocol as `uploadEncryptedChunked` (storage-v2 session), but the file is read, encrypted and PUT
+ * by the native engine — plaintext never enters the JS heap and progress is byte-level. The encryptor is opened
+ * on the input file (it reads frame 0 itself), seals the name, and is handed to `uploadChunksNative` by id.
+ * JS still owns init, resume state and complete.
  *
- * Resolves to `null` when the native engine is not in this build or the server
- * has no v2 session endpoint, so the caller can fall back to the JS loop.
+ * Resolves to `null` when the native engine is not in this build or the server has no v2 session endpoint, so
+ * the caller can fall back to the JS loop (which refuses, without sending anything, when v2 is missing).
  * Server/transport failures throw `ApiError` exactly like the JS path.
  */
 export async function uploadEncryptedFileNative(params: {
   masterKeyHandleId: number
   fileId: string
   inputUri: string
-  nameEncrypted: string | ((fileId: string) => Promise<string>)
-  v2InitNameEncrypted?: string
+  version: UploadVersionInput
   parentId?: string
   isMedia?: boolean
   createdAt?: string
@@ -2519,282 +2403,199 @@ export async function uploadEncryptedFileNative(params: {
   /** Task 1685 — per-file resume pointer payload; see uploadEncryptedChunked. */
   resumeMeta?: { sourceUri: string; name: string; mimeType?: string | null }
   onProgress?: (p: UploadProgress) => void
-  /**
-   * Task 1683f — trash-cancels-in-flight: forwarded into the native bridge's
-   * existing signal surface (uploadChunksNativeTracked → uploadChunksNative),
-   * whose abort listener calls cancelUploadNative.
-   */
+  /** Task 1683f — trash-cancels-in-flight: forwarded into the native bridge's abort listener. */
   signal?: AbortSignal
 }): Promise<FileEntry | null> {
-  // Task 1683c: Android now ships the same native upload engine (Kotlin port
-  // of the iOS one — modules/beebeeb-crypto/android .../NativeManualUploader.kt),
-  // so the platform gate collapses onto the capability check: the functions
-  // are only present when the native build exposes them, and a stale Android
-  // native build without them still falls back to the JS loop via `null`.
+  // Task 1683c: the functions are only present when the native build exposes them.
   if (!isNativeUploadAvailable()) return null
   const {
-    masterKeyHandleId, fileId, inputUri, nameEncrypted, v2InitNameEncrypted,
+    masterKeyHandleId, fileId, inputUri, version,
     parentId, isMedia, createdAt, plaintextSizeBytes, resumeKey, resumeMeta, onProgress: onProgressRaw, signal,
   } = params
   // Task 2062: every progress event carries the country the init named.
   const initCountry = trackInitCountry(onProgressRaw)
   const onProgress = initCountry.onProgress
-  // Task 1594 round 3 (T5): snapshot the session at this upload's own start —
-  // see `endSessionForAccountMismatch`.
+  // Task 1594 round 3 (T5): snapshot the session at this upload's own start.
   const authSnapshot = await captureRequestAuthSnapshot()
   const token = authSnapshot.token
   if (!token) throw new ApiError(401, 'Not signed in')
-  const resolveNameEncrypted = async (id: string) =>
-    typeof nameEncrypted === 'function' ? nameEncrypted(id) : nameEncrypted
+  const vcrypto = versionedUploadCrypto()
 
-  const plan = planUploadChunksNative(plaintextSizeBytes)
-  if (!(plan.chunkSizeBytes > 0) || !(plan.chunkCount > 0)) return null
-
-  const initialNameEncrypted = v2InitNameEncrypted ?? await resolveNameEncrypted(fileId)
   const storedResumeState = resumeKey ? await loadUploadResumeState(resumeKey) : null
-  // Task SF-0001 (2275 L13/A7c): a session whose id this client did not mint
-  // is abandoned before any resume decision — never resumed, never looped.
-  if (storedResumeState && !isResumableSelfMintedSession(storedResumeState, fileId)) {
-    await abandonLegacyResumeSession(storedResumeState, resumeKey)
-  }
-  const resumeState = storedResumeState && isResumableSelfMintedSession(storedResumeState, fileId)
-    ? storedResumeState
-    : null
+  const ownStored = await reconcileStoredSession(storedResumeState, fileId, resumeKey)
 
-  let serverFileId: string
-  let uploadSessionId: string
-  let startChunkIndex = 0
-  // Task 1589: the server's recommended heartbeat cadence for the CURRENT
-  // session; a resumed-from-storage session has no fresh value.
-  let heartbeatIntervalSecs = DEFAULT_HEARTBEAT_INTERVAL_SECS
-  // Task 1599 followup 4: the sibling `lease_seconds` from the same (re-)init
-  // response — the ceiling `startUploadHeartbeatPulse` clamps against.
-  let leaseSeconds: number | undefined
-  const nativeResumable = !!resumeState && resumeStateMatchesNativePlan(resumeState, { plaintextSizeBytes, parentId, ...plan })
-  // mobile#259 review M8: see uploadEncryptedChunked.
-  if (resumeState && !nativeResumable) await abandonStoredSession(resumeState, resumeKey)
-  if (resumeState && nativeResumable) {
-    serverFileId = resumeState.fileId
-    uploadSessionId = resumeState.uploadSessionId as string
-    startChunkIndex = Math.min(resumeState.lastUploadedChunkIndex + 1, plan.chunkCount)
-  } else {
-    const v2Init = await initUploadV2({
-      token,
-      authSnapshot,
-      fileName: initialNameEncrypted,
-      fileSizeBytes: plaintextSizeBytes,
-      parentId,
-      isMedia,
-      createdAt,
-      chunkSizeBytes: plan.chunkSizeBytes,
-      chunkCount: plan.chunkCount,
-      // Task SF-0001 (2275 L13/A7b): a create names the id this client minted.
+  /** One whole pass: open (reads frame 0) → seal → init → native chunks → finish → complete. */
+  const runNativeAttempt = async (takeover: UploadSessionGoneSignal | null): Promise<FileEntry | null> => {
+    const opened = await versioned(vcrypto.open({
       fileId,
-      firstInit: true,
-    })
-    if (!v2Init) return null
-    initCountry.note(v2Init)
-    // Task SF-0001 (2275 L13/A7): before the bridge encrypts or PUTs anything
-    // under an id, that id must be the one this client proposed.
-    assertEchoedItemId(fileId, v2Init.file_id)
-    if (v2Init.chunk_size_bytes !== plan.chunkSizeBytes || v2Init.chunk_count !== plan.chunkCount) {
-      throw new ApiError(500, 'Server changed the upload chunk plan', 'chunk_plan_mismatch')
-    }
-    serverFileId = v2Init.file_id
-    uploadSessionId = v2Init.upload_session_id
-    heartbeatIntervalSecs = v2Init.heartbeat_interval_secs ?? DEFAULT_HEARTBEAT_INTERVAL_SECS
-    leaseSeconds = v2Init.lease_seconds
-  }
-
-  const sizeBytes = plaintextSizeBytes + plan.chunkCount * 28
-  onProgress?.({
-    phase: 'preparing',
-    chunksTotal: plan.chunkCount,
-    chunksUploaded: startChunkIndex,
-    bytesTotal: sizeBytes,
-    bytesUploaded: estimateUploadedBytes(startChunkIndex, plan.chunkSizeBytes, plaintextSizeBytes),
-    chunkSizeBytes: plan.chunkSizeBytes,
-    uploadSessionId,
-    protocol: 'v2',
-  })
-
-  const persistResume = (lastUploadedChunkIndex: number) => {
-    saveUploadResumeStateSoon(resumeKey, {
-      protocol: 'v2',
-      fileId: serverFileId,
-      uploadSessionId,
-      chunkSizeBytes: plan.chunkSizeBytes,
-      chunkCount: plan.chunkCount,
-      plaintextSizeBytes,
-      parentId: parentId ?? null,
-      mimeType: null,
-      lastUploadedChunkIndex,
-      // Task SF-0001 (2275 A7c): this id was minted here, not echoed back.
-      selfMinted: true,
-    })
-    // Task 1685 — recorded once per (fileId, resumeKey); the per-chunk calls
-    // that follow are memoized no-ops.
-    saveUploadResumeIndexEntrySoon(serverFileId, resumeKey, resumeMeta, {
-      parentId,
-      plaintextSizeBytes,
-    })
-  }
-  persistResume(startChunkIndex - 1)
-  let lastPersistedChunk = startChunkIndex - 1
-
-  // Task 1589: extracted so a swept v2 session (404, or the legacy 400 "not
-  // writable: expired") — surfaced from the native bridge as an `ApiError`
-  // via `nativeUploadErrorToApiError`, or from `finalizeUpload`'s complete
-  // call as `UploadSessionGoneSignal` — can be recovered by re-initing the
-  // SAME file id and re-running this from chunk 0, at most once per attempt.
-  const runNativeAttempt = async (fromIndex: number): Promise<FileEntry> => {
-    // The id the bridge will derive the AES file key from — fed straight into
-    // the request object below (never aliased through a second binding), so
-    // `uploadChunksNativeTracked`'s outcome and the belt-and-braces check that
-    // reads it are checking the id the call was ACTUALLY made with.
-    let nativeOutcome: Awaited<ReturnType<typeof uploadChunksNativeTracked>>
+      fileSize: plaintextSizeBytes,
+      currentNameEncrypted: version.currentNameEncrypted,
+      inputUri,
+    }))
+    const encryptorId = opened.encryptorId
+    let stopHeartbeat: () => void = () => {}
     try {
-      nativeOutcome = await uploadChunksNativeTracked(
-        uploadChunksNative,
-        {
-          handleId: masterKeyHandleId,
-          apiUrl: BASE_URL,
-          token,
-          fileId: serverFileId,
-          inputUri,
-          uploadSessionId,
-          chunkSizeBytes: plan.chunkSizeBytes,
-          chunkCount: plan.chunkCount,
-          startChunkIndex: fromIndex,
-        },
-        {
-          onProgress: (ev) => {
-            onProgress?.(nativeProgressToUploadProgress(ev, { chunkSizeBytes: plan.chunkSizeBytes, uploadSessionId }))
-            const completedIndex = ev.chunksUploaded - 1
-            if (completedIndex > lastPersistedChunk) {
-              lastPersistedChunk = completedIndex
-              persistResume(completedIndex)
-            }
-          },
-          // Task 1683f: trash aborts the engine mid-flight (the bridge's abort
-          // listener calls cancelUploadNative).
-          signal,
-        },
-      )
-    } catch (err) {
-      const apiErr = nativeUploadErrorToApiError(err)
-      if (apiErr instanceof ApiError && isUploadSessionGone(apiErr.status, { message: apiErr.message, error: apiErr.code })) {
-        throw new UploadSessionGoneSignal(apiErr.status, { message: apiErr.message, error: apiErr.code })
+      const { chunkSizeBytes, chunkCount } = opened
+      if (!(chunkSizeBytes > 0) || !(chunkCount > 0)) return null
+      const sealedName = await versioned(vcrypto.sealName(encryptorId, version.name, version.mime, version.extras))
+
+      const initArgs = {
+        token,
+        authSnapshot,
+        fileName: sealedName,
+        versionMetadataEncrypted: sealedName,
+        fileSizeBytes: plaintextSizeBytes,
+        parentId,
+        isMedia,
+        createdAt,
+        chunkSizeBytes,
+        chunkCount,
+        // Task SF-0001 (2275 L13/A7b): a create names the id this client minted.
+        fileId,
       }
-      throw apiErr
-    }
+      let init: UploadV2InitResponse | null
+      if (takeover) {
+        try {
+          init = await initUploadV2WithRetry(initArgs)
+        } catch (reinitErr) {
+          if (reinitErr instanceof ServerChangedItemIdError) throw reinitErr
+          init = null
+        }
+        if (!init || init.file_id !== fileId || init.chunk_size_bytes !== chunkSizeBytes || init.chunk_count !== chunkCount) {
+          return await throwUploadError(takeover.status, takeover.body, 'Upload session expired', authSnapshot)
+        }
+      } else {
+        init = await initOverStoredSession(() => initUploadV2({ ...initArgs, firstInit: true }), ownStored, resumeKey)
+        if (!init) return null
+        initCountry.note(init)
+        assertEchoedItemId(fileId, init.file_id)
+        if (init.chunk_size_bytes !== chunkSizeBytes || init.chunk_count !== chunkCount) {
+          await abandonFileUpload(fileId).catch(() => {})
+          throw new ApiError(500, 'Server changed the upload chunk plan', 'chunk_plan_mismatch')
+        }
+      }
+      const serverFileId = init.file_id
+      const uploadSessionId = init.upload_session_id
+      const sizeBytes = plaintextSizeBytes + chunkCount * 28
 
-    // Belt and braces (task 1351): never complete an upload whose encryption
-    // id and session id have drifted apart — the native bridge can't tell us
-    // itself, so this is the last checkpoint before the file is marked done.
-    // `nativeOutcome.encryptedUnderFileId` is read off the SAME params object
-    // actually forwarded to the bridge (`uploadChunksNativeTracked`,
-    // native-upload-bridge.ts) — a real assertion against the call, not a
-    // comparison of two names for the same untouched value.
-    try {
-      assertNativeUploadEncryptedUnderSessionId(nativeOutcome.encryptedUnderFileId, serverFileId)
-    } catch (err) {
-      throw new ApiError(
-        500,
-        err instanceof Error ? err.message : 'Native upload encrypted under an id that does not match its upload session',
-        'native_upload_id_mismatch',
+      const persistResume = (lastUploadedChunkIndex: number) => {
+        saveUploadResumeStateSoon(resumeKey, {
+          protocol: 'v2',
+          fileId: serverFileId,
+          uploadSessionId,
+          chunkSizeBytes,
+          chunkCount,
+          plaintextSizeBytes,
+          parentId: parentId ?? null,
+          mimeType: null,
+          lastUploadedChunkIndex,
+          selfMinted: true,
+        })
+        saveUploadResumeIndexEntrySoon(serverFileId, resumeKey, resumeMeta, { parentId, plaintextSizeBytes })
+      }
+      persistResume(-1)
+      let lastPersistedChunk = -1
+      onProgress?.({
+        phase: 'preparing',
+        chunksTotal: chunkCount,
+        chunksUploaded: 0,
+        bytesTotal: sizeBytes,
+        bytesUploaded: 0,
+        chunkSizeBytes,
+        uploadSessionId,
+        protocol: 'v2',
+      })
+      stopHeartbeat = startUploadHeartbeatPulse(
+        uploadSessionId, token,
+        init.heartbeat_interval_secs ?? DEFAULT_HEARTBEAT_INTERVAL_SECS, init.lease_seconds,
       )
+
+      // The id the bridge derives the AES file key from is fed straight into the request object, so the
+      // belt-and-braces check below reads the id the call was ACTUALLY made with.
+      let nativeOutcome: Awaited<ReturnType<typeof uploadChunksNativeTracked>>
+      try {
+        nativeOutcome = await uploadChunksNativeTracked(
+          uploadChunksNative,
+          {
+            handleId: masterKeyHandleId,
+            apiUrl: BASE_URL,
+            token,
+            fileId: serverFileId,
+            inputUri,
+            uploadSessionId,
+            chunkSizeBytes,
+            chunkCount,
+            // A stored session is never continued: every attempt starts at chunk 0 of a fresh session.
+            startChunkIndex: 0,
+            encryptorId,
+          },
+          {
+            onProgress: (ev) => {
+              onProgress?.(nativeProgressToUploadProgress(ev, { chunkSizeBytes, uploadSessionId }))
+              const completedIndex = ev.chunksUploaded - 1
+              if (completedIndex > lastPersistedChunk) {
+                lastPersistedChunk = completedIndex
+                persistResume(completedIndex)
+              }
+            },
+            signal,
+          },
+        )
+      } catch (err) {
+        const apiErr = nativeUploadErrorToApiError(toVersionError(err))
+        if (apiErr instanceof ApiError && isUploadSessionGone(apiErr.status, { message: apiErr.message, error: apiErr.code })) {
+          throw new UploadSessionGoneSignal(apiErr.status, { message: apiErr.message, error: apiErr.code })
+        }
+        throw apiErr
+      }
+
+      // Belt and braces (task 1351): never complete an upload whose encryption id and session id drifted apart.
+      try {
+        assertNativeUploadEncryptedUnderSessionId(nativeOutcome.encryptedUnderFileId, serverFileId)
+      } catch (err) {
+        throw new ApiError(
+          500,
+          err instanceof Error ? err.message : 'Native upload encrypted under an id that does not match its upload session',
+          'native_upload_id_mismatch',
+        )
+      }
+      await versioned(vcrypto.finish(encryptorId))
+
+      onProgress?.({
+        phase: 'finalizing',
+        chunksTotal: chunkCount,
+        chunksUploaded: chunkCount,
+        bytesTotal: sizeBytes,
+        bytesUploaded: sizeBytes,
+        chunkSizeBytes,
+        uploadSessionId,
+        protocol: 'v2',
+      })
+      return await finalizeUpload({
+        serverFileId, uploadSessionId, token, authSnapshot, sealedName, resumeKey, isMedia,
+        plaintextSizeBytes, chunkCount, parentId, createdAt,
+      })
+    } finally {
+      stopHeartbeat()
+      await vcrypto.release(encryptorId).catch(() => {})
     }
-
-    onProgress?.({
-      phase: 'finalizing',
-      chunksTotal: plan.chunkCount,
-      chunksUploaded: plan.chunkCount,
-      bytesTotal: sizeBytes,
-      bytesUploaded: sizeBytes,
-      chunkSizeBytes: plan.chunkSizeBytes,
-      uploadSessionId,
-      protocol: 'v2',
-    })
-    return finalizeUpload({
-      protocol: 'v2', serverFileId, uploadSessionId, token, authSnapshot,
-      resolveNameEncrypted, initialNameEncrypted, resumeKey, isMedia,
-      plaintextSizeBytes, chunkCount: plan.chunkCount, parentId, createdAt,
-    })
   }
-
-  // Task 1589: heartbeat while this native transfer is in flight. The JS
-  // event loop keeps running timers while awaiting the native bridge's
-  // promise, so this fires normally even though the whole file transfers in
-  // one native call.
-  let stopHeartbeat = startUploadHeartbeatPulse(uploadSessionId, token, heartbeatIntervalSecs, leaseSeconds)
 
   try {
+    return await runNativeAttempt(null)
+  } catch (err) {
+    if (!(err instanceof UploadSessionGoneSignal)) throw err
+    // One bounded re-init, never a second time in this call.
+    await clearUploadResumeState(resumeKey)
     try {
-      return await runNativeAttempt(startChunkIndex)
-    } catch (err) {
-      if (!(err instanceof UploadSessionGoneSignal)) throw err
-
-      // One bounded re-init: same file id + same native chunk plan, restart
-      // from chunk 0. Never a second time in this call.
-      stopHeartbeat()
-      await clearUploadResumeState(resumeKey)
-      let reinit: UploadV2InitResponse | null
-      try {
-        reinit = await initUploadV2WithRetry({
-          token,
-          authSnapshot,
-          fileName: initialNameEncrypted,
-          fileSizeBytes: plaintextSizeBytes,
-          parentId,
-          isMedia,
-          createdAt,
-          chunkSizeBytes: plan.chunkSizeBytes,
-          chunkCount: plan.chunkCount,
-          fileId: serverFileId, // takeover: server recreates/reverts under the SAME id
-        })
-      } catch (reinitErr) {
-        // mobile#259 round 3: a re-init answered with another item has already
-        // abandoned the requested id (initUploadV2). Its typed sentence is the
-        // honest answer, not "Upload session expired".
-        if (reinitErr instanceof ServerChangedItemIdError) throw reinitErr
-        reinit = null
+      return await runNativeAttempt(err)
+    } catch (err2) {
+      if (err2 instanceof UploadSessionGoneSignal) {
+        await clearUploadResumeState(resumeKey)
+        throw new UploadRestartFailedError()
       }
-      if (
-        !reinit
-        || reinit.chunk_size_bytes !== plan.chunkSizeBytes
-        || reinit.chunk_count !== plan.chunkCount
-        // task 1599 followup 1: the takeover contract is the SAME file id —
-        // the native transfer would otherwise encrypt/upload under a server
-        // id that never matches the name/key material staged for this asset.
-        || reinit.file_id !== serverFileId
-      ) {
-        // Could not re-init cleanly (5xx exhausted, 404/405, the server's
-        // plan drifted from the native plan, or a file-id mismatch). Surface
-        // the ORIGINAL session-gone failure, shaped as it would be without
-        // this recovery.
-        return await throwUploadError(err.status, err.body, 'Upload session expired', authSnapshot)
-      }
-
-      uploadSessionId = reinit.upload_session_id
-      heartbeatIntervalSecs = reinit.heartbeat_interval_secs ?? DEFAULT_HEARTBEAT_INTERVAL_SECS
-      leaseSeconds = reinit.lease_seconds
-      lastPersistedChunk = -1
-      persistResume(-1)
-      stopHeartbeat = startUploadHeartbeatPulse(uploadSessionId, token, heartbeatIntervalSecs, leaseSeconds)
-
-      try {
-        return await runNativeAttempt(0)
-      } catch (err2) {
-        if (err2 instanceof UploadSessionGoneSignal) {
-          await clearUploadResumeState(resumeKey)
-          throw new UploadRestartFailedError()
-        }
-        throw err2
-      }
+      throw err2
     }
-  } finally {
-    stopHeartbeat()
   }
 }
 
@@ -2806,28 +2607,6 @@ function nativeUploadErrorToApiError(err: unknown): unknown {
   // Task 2050: the envelope has no `country`; the strict refusal names it in its sentence.
   const country = envelope.code === STRICT_REGION_REFUSAL ? strictCountryFromMessage(envelope.message) : null
   return new ApiError(envelope.status, envelope.message, envelope.code, undefined, undefined, undefined, envelope.code === STRICT_REGION_REFUSAL ? (country ? { country } : {}) : undefined)
-}
-
-async function patchCompletedUploadNameEncrypted(serverFileId: string, finalNameEncrypted: string): Promise<boolean> {
-  let lastError: unknown
-  for (let attempt = 1; attempt <= MOBILE_UPLOAD_NAME_PATCH_MAX_ATTEMPTS; attempt += 1) {
-    try {
-      await request('PATCH', `/api/v1/files/${serverFileId}`, { name_encrypted: finalNameEncrypted })
-      return true
-    } catch (err) {
-      lastError = err
-      if (attempt < MOBILE_UPLOAD_NAME_PATCH_MAX_ATTEMPTS) {
-        await uploadPaceDelay()
-      }
-    }
-  }
-
-  console.warn('[upload] final encrypted filename patch failed after retries', {
-    serverFileId,
-    attempts: MOBILE_UPLOAD_NAME_PATCH_MAX_ATTEMPTS,
-    error: lastError instanceof Error ? lastError.message : String(lastError),
-  })
-  return false
 }
 
 interface UploadV2InitResponse {
@@ -2984,6 +2763,8 @@ async function initUploadV2(params: {
   baseVersionNumber?: number;
   /** mobile#259 round 3: this is the upload's first init (not a takeover re-init). */
   firstInit?: boolean;
+  /** The same sealed name as `fileName`: the version commitment (sent with the capability header). */
+  versionMetadataEncrypted?: string;
 }): Promise<UploadV2InitResponse | null> {
   const chunkSizeBytes = params.chunkSizeBytes ?? CHUNK_SIZE
   const chunkCount = params.chunkCount ?? Math.max(1, Math.ceil(params.fileSizeBytes / CHUNK_SIZE))
@@ -2991,10 +2772,11 @@ async function initUploadV2(params: {
     method: 'POST',
     // Writer-provenance headers (task 1436) — this call creates the
     // object_versions row the server records them on.
-    headers: { Authorization: `Bearer ${params.token}`, ...expectedUserHeaders(), 'Content-Type': 'application/json', ...mobileClientHeaders(), ...(await uploadDeviceHeader()) },
+    headers: { Authorization: `Bearer ${params.token}`, ...expectedUserHeaders(), 'Content-Type': 'application/json', ...mobileClientHeaders(), ...(await uploadDeviceHeader()), ...(params.versionMetadataEncrypted !== undefined ? versionMetadataHeaders(['file-write-v2']) : {}) },
     body: JSON.stringify({
       file_id: params.fileId,
       file_name: params.fileName,
+      version_metadata_encrypted: params.versionMetadataEncrypted,
       file_size_bytes: params.fileSizeBytes,
       parent_id: params.parentId ?? null,
       // MIME type is encrypted inside name_encrypted; the server has no
@@ -3057,25 +2839,60 @@ interface UploadResumeState {
 }
 
 /**
- * Task SF-0001 (2275 L13/A7c): a persisted session is resumable only when this
- * client minted its id and that id is still the one this attempt would use.
- * Anything else (pre-update state, an id the server picked, or a different
- * target) is abandoned — never resumed, never looped on.
+ * Client-version-commitment (task 12): a stored session is never continued. A v2 session restarts from chunk 0
+ * in a fresh session (core `resume_policy`; web decision 12-19), because the sealed name and frame 0 of a new
+ * encryptor commit to a version that the old session's frames do not belong to.
+ *
+ * What happens to the stored record:
+ * - it names ANOTHER file id: only the local record goes. The server's only abandon is file-wide, so sending
+ *   it for that id could end whatever live upload another client holds there.
+ * - it names THIS upload's id: it is kept for the init, which abandons the session only when the init's 409
+ *   proves the open session is this client's own or stale (`initOverStoredSession`).
  */
-function isResumableSelfMintedSession(
+async function reconcileStoredSession(
   state: UploadResumeState | null,
   chosenFileId: string,
-): state is UploadResumeState {
-  return state !== null && state.selfMinted === true && state.fileId === chosenFileId
+  resumeKey: string | undefined,
+): Promise<UploadResumeState | null> {
+  if (!state) return null
+  if (state.fileId === chosenFileId) return state
+  await clearUploadResumeState(resumeKey).catch(() => {})
+  await forgetUploadResume(state.fileId)
+  return null
 }
 
 /**
- * Task SF-0001 (2275 L13/A7c): best-effort abandonment of a stored session
- * whose id this client did not mint, so the server drops it instead of it
- * being resumed under an id we never sealed anything for.
+ * Does an init's 409 say the file's open session is ours or stale? The server's 409 means a LIVE lease (an
+ * expired one is taken over inside the init). It proves ownership only when it names the session this client
+ * stored, or says the lease expired; a 409 that names nothing is another client's and is never abandoned.
  */
-async function abandonLegacyResumeSession(state: UploadResumeState, resumeKey: string | undefined): Promise<void> {
-  await abandonStoredSession(state, resumeKey)
+function conflictIsOurOwnOrStale(err: ApiError, ownSessionId: string | null | undefined): boolean {
+  const body = err.responseBody
+  if (!body || typeof body !== 'object') return false
+  const d = body as { lease_expired?: unknown; upload_session_id?: unknown }
+  if (d.lease_expired === true) return true
+  return !!ownSessionId && d.upload_session_id === ownSessionId
+}
+
+/**
+ * Runs `init`; when this client holds a stored session for the same file and the init answers 409, the stored
+ * session is abandoned (file-wide) and the init retried ONLY when the 409 proves it is ours or stale. Any other
+ * 409 is another client's live upload: nothing is abandoned and the person is told to try again.
+ */
+async function initOverStoredSession<T>(
+  init: () => Promise<T>,
+  own: UploadResumeState | null,
+  resumeKey: string | undefined,
+): Promise<T> {
+  if (!own) return init()
+  try {
+    return await init()
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 409 || err.code === 'account_mismatch') throw err
+    if (!conflictIsOurOwnOrStale(err, own.uploadSessionId)) throw new FileChangedElsewhereError()
+    await abandonStoredSession(own, resumeKey)
+    return init()
+  }
 }
 
 /**
@@ -3645,7 +3462,9 @@ export async function trashFiles(ids: string[]): Promise<BulkTrashResult> {
 }
 
 export async function renameFile(id: string, newName: string): Promise<void> {
-  await request('PATCH', `/api/v1/files/${id}`, { name_encrypted: newName });
+  // `newName` is already sealed by the caller (carrying the file's current version commitment); the header
+  // tells the server this client understands it.
+  await request('PATCH', `/api/v1/files/${id}`, { name_encrypted: newName }, true, versionMetadataHeaders());
 }
 
 export async function moveFile(fileId: string, newParentId: string | null): Promise<void> {

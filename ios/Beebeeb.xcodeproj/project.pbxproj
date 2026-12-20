@@ -26,6 +26,7 @@
 		51C6B611C3DD4D3693416812 /* FileProviderItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF77A18E4B974F4FBFB8E374 /* FileProviderItem.swift */; };
 		5C9D9A96F51A4474AE70289C /* BeebeebWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 417BA060800D49C79AA801B4 /* BeebeebWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5F458549952740669EC2780E /* FileProviderEnumerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9F0B759C7E4B319A4FEB03 /* FileProviderEnumerator.swift */; };
+		4D0E41A1B2C34D5E8F6A7B01 /* MoveName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D0E41A1B2C34D5E8F6A7B02 /* MoveName.swift */; };
 		61BE6014CBB04AF59AE5D26F /* CachedHandleIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DB5815F64513BCCA7C69C6E /* CachedHandleIdentity.swift */; };
 		649104B83FF442FABCEB8419 /* BeebeebCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9B7E8D1477F84A4584DDCD33 /* BeebeebCore.xcframework */; };
 		649525727E094D4A925A1F11 /* ApiClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 048F875574564B5CA5299E1C /* ApiClient.swift */; };
@@ -58,6 +59,9 @@
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
 		FBD7ABDD371246952840112B /* libPods-Beebeeb.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 72EE02093869AAC5E338128F /* libPods-Beebeeb.a */; };
 		C12237000000000000000101 /* SharedKeyRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12237000000000000000001 /* SharedKeyRegistry.swift */; };
+		27630BF15C054437B777F980 /* VersionSealBridgeV2Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA7E0DD7D6E643F1A2225D74 /* VersionSealBridgeV2Tests.swift */; };
+		634A21139E2B4C78BC0D512D /* MoveNameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26294D4F9174F8D9DADD14F /* MoveNameTests.swift */; };
+		878B99CFBC134386BCD2A2BB /* MoveName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 581AF70141754BDD84961083 /* MoveName.swift */; };
 		C12237000000000000000102 /* SharedKeyOps.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12237000000000000000002 /* SharedKeyOps.swift */; };
 /* End PBXBuildFile section */
 
@@ -122,6 +126,7 @@
 		45D67D5CA79C0513A935BE92 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-Beebeeb/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		526362BDA9E84BD0DA39E25C /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; name = PrivacyInfo.xcprivacy; path = Beebeeb/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		54215993C4E34BBA89772F4E /* ShareViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = ShareViewController.swift; path = BeebeebShare/ShareViewController.swift; sourceTree = "<group>"; };
+		4D0E41A1B2C34D5E8F6A7B02 /* MoveName.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = MoveName.swift; path = "../targets/file-provider/MoveName.swift"; sourceTree = "<group>"; };
 		5DB5815F64513BCCA7C69C6E /* CachedHandleIdentity.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = CachedHandleIdentity.swift; path = "../targets/file-provider/CachedHandleIdentity.swift"; sourceTree = "<group>"; };
 		5FB1C599A5F14B729752EA87 /* FileProviderExtension.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = FileProviderExtension.swift; path = "../targets/file-provider/FileProviderExtension.swift"; sourceTree = "<group>"; };
 		613FA9088873D69615AF7702 /* XCTest.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTest.framework; path = Platforms/iPhoneOS.platform/Developer/Library/Frameworks/XCTest.framework; sourceTree = DEVELOPER_DIR; };
@@ -155,6 +160,9 @@
 		F11748442D0722820044C1D9 /* Beebeeb-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "Beebeeb-Bridging-Header.h"; path = "Beebeeb/Beebeeb-Bridging-Header.h"; sourceTree = "<group>"; };
 		F3685BC5B0BFCDC966893DB0 /* core-vectors.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; name = "core-vectors.json"; path = "../targets/native-tests/Vectors/core-vectors.json"; sourceTree = "<group>"; };
 		FF3B3ED2491E4CA589B68A78 /* SyncEngine.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = SyncEngine.swift; path = "../targets/file-provider/SyncEngine.swift"; sourceTree = "<group>"; };
+		DA7E0DD7D6E643F1A2225D74 /* VersionSealBridgeV2Tests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = VersionSealBridgeV2Tests.swift; path = ../targets/native-tests/VersionSealBridgeV2Tests.swift; sourceTree = "<group>"; };
+		D26294D4F9174F8D9DADD14F /* MoveNameTests.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = MoveNameTests.swift; path = ../targets/native-tests/MoveNameTests.swift; sourceTree = "<group>"; };
+		581AF70141754BDD84961083 /* MoveName.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; name = MoveName.swift; path = ../targets/file-provider/MoveName.swift; sourceTree = "<group>"; };
 		C12237000000000000000001 /* SharedKeyRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SharedKeyRegistry.swift; path = "../modules/beebeeb-crypto/ios/SharedKeyRegistry.swift"; sourceTree = SOURCE_ROOT; };
 		C12237000000000000000002 /* SharedKeyOps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SharedKeyOps.swift; path = "../modules/beebeeb-crypto/ios/SharedKeyOps.swift"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
@@ -221,6 +229,7 @@
 				18F32655F23B47BF967F3289 /* CacheManager.swift */,
 				048F875574564B5CA5299E1C /* ApiClient.swift */,
 				87E08A70BFDC429AAB268645 /* CryptoBridge.swift */,
+				4D0E41A1B2C34D5E8F6A7B02 /* MoveName.swift */,
 				5DB5815F64513BCCA7C69C6E /* CachedHandleIdentity.swift */,
 				2C402BCEB2EA712FA4B8488B /* AccountMismatchDetection.swift */,
 				94BFE051B4D44E3F89B31B82 /* BeebeebKeychainCore.swift */,
@@ -243,6 +252,8 @@
 				C12237000000000000000002 /* SharedKeyOps.swift */,
 				C12237000000000000000001 /* SharedKeyRegistry.swift */,
 				223C54EC98C6A431839B5FCB /* Vectors */,
+				DA7E0DD7D6E643F1A2225D74 /* VersionSealBridgeV2Tests.swift */,
+				D26294D4F9174F8D9DADD14F /* MoveNameTests.swift */,
 			);
 			name = CoreVectorsKATTests;
 			sourceTree = "<group>";
@@ -819,6 +830,7 @@
 				4D684AAF31EA47098239E4BA /* CacheManager.swift in Sources */,
 				649525727E094D4A925A1F11 /* ApiClient.swift in Sources */,
 				B04923F613E245E0AA0F2710 /* CryptoBridge.swift in Sources */,
+				4D0E41A1B2C34D5E8F6A7B01 /* MoveName.swift in Sources */,
 				61BE6014CBB04AF59AE5D26F /* CachedHandleIdentity.swift in Sources */,
 				308A606EECC4B1C5C67DE05B /* AccountMismatchDetection.swift in Sources */,
 				ACB4FA82DD8E42B9B5BF54CF /* BeebeebKeychainCore.swift in Sources */,
@@ -840,6 +852,9 @@
 				C12237000000000000000102 /* SharedKeyOps.swift in Sources */,
 				C12237000000000000000101 /* SharedKeyRegistry.swift in Sources */,
 				E4AA133C8F21D8C8D5CA9B0E /* beebeeb_uniffi.swift in Sources */,
+				27630BF15C054437B777F980 /* VersionSealBridgeV2Tests.swift in Sources */,
+				634A21139E2B4C78BC0D512D /* MoveNameTests.swift in Sources */,
+				878B99CFBC134386BCD2A2BB /* MoveName.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

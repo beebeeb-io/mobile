@@ -17,6 +17,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.beebeeb_uniffi.BatchNameItem
+import uniffi.beebeeb_uniffi.ChunkDecryptorHandle
 import uniffi.beebeeb_uniffi.EncryptedData
 import uniffi.beebeeb_uniffi.FileKeyHandle
 import uniffi.beebeeb_uniffi.MasterKeyHandle
@@ -331,11 +332,15 @@ class BeebeebCryptoModule : Module() {
     fun number(key: String): Double? = (params[key] as? Number)?.toDouble()
     fun requiredString(key: String): String = params[key] as? String ?: throw missing
     val handleId = number("handleId")?.toInt() ?: throw missing
+    // No uncommitted v2 write: the frames come from an open version-commitment encryptor.
+    val encryptorId = (params["encryptorId"] as? String)?.takeIf { it.isNotEmpty() }
+      ?: throw NativeUploadException.envelope(
+        0, "encryptor_required", "uploadChunksNative needs an encryptorId from openUploadEncryptor")
     val chunkSizeBytes = number("chunkSizeBytes") ?: throw missing
     val chunkCount = number("chunkCount") ?: throw missing
     val startChunkIndex = (number("startChunkIndex") ?: 0.0).coerceAtLeast(0.0)
     return NativeManualUploader.Request(
-      masterKey = handles.get(handleId),
+      encryptorId = encryptorId.also { handles.get(handleId) },
       fileId = requiredString("fileId"),
       inputPath = filePathFromUri(requiredString("inputUri")),
       apiUrl = requiredString("apiUrl"),
@@ -396,8 +401,12 @@ class BeebeebCryptoModule : Module() {
       val tempDir = File(reactContext.cacheDir, "beebeeb-preview-$fileId-${UUID.randomUUID()}")
       try {
         tempDir.mkdirs()
+        // Resolve the recorded pin from the file's own sealed name. A missing or
+        // unreadable name is an error, never permission to use unrecorded detection.
+        val nameEncrypted = fetchNameEncrypted(apiUrl, token, fileId)
+        val sealedMetadata = SharedKeyOps.previewMetadata(master, fileId, nameEncrypted)
         val encFile = streamEncryptedDownload(progress, apiUrl, token, fileId, tempDir)
-        return decryptPreviewChunks(progress, master, fileId, encFile, outputFile)
+        return decryptPreviewChunks(progress, master, fileId, encFile, outputFile, sealedMetadata)
       } catch (t: Throwable) {
         // Task 1593 parity — never leave a partial plaintext behind (JS deletes
         // outputPath on native errors too; the .tmp sibling is swept here).
@@ -411,6 +420,28 @@ class BeebeebCryptoModule : Module() {
     } finally {
       removePreviewDownloadCancellation(requestId)
       clearPreviewProgress(requestId ?: "")
+    }
+  }
+
+  /** GET /api/v1/files/{id} -> name_encrypted (the sealed record that carries the version pin). */
+  private fun fetchNameEncrypted(apiUrl: String, token: String, fileId: String): String {
+    val request = Request.Builder()
+      .url("${apiUrl.trimEnd('/')}/api/v1/files/$fileId")
+      .header("Authorization", "Bearer $token")
+      .header("X-Beebeeb-Client", "mobile-android")
+      .header("X-Beebeeb-Client-Version", clientVersion())
+      .build()
+    OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).build().newCall(request).execute().use { resp ->
+      if (!resp.isSuccessful) {
+        throw CodedException("ERR_METADATA_HTTP", "Could not load encrypted file metadata (HTTP ${resp.code})", null)
+      }
+      val text = resp.body?.string()
+        ?: throw CodedException("ERR_METADATA_HTTP", "Could not load encrypted file metadata", null)
+      val name = org.json.JSONObject(text).optString("name_encrypted", "")
+      if (name.isEmpty()) {
+        throw CodedException("ERR_METADATA_HTTP", "File has no readable sealed name", null)
+      }
+      return name
     }
   }
 
@@ -530,6 +561,7 @@ class BeebeebCryptoModule : Module() {
     fileId: String,
     downloaded: DownloadedEncryptedFile,
     outputFile: File,
+    sealedMetadata: uniffi.beebeeb_uniffi.NameMetadataDto,
   ): Map<String, Any?> {
     val encFile = downloaded.file
     val meta = downloaded
@@ -543,8 +575,7 @@ class BeebeebCryptoModule : Module() {
       chunksTotal = meta.chunkCount,
     )
 
-    val keyAccess = SharedKeyOps.borrowFileKey(master, fileId)
-    val fileKey = keyAccess.handle
+    val decryptor = SharedKeyOps.chunkDecryptor(master, fileId, sealedMetadata)
     try {
       RandomAccessFile(encFile, "r").use { raf ->
         FileOutputStream(tmpFile).use { out ->
@@ -575,16 +606,15 @@ class BeebeebCryptoModule : Module() {
             val window = ByteArray(windowSize.toInt())
             raf.seek(chunkStart)
             raf.readFully(window)
-            val nonce = window.copyOfRange(0, NONCE_BYTES)
-            val ciphertext = window.copyOfRange(NONCE_BYTES, window.size)
-            val plaintext = fileKey.decryptChunk(nonce, ciphertext)
-            out.write(plaintext)
+            // A frame is nonce || ciphertext || tag; core checks the version commitment.
+            out.write(decryptor.pushFrame(window).data)
             chunkStart += windowSize
             progress.onChunkDecrypted(index + 1, meta.chunkCount)
           }
           if (chunkStart != meta.encryptedSize) {
             throw CodedException("ERR_TRAILING", "Encrypted payload has trailing bytes", null)
           }
+          decryptor.finish()
           out.flush()
         }
       }
@@ -592,7 +622,7 @@ class BeebeebCryptoModule : Module() {
         throw CodedException("ERR_RENAME", "Could not finalize decrypted output", null)
       }
     } finally {
-      keyAccess.close()
+      decryptor.close()
     }
 
     progress.onComplete()
@@ -639,6 +669,8 @@ class BeebeebCryptoModule : Module() {
     chunkSizeBytes: Long,
     chunkCount: Int,
     originalSize: Long,
+    fileId: String = "",
+    nameEncrypted: String? = null,
   ): Map<String, Any?> {
     val encFile = File(inputPath)
     if (!encFile.exists()) {
@@ -647,7 +679,6 @@ class BeebeebCryptoModule : Module() {
     if (chunkCount <= 0 || chunkSizeBytes <= 0L || originalSize <= 0L) {
       throw CodedException("ERR_CHUNK_METADATA", "Invalid offline decrypt metadata", null)
     }
-    val encSize = encFile.length()
     val tmpFile = File("${outputFile.absolutePath}.tmp")
     try {
       tmpFile.delete()
@@ -659,47 +690,32 @@ class BeebeebCryptoModule : Module() {
     )
 
     try {
-      RandomAccessFile(encFile, "r").use { raf ->
-        FileOutputStream(tmpFile).use { out ->
-          var chunkStart = 0L
-          for (index in 0 until chunkCount) {
-            if (progress.isCancelled()) {
-              throw CodedException("ERR_CANCELLED", "Offline decrypt cancelled", null)
-            }
-            val isLast = index == chunkCount - 1
-            val plaintextSize = if (chunkCount == 1) {
-              originalSize
-            } else if (isLast) {
-              originalSize - chunkSizeBytes * (chunkCount - 1)
-            } else {
-              chunkSizeBytes
-            }
-            if (plaintextSize <= 0L) {
-              throw CodedException("ERR_CHUNK_SIZE", "Invalid chunk size", null)
-            }
-            val windowSize = CHUNK_OVERHEAD_BYTES + plaintextSize
-            if (chunkStart + windowSize > encSize) {
-              throw CodedException(
-                "ERR_TRUNCATED",
-                "Encrypted payload ended before chunk $index",
-                null,
-              )
-            }
-            val window = ByteArray(windowSize.toInt())
-            raf.seek(chunkStart)
-            raf.readFully(window)
-            val nonce = window.copyOfRange(0, NONCE_BYTES)
-            val ciphertext = window.copyOfRange(NONCE_BYTES, window.size)
-            val plaintext = fileKey.decryptChunk(nonce, ciphertext)
-            out.write(plaintext)
-            chunkStart += windowSize
-            progress.onChunkDecrypted(index + 1, chunkCount)
-          }
-          if (chunkStart != encSize) {
-            throw CodedException("ERR_TRAILING", "Encrypted payload has trailing bytes", null)
-          }
-          out.flush()
+      val decryptor: PushDecryptor
+      var handle: ChunkDecryptorHandle? = null
+      if (nameEncrypted != null) {
+        // The file's own sealed name gives the pin; v2 frames open only through core's reader.
+        val metadata = fileKey.decryptFileMetadata(nameEncrypted)
+        handle = ChunkDecryptorHandle.forPushWithFileKeyHandle(fileKey, fileId, metadata)
+        decryptor = PinnedFrames.sequential(handle)
+      } else {
+        // Caller did not pass the sealed name: v1-only legacy read (a v2 frame fails to open).
+        decryptor = object : PushDecryptor {
+          override fun push(frame: ByteArray): ByteArray = fileKey.decryptChunk(
+            frame.copyOfRange(0, NONCE_BYTES), frame.copyOfRange(NONCE_BYTES, frame.size),
+          )
+          override fun finish() {}
         }
+      }
+      try {
+        FileOutputStream(tmpFile).use { out ->
+          PinnedFrames.decryptWindows(
+            encFile, chunkSizeBytes, chunkCount, originalSize, decryptor, out,
+            isCancelled = { progress.isCancelled() },
+            onChunk = { done -> progress.onChunkDecrypted(done, chunkCount) },
+          )
+        }
+      } finally {
+        handle?.close()
       }
       if (!tmpFile.renameTo(outputFile)) {
         throw CodedException("ERR_RENAME", "Could not finalize decrypted output", null)
@@ -860,6 +876,7 @@ class BeebeebCryptoModule : Module() {
 
     AsyncFunction("releaseHandle") { handleId: Int ->
       handles.release(handleId)
+      VersionEncryptorRegistry.shared.releaseAll()
     }
 
     AsyncFunction("handleComputeRecoveryCheck") { handleId: Int ->
@@ -886,6 +903,13 @@ class BeebeebCryptoModule : Module() {
 
     AsyncFunction("handleDecryptChunk") { handleId: Int, fileId: String, nonce: ByteArray, ciphertext: ByteArray ->
       SharedKeyOps.fileKey(handles.get(handleId), fileId).decryptChunk(nonce, ciphertext)
+    }
+
+    // Pinned per-chunk read for content frames (JS passes the file's sealed name): v2 files open only
+    // through core's reader. `handleDecryptChunk` stays for key-wrap and non-content AEAD.
+    AsyncFunction("handleDecryptChunkPinned") { handleId: Int, fileId: String, nameEncrypted: String, index: Int, isLast: Boolean, frame: ByteArray ->
+      val fileKey = SharedKeyOps.fileKey(handles.get(handleId), fileId)
+      PinnedFrames.opener(fileKey, fileId, fileKey.decryptFileMetadata(nameEncrypted)).open(index, isLast, frame)
     }
 
     AsyncFunction("handleEncryptMetadata") { handleId: Int, fileId: String, metadata: String ->
@@ -980,7 +1004,7 @@ class BeebeebCryptoModule : Module() {
     AsyncFunction("folderLinkRecoverKc") { masterId: Int, folderId: Int, wrapped: ByteArray, shareId: String ->
       SharedKeyOps.recoverKc(sharedMaster(masterId), folderId, wrapped, shareId)
     }
-    AsyncFunction("sharedKeysClear") { sharedKeys.clear() }
+    AsyncFunction("sharedKeysClear") { sharedKeys.clear(); VersionEncryptorRegistry.shared.releaseAll() }
 
     // ─────────────────────────────── keychain / vault ────────────────────────
 
@@ -1038,6 +1062,7 @@ class BeebeebCryptoModule : Module() {
       vault.destroyBiometricKey()
       vault.deleteAllKeyBlobs()
       handles.clear()
+      VersionEncryptorRegistry.shared.releaseAll()
       policyPrefs().edit().remove("keyLabel").apply()
       true
     }
@@ -1181,15 +1206,21 @@ class BeebeebCryptoModule : Module() {
               storePreviewDownloadCancellation(progress, requestId)
             }
             try {
+              val apiUrl = params["apiUrl"] as? String
+                ?: throw CodedException("ERR_PARAMS", "streamVideoNative requires apiUrl", null)
+              val token = params["token"] as? String
+                ?: throw CodedException("ERR_PARAMS", "streamVideoNative requires token", null)
+              val fileId = params["fileId"] as? String
+                ?: throw CodedException("ERR_PARAMS", "streamVideoNative requires fileId", null)
+              // The recorded pin comes from the file's own sealed name, as in the preview path.
+              val metadata = SharedKeyOps.previewMetadata(master, fileId, fetchNameEncrypted(apiUrl, token, fileId))
               val started = VideoStreamer.start(
                 requestId = requestId,
                 master = master,
-                apiUrl = params["apiUrl"] as? String
-                  ?: throw CodedException("ERR_PARAMS", "streamVideoNative requires apiUrl", null),
-                token = params["token"] as? String
-                  ?: throw CodedException("ERR_PARAMS", "streamVideoNative requires token", null),
-                fileId = params["fileId"] as? String
-                  ?: throw CodedException("ERR_PARAMS", "streamVideoNative requires fileId", null),
+                apiUrl = apiUrl,
+                token = token,
+                fileId = fileId,
+                metadata = metadata,
                 outputUri = params["outputUri"] as? String
                   ?: throw CodedException("ERR_PARAMS", "streamVideoNative requires outputUri", null),
                 declaredSizeBytes = (params["sizeBytes"] as? Number)?.toLong(),
@@ -1281,6 +1312,8 @@ class BeebeebCryptoModule : Module() {
                 chunkSizeBytes,
                 chunkCount.toInt(),
                 originalSize,
+                fileId,
+                params["nameEncrypted"] as? String,
               )
             }
             promise.resolve(result)
@@ -1306,6 +1339,29 @@ class BeebeebCryptoModule : Module() {
     // patch); native owns everything that must not touch the JS heap: reading
     // the file, encrypting it with the core streaming encryptor and PUTting
     // the frames with byte-level progress. See NativeManualUploader.
+
+    // ── Version-commitment bridge (cvc 28; VersionSealBridge.kt) ───────────
+    AsyncFunction("sealRenameName") { handleId: Int, fileId: String, currentNameEncrypted: String, newName: String, mime: String? ->
+      VersionSealBridge.sealRenameName(handles.get(handleId), fileId, currentNameEncrypted, newName, mime)
+    }
+    AsyncFunction("sealThumbnail") { handleId: Int, fileId: String, nameEncrypted: String, plaintext: ByteArray ->
+      VersionSealBridge.sealThumbnail(handles.get(handleId), fileId, nameEncrypted, plaintext)
+    }
+    AsyncFunction("openUploadEncryptor") { handleId: Int, args: Map<String, Any?> ->
+      VersionSealBridge.open(handles.get(handleId), args)
+    }
+    AsyncFunction("uploadEncryptorPushChunk") { encryptorId: String, plaintext: ByteArray ->
+      VersionSealBridge.pushChunk(encryptorId, plaintext)
+    }
+    AsyncFunction("uploadEncryptorSealName") { encryptorId: String, newName: String, mime: String?, extrasJson: String? ->
+      VersionSealBridge.sealName(encryptorId, newName, mime, extrasJson)
+    }
+    AsyncFunction("uploadEncryptorFinish") { encryptorId: String ->
+      VersionSealBridge.finish(encryptorId)
+    }
+    AsyncFunction("releaseUploadEncryptor") { encryptorId: String ->
+      VersionSealBridge.release(encryptorId)
+    }
 
     Function("planUploadChunksNative") { fileSizeBytes: Double ->
       val plan = NativeManualUploader.plan(fileSizeBytes.coerceAtLeast(0.0).toLong().toULong())
@@ -1374,6 +1430,8 @@ class BeebeebCryptoModule : Module() {
       body: ByteArray,
       chunkSize: Double,
       outputPath: String,
+      fileId: String,
+      nameEncrypted: String,
       promise: Promise,
       ->
       scope.launch {
@@ -1388,10 +1446,15 @@ class BeebeebCryptoModule : Module() {
           // fileURL(fromURI:); see the Swift comment on this function).
           val resolvedPath = filePathFromUri(outputPath)
           val written = withContext(Dispatchers.IO) {
+            // Core binds the frames to the file id and the version's decrypted name
+            // metadata (v2 opens only as the upload its commitment names). The metadata
+            // is the file's own sealed name opened with this file key, never a record
+            // built here (iOS: BeebeebCryptoModule.swift decryptContiguousToFile).
+            val metadata = FileKeyHandle.fromKeyBytes(fileKey).use { it.decryptFileMetadata(nameEncrypted) }
             uniffi.beebeeb_uniffi.decryptContiguousToFile(
               fileKey = fileKey,
-              fileId = "", // Legacy raw-key bridge has no v2 file-id context.
-              expectedChunkFormat = 0u,
+              fileId = fileId,
+              metadata = metadata,
               body = body,
               chunkSize = chunkSize.toLong().toULong(),
               outputPath = resolvedPath,
@@ -1524,6 +1587,7 @@ class BeebeebCryptoModule : Module() {
 
     OnDestroy {
       handles.clear()
+      VersionEncryptorRegistry.shared.releaseAll()
       scope.cancel()
     }
   }

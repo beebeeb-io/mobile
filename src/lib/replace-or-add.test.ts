@@ -13,7 +13,7 @@ class ApiError extends Error {
 class UploadInitRefusedError extends ApiError {
   constructor(message: string) { super(403, message, 'forbidden') }
 }
-mock.module('./api', () => ({ ApiError, UploadInitRefusedError }))
+mock.module('./api', () => ({ ApiError, UploadInitRefusedError, getFile: async () => ({ name_encrypted: 'n' }) }))
 
 const { replaceOrAdd, uploadReplacingOrAdding } = await import('./replace-or-add')
 

@@ -55,9 +55,9 @@ for (const path of [swift, kotlin]) test(`${path}:_names_split_table_and_master`
   expect(names).toContain('mergeNameResults')
 })
 test('preview_download_uses_a_table_handle_before_the_master_constructor', () => {
-  expect(read(swift)).toContain('SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, expectedChunkFormat: expectedChunkFormat)')
+  expect(read(swift)).toContain('SharedKeyOps.chunkDecryptor(master: master, fileId: fileId, metadata: metadata)')
   const preview = read(kotlin).split('private fun decryptPreviewChunks')[1]?.split('private fun ')[0] ?? ''
-  expect(preview).toContain('SharedKeyOps.borrowFileKey')
+  expect(preview).toContain('SharedKeyOps.chunkDecryptor(master, fileId, sealedMetadata)')
 })
 test('both_video_streamers_use_table_first', () => {
   expect(read('ios/NativeVideoStreamer.swift')).toContain('SharedKeyOps.fileKey')
@@ -68,6 +68,16 @@ test('android_offline_decrypt_uses_an_opaque_file_handle', () => {
   const chunks = read(kotlin).split('private fun decryptLocalFileChunks')[1]?.split('private fun ')[0] ?? ''
   expect(chunks).toContain('fileKey: FileKeyHandle')
   expect(chunks).toContain('fileKey.decryptChunk')
+})
+test('android_content_reads_go_through_the_pinned_reader', () => {
+  const chunks = read(kotlin).split('private fun decryptLocalFileChunks')[1]?.split('private fun ')[0] ?? ''
+  expect(chunks).toContain('ChunkDecryptorHandle.forPushWithFileKeyHandle(fileKey, fileId, metadata)')
+  expect(chunks).toContain('PinnedFrames.decryptWindows')
+  const video = read('android/src/main/java/expo/modules/beebeebcrypto/VideoStreamer.kt')
+  expect(video).toContain('PinnedFrames.decryptStreamChunk')
+  expect(video.includes('fileKey!!.decryptChunk(')).toBe(false)
+  expect(read('android/src/main/java/expo/modules/beebeebcrypto/PinnedFrames.kt')).toContain('key.decryptChunkFrame(fileId, metadata')
+  expect(read(kotlin)).toContain('AsyncFunction("handleDecryptChunkPinned")')
 })
 
 // F1: ported from rv-mobile236's native-source probe. Real crypto is in the iOS KAT.
@@ -84,23 +94,22 @@ test('preview_core_finish_precedes_plaintext_promotion', () => {
 test('preview_forwards_only_the_authenticated_metadata_pin', () => {
   const ops = read('ios/SharedKeyOps.swift')
   const factory = ops.split('static func chunkDecryptor')[1].split('static func mintLink')[0]
-  expect(factory.includes('expectedChunkFormat: UInt8')).toBe(true)
-  expect(factory.includes('expectedChunkFormat: 0')).toBe(false)
-  expect(factory.match(/expectedChunkFormat: expectedChunkFormat/g)?.length).toBe(2)
+  expect(factory.includes('metadata: NameMetadataDto')).toBe(true)
+  expect(factory.includes('expectedChunkFormat')).toBe(false)
+  expect(factory.match(/metadata: metadata/g)?.length).toBe(2)
   const module = read(swift)
-  expect(module.includes('SharedKeyOps.previewChunkFormat(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)')).toBe(true)
-  expect(module.includes('expectedChunkFormat: expectedChunkFormat')).toBe(true)
-  const metadata = ops.split('static func previewChunkFormat')[1]?.split('static func chunkDecryptor')[0] ?? ''
+  expect(module.includes('SharedKeyOps.previewMetadata(master: master, fileId: fileId, nameEncrypted: metadata.nameEncrypted)')).toBe(true)
+  expect(module.includes('metadata: sealedMetadata')).toBe(true)
+  const metadata = ops.split('static func previewMetadata')[1]?.split('static func chunkDecryptor')[0] ?? ''
   expect(metadata.includes('decryptFileMetadata')).toBe(true)
-  expect(metadata.includes('.chunkFormat')).toBe(true)
 })
 
 // F3: native source contract; borrow/own behavior is also tested by Gradle + real KAT.
 test('android_preview_closes_only_a_locally_owned_key_access', () => {
   const preview = read(kotlin).split('private fun decryptPreviewChunks')[1].split('private fun decryptLocalFileChunks')[0]
-  expect(/finally\s*\{\s*fileKey.close\(\)/.test(preview)).toBe(false)
-  expect(preview.includes('SharedKeyOps.borrowFileKey(master, fileId)')).toBe(true)
-  expect(preview.includes('keyAccess.close()')).toBe(true)
+  expect(preview.includes('fileKey.close()')).toBe(false)
+  expect(preview.includes('SharedKeyOps.chunkDecryptor(master, fileId, sealedMetadata)')).toBe(true)
+  expect(preview.includes('decryptor.close()')).toBe(true)
   const video = read('android/src/main/java/expo/modules/beebeebcrypto/VideoStreamer.kt')
   expect(video.includes('fileKey?.close()')).toBe(false)
   expect(video.includes('keyAccess?.close()')).toBe(true)

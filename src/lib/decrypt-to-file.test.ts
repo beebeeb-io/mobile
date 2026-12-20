@@ -20,6 +20,7 @@ const {
   sliceEncryptedBody,
 } = await import('./decrypt-to-file');
 
+const SEALED = { fileId: 'file-1', nameEncrypted: '{"sealed":"name"}' };
 const NONCE_LENGTH = 12;
 const GCM_TAG_LENGTH = 16;
 
@@ -149,7 +150,7 @@ describe('decryptChunksToFile adapter (contiguous-body native call)', () => {
     __setDecryptToFileBridgeForTest({ decryptContiguousToFile: spy });
     const fileKey = new Uint8Array(32).fill(0xaa);
     const body = makeEncryptedBody(2, 200, 100);
-    const written = await decryptChunksToFile(fileKey, body, 100, '/tmp/decrypted.bin');
+    const written = await decryptChunksToFile(fileKey, body, 100, '/tmp/decrypted.bin', SEALED);
     expect(written).toBe(12_345);
     expect(spy).toHaveBeenCalledTimes(1);
     const call = (spy as any).mock.calls[0];
@@ -157,6 +158,16 @@ describe('decryptChunksToFile adapter (contiguous-body native call)', () => {
     expect(call[1]).toBe(body);
     expect(call[2]).toBe(100);
     expect(call[3]).toBe('/tmp/decrypted.bin');
+    expect(call[4]).toBe(SEALED.fileId);
+    expect(call[5]).toBe(SEALED.nameEncrypted);
+  });
+
+  test('without the sealed name the batched path is unavailable and never calls native', async () => {
+    const spy = mock(async () => 1);
+    __setDecryptToFileBridgeForTest({ decryptContiguousToFile: spy });
+    const body = makeEncryptedBody(1, 100, 100);
+    await expect(decryptChunksToFile(new Uint8Array(32), body, 100, '/tmp/x')).rejects.toBeInstanceOf(DecryptToFileUnavailableError);
+    expect(spy).not.toHaveBeenCalled();
   });
 
   test('rejects when fileKey is not exactly 32 bytes', async () => {
@@ -187,6 +198,6 @@ describe('decryptChunksToFile adapter (contiguous-body native call)', () => {
     __setDecryptToFileBridgeForTest({ decryptContiguousToFile: failing });
     const fileKey = new Uint8Array(32);
     const body = new Uint8Array(NONCE_LENGTH + 10 + GCM_TAG_LENGTH);
-    await expect(decryptChunksToFile(fileKey, body, 10, '/tmp/out')).rejects.toThrow(/auth tag mismatch/);
+    await expect(decryptChunksToFile(fileKey, body, 10, '/tmp/out', SEALED)).rejects.toThrow(/auth tag mismatch/);
   });
 });

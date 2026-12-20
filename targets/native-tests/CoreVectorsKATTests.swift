@@ -52,12 +52,12 @@ final class CoreVectorsKATTests: XCTestCase {
 
     // MARK: - Pin
 
-    /// `shasum -a 256 repos/core/test-vectors/vectors.json` (v11, core c08defc7).
+    /// `shasum -a 256 repos/core/test-vectors/vectors.json` (v18, core 3689306).
     private static let expectedSha256Hex =
-        "11f7522056d0c12eff92d2f37a5fa6975ce460cf36899e3a6a92f3455a4d754a"
-    private static let expectedVersion = 11
-    /// Every family core ships at this revision, with the number of rows it carries — 31 families,
-    /// 31 rows. Asserting the row count (not just presence) catches a truncated or half-refreshed
+        "c55d9464b8dd5226a2a5f3af4891c2da4a2e101694033e7f9ee5e84b1488a584"
+    private static let expectedVersion = 18
+    /// Every family core ships at this revision, with the number of rows it carries — 42 families,
+    /// 42 rows (families past the chunk, name and key-wrap ones have no native test yet). Asserting the row count (not just presence) catches a truncated or half-refreshed
     /// vendored file, which presence alone would wave through. `envelope_serialization` stays an
     /// explicit skip (`testEnvelopeSerialization`), exactly as before.
     private static let expectedFamilyRowCounts: [(family: String, rows: Int)] = [
@@ -92,6 +92,17 @@ final class CoreVectorsKATTests: XCTestCase {
         ("owner_wrapped_file_key", 1),
         ("owner_wrapped_folder_key", 1),
         ("folder_wrapped_file_key", 1),
+        ("invite_owner_copy_v1", 1),
+        ("item_ids", 1),
+        ("upper_repair_v1", 1),
+        ("upper_repair_split_v1", 1),
+        ("client_meta_device_hostname", 1),
+        ("client_meta_session_paths", 1),
+        ("client_meta_padding_buckets", 1),
+        ("link_label_v1", 1),
+        ("folder_actor_name_v1", 1),
+        ("legacy_child_refusal_v1", 1),
+        ("key_proof_session_v1", 1),
     ]
 
     /// The chunk-v2 families, in one place: the positive test and the `versionId` negative both
@@ -177,6 +188,10 @@ final class CoreVectorsKATTests: XCTestCase {
         let versionId: Data
         let fileKey: FileKeyHandle
         let frames: [[String: Any]]
+        /// The record a writer seals for this upload (core's own vector test: frame 0's nonce, counter 1).
+        var metadata: NameMetadataDto {
+            NameMetadataDto(name: "vector", mimeType: nil, chunkFormat: 2, versionId: versionId, versionCounter: 1)
+        }
 
         var chunkCount: Int? { vector["chunk_count"] as? Int }
     }
@@ -300,7 +315,7 @@ final class CoreVectorsKATTests: XCTestCase {
         expectEqual(frames.count, try XCTUnwrap(fixture.chunkCount), "\(name): frame count", allPassed: &allPassed)
 
         let decryptor = try ChunkDecryptorHandle.forPush(
-            masterKey: master, fileId: fixture.fileId, expectedChunkFormat: 2)
+            masterKey: master, fileId: fixture.fileId, metadata: fixture.metadata)
         var streamed = Data()
         for (position, frame) in frames.enumerated() {
             let frameData = try Self.hex(frame, "frame_hex")
@@ -311,8 +326,8 @@ final class CoreVectorsKATTests: XCTestCase {
             expectEqual(opened.index, UInt32(index), "\(name): pushed frame index", allPassed: &allPassed)
             streamed.append(opened.data)
             let randomAccess = try fixture.fileKey.decryptChunkFrame(
-                fileId: fixture.fileId, versionId: fixture.versionId, index: UInt32(index), isLast: isLast,
-                format: 2, frame: frameData)
+                fileId: fixture.fileId, metadata: fixture.metadata, index: UInt32(index), isLast: isLast,
+                frame: frameData)
             let expectedFrame = try Self.hex(frame, "plaintext_hex")
             expectEqual(randomAccess, expectedFrame, "\(name): frame \(index) random access", allPassed: &allPassed)
         }
@@ -364,15 +379,16 @@ final class CoreVectorsKATTests: XCTestCase {
 
         // Positive control: the vector's own version id opens frame 0.
         let opened = try fixture.fileKey.decryptChunkFrame(
-            fileId: fixture.fileId, versionId: versionId, index: UInt32(index), isLast: isLast,
-            format: 2, frame: frameData)
+            fileId: fixture.fileId, metadata: fixture.metadata, index: UInt32(index), isLast: isLast,
+            frame: frameData)
         XCTAssertEqual(opened, expectedFrame, "\(name): frame 0 opens under the vector version id")
 
         // Negative: the same frame under a one-bit-different version id must throw.
         XCTAssertThrowsError(
             try fixture.fileKey.decryptChunkFrame(
-                fileId: fixture.fileId, versionId: otherVersionId, index: UInt32(index), isLast: isLast,
-                format: 2, frame: frameData),
+                fileId: fixture.fileId,
+                metadata: NameMetadataDto(name: "vector", mimeType: nil, chunkFormat: 2, versionId: otherVersionId, versionCounter: 1),
+                index: UInt32(index), isLast: isLast, frame: frameData),
             "\(name): frame 0 must be refused under a version id that differs in one bit"
         )
     }
@@ -861,21 +877,22 @@ final class CoreVectorsKATTests: XCTestCase {
     }
 
     func testSharedKeyOpsRoundTrip() throws {
+        // L8 owner-file-key adoption is for foreign (F) item ids only (core 2275): the child is an F id.
         let master = try MasterKeyHandle.fromKeychainBytes(bytes: Data(repeating: 0x40, count: 32))
         let registry = SharedKeyRegistry<FileKeyHandle>()
         let folder = try SharedKeyOps.generateFolderKey(master: master, folderId: "2237c000-0000-4000-8000-000000000001", registry: registry)
         let opened = try SharedKeyOps.openOwnerFolderKey(master: master, folderId: "2237c000-0000-4000-8000-000000000001", wrapped: folder.ownerWrapped, registry: registry)
-        let rows = try SharedKeyOps.wrapChildKeys(master: master, folderId: opened, fileIds: ["2237c000-0000-4000-8000-000000000002"], registry: registry)
+        let rows = try SharedKeyOps.wrapChildKeys(master: master, folderId: opened, fileIds: ["2237c000-0000-8000-8000-000000000002"], registry: registry)
         let loaded = try SharedKeyOps.loadFileKeys(folderId: opened,
             entries: rows + [SharedKeyEntryNative(fileId: "bad", wrapped: Data(), kind: 1)], registry: registry)
-        XCTAssertEqual(loaded.loaded, ["2237c000-0000-4000-8000-000000000002"])
+        XCTAssertEqual(loaded.loaded, ["2237c000-0000-8000-8000-000000000002"])
         XCTAssertEqual(loaded.failed, ["bad"])
-        let derived = try master.deriveFileKey(fileId: Data("2237c000-0000-4000-8000-000000000002".utf8))
+        let derived = try master.deriveFileKey(fileId: Data("2237c000-0000-8000-8000-000000000002".utf8))
         let encrypted = try derived.encryptChunk(plaintext: Data("round trip".utf8))
-        let key = try SharedKeyOps.fileKey(master: master, fileId: "2237c000-0000-4000-8000-000000000002", registry: registry)
+        let key = try SharedKeyOps.fileKey(master: master, fileId: "2237c000-0000-8000-8000-000000000002", registry: registry)
         XCTAssertEqual(try key.decryptChunk(nonce: encrypted.nonce, ciphertext: encrypted.ciphertext), Data("round trip".utf8))
-        let adopted = try SharedKeyOps.adoptWrap(master: master, fileId: "2237c000-0000-4000-8000-000000000002", registry: registry)
-        XCTAssertTrue(SharedKeyOps.openOwnerFileKey(master: master, fileId: "2237c000-0000-4000-8000-000000000002", wrapped: adopted, registry: registry))
+        let adopted = try SharedKeyOps.adoptWrap(master: master, fileId: "2237c000-0000-8000-8000-000000000002", registry: registry)
+        XCTAssertTrue(SharedKeyOps.openOwnerFileKey(master: master, fileId: "2237c000-0000-8000-8000-000000000002", wrapped: adopted, registry: registry))
     }
 
     func testMintLinkMatchesTheVector() throws {
@@ -952,13 +969,15 @@ final class CoreVectorsKATTests: XCTestCase {
             let id = "2237c000-0000-4000-8000-000000000002"
             let key = try tableHeld ? FileKeyHandle.generate() : master.deriveFileKey(fileId: Data(id.utf8))
             if tableHeld { registry.storeFile(id, key) }
-            let name = try key.encryptNameFor(filename: "pinned.txt", mimeType: nil, recordedPin: 2)
-            let pin = try SharedKeyOps.previewChunkFormat(master: master, fileId: id, nameEncrypted: name, registry: registry)
-            XCTAssertEqual(pin, 2)
+            // A v2 name carries its version commitment; core refuses v2 without one.
+            let name = try key.encryptNameForNextVersion(
+                filename: "pinned.txt", mimeType: nil, currentNameEncrypted: nil, versionId: Data(repeating: 0x07, count: 12), versionCounter: 1, extrasJson: nil)
+            let sealed = try SharedKeyOps.previewMetadata(master: master, fileId: id, nameEncrypted: name, registry: registry)
+            XCTAssertEqual(sealed.chunkFormat, 2)
             let legacy = try SharedKeyOps.wire(key.encryptChunk(plaintext: Data("replayed v1".utf8)))
-            let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: id, expectedChunkFormat: pin, registry: registry)
+            let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: id, metadata: sealed, registry: registry)
             XCTAssertThrowsError(try decryptor.pushFrame(frame: legacy), "v2 pin must refuse legacy replay")
-            XCTAssertThrowsError(try SharedKeyOps.previewChunkFormat(master: master, fileId: id, nameEncrypted: "plaintext", registry: registry))
+            XCTAssertThrowsError(try SharedKeyOps.previewMetadata(master: master, fileId: id, nameEncrypted: "plaintext", registry: registry))
         }
     }
 
@@ -966,7 +985,10 @@ final class CoreVectorsKATTests: XCTestCase {
         let v = try Self.vector(Self.loadVectors(), named: "chunk_v2_stream")
         let key = try FileKeyHandle.fromKeyBytes(key: Self.hex(v, "file_key_hex"))
         let decryptor = try ChunkDecryptorHandle.forPushWithFileKeyHandle(
-            fileKey: key, fileId: try Self.str(v, "file_id"), expectedChunkFormat: 2)
+            fileKey: key, fileId: try Self.str(v, "file_id"),
+            metadata: NameMetadataDto(
+                name: "vector", mimeType: nil, chunkFormat: 2,
+                versionId: try Self.hex(v, "version_id_hex"), versionCounter: 1))
         let frames = v["frames"] as! [[String: Any]]
         XCTAssertEqual(frames.count, 3)
         for frame in frames.prefix(2) {
@@ -981,7 +1003,9 @@ final class CoreVectorsKATTests: XCTestCase {
         let key = try FileKeyHandle.generate()
         registry.storeFile("guest", key)
         let frame = try SharedKeyOps.wire(key.encryptChunk(plaintext: Data("guest frame".utf8)))
-        let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: "guest", expectedChunkFormat: 0, registry: registry)
+        let decryptor = try SharedKeyOps.chunkDecryptor(master: master, fileId: "guest",
+            metadata: NameMetadataDto(name: "guest", mimeType: nil, chunkFormat: 0, versionId: nil, versionCounter: nil),
+            registry: registry)
         XCTAssertEqual(try decryptor.pushFrame(frame: frame).data, Data("guest frame".utf8))
     }
 

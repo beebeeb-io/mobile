@@ -13,6 +13,9 @@
  * Every native module is mocked here (isolated-runner rule).
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const store = new Map<string, string>();
 const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
@@ -129,7 +132,7 @@ describe('1594 — X-Beebeeb-Expected-User on authenticated mutations', () => {
       masterKeyHandleId: 1,
       fileId: 'CLIENT-ID',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
     });
     const init = fetchCalls.find((c) => c.url.includes('/api/v1/uploads/init'));
