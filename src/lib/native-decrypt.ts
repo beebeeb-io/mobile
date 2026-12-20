@@ -50,6 +50,7 @@ import {
   getDownloadUrl,
   getToken,
 } from './api';
+import { fetchSealedName } from './sealed-name';
 import { rateLimitedFetch } from './rate-limited-fetch';
 import { recordRuntimeTrace } from './runtime-trace';
 import { createInFlightShare } from './inflight-share';
@@ -90,6 +91,8 @@ export interface PreviewDecryptOptions {
    */
   onStickyProgress?: (event: PreviewLoadProgressEvent) => void;
   onSource?: (source: PreviewDecryptSource) => void;
+  /** Offline copies: the file's sealed name (the pin for v2 frames); set by the offline branch. */
+  nameEncrypted?: string;
 }
 
 export type PreviewDecryptSource = 'cache' | 'joined' | 'decrypted';
@@ -718,6 +721,8 @@ async function decryptToTempFileUnshared(
       // Prefer the chunk metadata captured at download time (exact upload chunk
       // size); fall back to the caller's file-metadata values.
       const meta = offlineManager.getMeta(fileId);
+      // Copies saved before the pin was stored: fetch the sealed name when online, else v1-only.
+      const nameEncrypted = meta?.nameEncrypted ?? await fetchSealedName(fileId);
       return await decryptLocalFileToTempFile(
         fileId,
         fileKey,
@@ -726,7 +731,7 @@ async function decryptToTempFileUnshared(
         meta?.sizeBytes ?? sizeBytes,
         meta?.chunkCount ?? chunkCount,
         meta?.chunkSize,
-        options,
+        { ...options, nameEncrypted },
       );
     } catch (err) {
       if (options.signal?.aborted) throw err;
@@ -1390,6 +1395,7 @@ async function decryptLocalFileLeased(
       });
       const result = await decryptLocalFileNative({
         fileKey: resolvedFileKey,
+        nameEncrypted: options.nameEncrypted,
         inputUri: localEncryptedUri,
         outputUri: outputPath,
         chunkSizeBytes: effectiveChunkSize,

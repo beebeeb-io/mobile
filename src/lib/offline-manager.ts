@@ -20,6 +20,7 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
 import { getDownloadUrl, getToken } from './api';
+import { fetchSealedName } from './sealed-name';
 import { notePlaintextPathCreated } from './plaintext-storage';
 import { recordRuntimeTrace } from './runtime-trace';
 
@@ -50,12 +51,15 @@ interface ManifestEntry {
   sizeBytes?: number;
   chunkCount?: number;
   chunkSize?: number;
+  /** The file's sealed name at save time: the pin its content decrypts under, offline too. */
+  nameEncrypted?: string;
 }
 
 export interface OfflineFileMeta {
   sizeBytes?: number;
   chunkCount?: number;
   chunkSize?: number;
+  nameEncrypted?: string;
 }
 
 function headerInt(headers: Record<string, string> | undefined, key: string): number | undefined {
@@ -173,7 +177,7 @@ class OfflineManager {
   getMeta(fileId: string): OfflineFileMeta | undefined {
     const entry = this.manifest.get(fileId);
     if (!entry) return undefined;
-    return { sizeBytes: entry.sizeBytes, chunkCount: entry.chunkCount, chunkSize: entry.chunkSize };
+    return { sizeBytes: entry.sizeBytes, chunkCount: entry.chunkCount, chunkSize: entry.chunkSize, nameEncrypted: entry.nameEncrypted };
   }
 
   /** Aggregate status across a set of file ids (for a folder row, 0794). */
@@ -345,6 +349,8 @@ class OfflineManager {
       // Capture the chunk metadata from the response headers so the local copy
       // can be decrypted later with no network (0803).
       const headers = result.headers as Record<string, string> | undefined;
+      // Best effort: without it the copy opens as v1 only (a v2 copy is fetched again on the next online open).
+      const nameEncrypted = await fetchSealedName(fileId);
       this.manifest.set(fileId, {
         fileId,
         fileName,
@@ -352,6 +358,7 @@ class OfflineManager {
         sizeBytes: headerInt(headers, 'X-Original-Size'),
         chunkCount: headerInt(headers, 'X-Chunk-Count'),
         chunkSize: headerInt(headers, 'X-Chunk-Size'),
+        nameEncrypted,
       });
       this.status.set(fileId, { state: 'available', progress: 1 });
       await this.persistFiles();

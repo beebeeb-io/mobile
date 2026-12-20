@@ -669,6 +669,29 @@ export async function handleDecryptChunk(
 }
 
 /**
+ * Decrypt one content frame (`nonce || ciphertext || tag`) of a file through core's pinned reader:
+ * the file's own sealed name (`nameEncrypted`) gives the chunk format, version id and commitment,
+ * so a v2 file opens. Use for file CONTENT; `handleDecryptChunk` stays for key wraps and other
+ * non-content AEAD. A native build without the pinned function (iOS today) falls back to the raw
+ * chunk read, which opens v1 only.
+ */
+export async function handleDecryptChunkPinned(
+  handleId: number,
+  fileId: string,
+  nameEncrypted: string,
+  index: number,
+  isLast: boolean,
+  frame: Uint8Array,
+): Promise<Uint8Array> {
+  if (typeof BeebeebCryptoModule.handleDecryptChunkPinned !== 'function') {
+    return handleDecryptChunk(handleId, fileId, frame.slice(0, 12), frame.slice(12))
+  }
+  return coerceBytes(
+    await BeebeebCryptoModule.handleDecryptChunkPinned(handleId, fileId, nameEncrypted, index, isLast, frame),
+  )
+}
+
+/**
  * Encrypt file metadata using the master key handle.
  */
 export async function handleEncryptMetadata(
@@ -2172,6 +2195,8 @@ export const decryptLocalFileNative:
       originalSize: number
       requestId: string
       fileId?: string
+      /** The file's sealed name: gives the pin so v2 frames open through core's reader. */
+      nameEncrypted?: string
       signal?: AbortSignal
     }) => Promise<{ outputPath: string; outputUri: string; plaintextSize: number; chunksDecrypted: number }>)
   | undefined =

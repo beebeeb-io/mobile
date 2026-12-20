@@ -144,6 +144,8 @@ export interface BackupProgress {
 export interface BackupEncryption {
   encryptChunkFn: (fileId: string, plaintext: Uint8Array) => Promise<EncryptedData>;
   decryptChunkFn: (fileId: string, nonce: Uint8Array, ciphertext: Uint8Array) => Promise<Uint8Array>;
+  /** File content frame through the pinned reader (opens v2); used with the row's sealed name. */
+  decryptContentFrameFn?: (fileId: string, nameEncrypted: string, index: number, isLast: boolean, frame: Uint8Array) => Promise<Uint8Array>;
   encryptMetadataFn: (fileId: string, metadata: string) => Promise<EncryptedData>;
   decryptMetadataFn: (fileId: string, nonce: Uint8Array, ciphertext: Uint8Array) => Promise<string>;
   /** Crypto context `sealRenameName`: seals a file name carrying the version commitment of the row's current name. */
@@ -1501,7 +1503,11 @@ async function decryptDownloadedText(entry: FileEntry): Promise<string> {
       const encryptedChunkSize = NONCE_LENGTH + chunkPlaintextSize + GCM_TAG_LENGTH;
       const nonce = encrypted.slice(offset, offset + NONCE_LENGTH);
       const ciphertext = encrypted.slice(offset + NONCE_LENGTH, offset + encryptedChunkSize);
-      parts.push(await enc.decryptChunkFn(entry.id, nonce, ciphertext));
+      parts.push(
+        enc.decryptContentFrameFn && entry.name_encrypted
+          ? await enc.decryptContentFrameFn(entry.id, entry.name_encrypted, i, isLast, encrypted.slice(offset, offset + encryptedChunkSize))
+          : await enc.decryptChunkFn(entry.id, nonce, ciphertext),
+      );
       offset += encryptedChunkSize;
     }
 
