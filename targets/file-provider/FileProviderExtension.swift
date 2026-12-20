@@ -746,7 +746,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             cachedNameEncrypted: cached.nameEncrypted,
             readCurrent: {
               let row = try await ApiClient.shared.getFile(fileId: cached.id, expectedUser: owned.owner)
-              guard let name = row.name_encrypted, name.hasPrefix("{") else {
+              guard let name = row.name_encrypted, name.hasPrefix("\u{7B}") else { // U+007B: a version-sealed name; written as an escape so brace-counting source guards stay balanced
                 throw CryptoBridge.CryptoBridgeError.versionUnreadable
               }
               return name

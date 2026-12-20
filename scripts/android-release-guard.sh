@@ -50,7 +50,7 @@ ANDROID_VERIFIED_FILES="
 android/src/main/java/uniffi/beebeeb_uniffi/beebeeb_uniffi.kt 0e76812e30cdb9e51431b3d68bf71b282d50115dae6369b8e62ab4c639784b52
 android/src/main/jniLibs/arm64-v8a/libbeebeeb_uniffi.so c807fdde8ed9b6bc97d17400949b206d8054e8f2956f42f69d98ea59146b9b97
 android/src/main/jniLibs/x86_64/libbeebeeb_uniffi.so 949564f3d515e8a854947d8f573aa5e9b06c1437a36230997f52febdb696fc95
-android/src/main/java/expo/modules/beebeebcrypto/BeebeebCryptoModule.kt 2330e75d74ac8512579a44259020b53b1159c173d918babc0b8b0f70242b3bdf
+android/src/main/java/expo/modules/beebeebcrypto/BeebeebCryptoModule.kt adef2ca5b60fa3da2885c94ec65734d91f14c2fbd8048b98b3157b5bd949b00f
 android/src/main/java/expo/modules/beebeebcrypto/VideoStreamer.kt e51bc23e5ecf28001dc19e3ef358bdec821fe63970d2f6745276a61b57f71cf5
 android/src/main/java/expo/modules/beebeebcrypto/VideoChunkMath.kt b20937abdbe00416f22845bf5c6ce6894e860bdfba3342bea77d86093ba2edf3
 android/src/main/java/expo/modules/beebeebcrypto/PreviewDownloadProgress.kt ab17d5fe4c1e58700609db24998ea41ed9828601b0ad46c116d11b6db627b8dd
@@ -58,7 +58,7 @@ android/src/main/java/expo/modules/beebeebcrypto/SharedKeyOps.kt 8701b3d6b07a5bc
 android/src/main/java/expo/modules/beebeebcrypto/SharedKeyRegistry.kt 714b8dfea48a7960784ce0cfec5ee68866163321a462945288ca39d699515427
 android/src/main/java/expo/modules/beebeebcrypto/BeebeebCryptoHandleRegistry.kt 6534d83e1d453ac26a72139e208fa4ea823236f187ade8739ca3d8aa31e69c4b
 android/src/main/java/expo/modules/beebeebcrypto/NativeManualUploader.kt 98d785cdf7da7195f81ab046d11d538ab9d26aa05d10e76961dc8113b903968c
-android/src/main/java/expo/modules/beebeebcrypto/VersionSealBridge.kt 18621e2b2cefc8af8bfd562095530e26579fbc2697000565607d886681ebc060
+android/src/main/java/expo/modules/beebeebcrypto/VersionSealBridge.kt 92973472310997d9e3d491eb838fcb4cc3efa751126aa34d4608a346efc7c897
 "
 # ----------------------------------------------------------------------------------------------------------
 
