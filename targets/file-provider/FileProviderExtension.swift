@@ -1247,7 +1247,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
   }
 
   /// A dead-end refusal that carries its reason, so Files shows text next to the Error badge.
-  static func refusal(_ message: String) -> NSError {
+  static func refusal(_ message: String) -> Error {
     NSFileProviderError(.cannotSynchronize, userInfo: [NSLocalizedDescriptionKey: message])
   }
 
