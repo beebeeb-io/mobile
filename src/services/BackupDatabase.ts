@@ -1003,6 +1003,33 @@ export async function getBackupMediaFlags(remoteFileIds: string[]): Promise<Map<
 }
 
 /**
+ * fix-all 2026-12-14 — when the photo behind a backup upload was taken, by
+ * REMOTE file id. Ids this table does not hold (or holds without a date) are
+ * absent from the result. Read-only, by id: called for the handful of files a
+ * sync op just named, so it must not read the whole table as
+ * `getRemoteCreatedAtMap` does.
+ */
+export async function getBackupCaptureDates(remoteFileIds: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (remoteFileIds.length === 0) return out;
+  const db = await getDb();
+  for (let i = 0; i < remoteFileIds.length; i += SQL_IN_CHUNK) {
+    const batch = remoteFileIds.slice(i, i + SQL_IN_CHUNK);
+    if (batch.length === 0) continue;
+    const placeholders = batch.map(() => '?').join(',');
+    const rows = await db.getAllAsync<{ remote_file_id: string; created_at: string | null }>(
+      `SELECT remote_file_id, created_at FROM backup_assets
+        WHERE remote_file_id IN (${placeholders}) AND created_at IS NOT NULL`,
+      batch,
+    );
+    for (const row of rows) {
+      if (row.created_at) out.set(row.remote_file_id, row.created_at);
+    }
+  }
+  return out;
+}
+
+/**
  * Build a map from remote_file_id → local_asset_id for all uploaded/orphaned
  * backup assets. Used by the Photos grid to resolve camera-roll thumbnails.
  */

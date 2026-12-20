@@ -136,6 +136,9 @@ public enum PlaintextStorageProtection {
             kind: .file, contains: "decrypted file names and mime types"),
       Entry(url: docs.appendingPathComponent("beebeeb-file-index-cache-v1.json", isDirectory: false),
             kind: .file, contains: "file index rows (names still ciphertext)"),
+      // Task ir-17 — the same index rows, stored in parts of at most 8 MB.
+      Entry(url: docs.appendingPathComponent("beebeeb-file-index-cache-v2", isDirectory: true),
+            kind: .directory, contains: "file index rows in parts (names still ciphertext)"),
       Entry(url: docs.appendingPathComponent("local-id-map.json", isDirectory: false),
             kind: .file, contains: "fileId to PHAsset localIdentifier map"),
       Entry(url: docs.appendingPathComponent("thumbnail_queue.sqlite", isDirectory: false),

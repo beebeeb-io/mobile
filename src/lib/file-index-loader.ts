@@ -92,6 +92,7 @@ import {
   type AccountEpoch,
 } from './account-epoch';
 import { classifyOwnUploads } from './upload-classification';
+import { LARGE_VAULT_ROWS, VAULT_TOO_LARGE, VAULT_TOO_LARGE_MESSAGE } from './vault-size';
 
 /** At most one /files/index request starts per window, unless forced. */
 export const FILE_INDEX_REVALIDATE_MS = 5 * 60_000;
@@ -140,6 +141,12 @@ interface LoaderDeps {
   classifyLocally?: (fileIds: string[]) => Promise<Map<string, boolean>>;
   now: () => number;
   revalidateMs: number;
+  /**
+   * fix-all 2026-12-14: how many rows the vault is known to have (the on-disk
+   * mirror's count), or null when nobody knows. Above `LARGE_VAULT_ROWS` the
+   * whole index is not asked for.
+   */
+  knownVaultRows?: () => number | null;
   /** Cache persistence is an optimization. A stuck filesystem bridge must
    *  not hold a screen open forever before or after the network request. */
   cacheOperationDeadlineMs?: number;
@@ -231,9 +238,29 @@ function isUnclassifiedFile(row: FileEntry): boolean {
   return !row.is_folder && typeof row.is_media !== 'boolean';
 }
 
+/**
+ * The whole index was refused because the vault is above `LARGE_VAULT_ROWS`.
+ * Shaped like the ApiError the transport throws for the same reason (status 0,
+ * code `vault_too_large`), so `friendlyError` and callers treat both alike.
+ */
+export class VaultTooLargeError extends Error {
+  readonly status = 0;
+  readonly code = VAULT_TOO_LARGE;
+  constructor() {
+    super(VAULT_TOO_LARGE_MESSAGE);
+    this.name = 'VaultTooLargeError';
+  }
+}
+
+export function isVaultTooLargeError(err: unknown): boolean {
+  return (err as { code?: unknown } | null)?.code === VAULT_TOO_LARGE;
+}
+
 export function createFileIndexLoader(deps: LoaderDeps) {
   let inFlight: InFlight | null = null;
   let last: LastCheck | null = null;
+  /** The account epoch a whole-index read was refused under: not asked again in that session. */
+  let tooLargeUnder: AccountEpoch | null = null;
   const cacheOperationDeadlineMs = deps.cacheOperationDeadlineMs ?? DEFAULT_CACHE_OPERATION_DEADLINE_MS;
 
   async function loadCacheBestEffort(): Promise<CachedFileIndex | null> {
@@ -377,9 +404,23 @@ export function createFileIndexLoader(deps: LoaderDeps) {
     return { files: cached?.files ?? null, hash: cached?.hash ?? null, source: 'network' };
   }
 
+  /** True when the vault is known to be above the line: no request is made. */
+  function knownTooLarge(epoch: Epoch): boolean {
+    if (tooLargeUnder && sameAccountEpoch(tooLargeUnder, epoch.account)) return true;
+    let rows: number | null = null;
+    try {
+      rows = deps.knownVaultRows ? deps.knownVaultRows() : null;
+    } catch {
+      rows = null;
+    }
+    return rows !== null && rows > LARGE_VAULT_ROWS;
+  }
+
   async function load(options: FileIndexLoadOptions = {}): Promise<FileIndexLoadResult> {
     const epoch = epochNow();
     dropOtherEpochWindow(epoch);
+    if (tooLargeUnder && !sameAccountEpoch(tooLargeUnder, epoch.account)) tooLargeUnder = null;
+    if (knownTooLarge(epoch)) throw new VaultTooLargeError();
     const joined = joinable(epoch);
     if (joined) return joined;
     const preloaded = usablePreloaded(epoch, options.cached, options.cachedEpoch);
@@ -409,9 +450,15 @@ export function createFileIndexLoader(deps: LoaderDeps) {
   function start(epoch: Epoch, preloaded: CachedFileIndex | null | undefined): Promise<FileIndexLoadResult> {
     const joined = joinable(epoch);
     if (joined) return joined;
-    const promise = revalidate(epoch, preloaded).finally(() => {
-      if (inFlight?.promise === promise) inFlight = null;
-    });
+    const promise = revalidate(epoch, preloaded)
+      .catch((err) => {
+        // The server's answer said so: remember it for this session.
+        if (isVaultTooLargeError(err)) tooLargeUnder = epoch.account;
+        throw err;
+      })
+      .finally(() => {
+        if (inFlight?.promise === promise) inFlight = null;
+      });
     inFlight = { epoch, promise };
     return promise;
   }
@@ -421,6 +468,7 @@ export function createFileIndexLoader(deps: LoaderDeps) {
   function reset(): void {
     inFlight = null;
     last = null;
+    tooLargeUnder = null;
   }
 
   /** Test hook: what the loader holds in memory right now. */
@@ -435,7 +483,18 @@ export function createFileIndexLoader(deps: LoaderDeps) {
   return { load, reset, inspect };
 }
 
+let vaultRowsProbe: (() => number | null) | null = null;
+
+/**
+ * Installed by the app shell (media-library-app.ts): the row count of the
+ * on-disk vault mirror. Kept as a setter so this module imports no SQLite.
+ */
+export function setKnownVaultRowsProbe(probe: (() => number | null) | null): void {
+  vaultRowsProbe = probe;
+}
+
 const defaultLoader = createFileIndexLoader({
+  knownVaultRows: () => (vaultRowsProbe ? vaultRowsProbe() : null),
   fetchIndex: (hash) => getFileIndex(hash),
   loadCache: loadCachedFileIndex,
   saveCache: (hash, files, storedAt, scope) => saveCachedFileIndex(hash, files, storedAt, undefined, scope),

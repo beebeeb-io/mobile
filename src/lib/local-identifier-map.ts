@@ -19,11 +19,18 @@
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
+import { accountEpoch, isCurrentAccountEpoch, type AccountEpoch } from './account-epoch';
 import { fetchPhotoBackupIdentifierMap, photoBackupClearAssociation } from './api';
 import { notePlaintextPathCreated } from './plaintext-storage';
-import { invalidateCachedThumbnail } from './thumbnail-cache';
+import { readBoundedCacheFile } from './bounded-read';
+import {
+  filterIdsWithCachedThumbnails,
+  invalidateCachedThumbnail,
+  invalidateCachedThumbnails,
+} from './thumbnail-cache';
 import { invalidateInMemoryThumbCache } from './thumbnail';
 import { onAssociationCleared } from './thumbnail-events';
+import { failureBackoffMs } from './failure-backoff';
 
 let ThumbnailServiceNative: {
   setLocalIdentifierMap?: (map: Record<string, string>) => Promise<void>;
@@ -69,6 +76,20 @@ interface PersistedMap {
 let inMemoryMap: Record<string, string> = {};
 let isReady = false;
 let inflightFetch: Promise<void> | null = null;
+
+// fixall C2 (2026-12-14): iOS 262 asked for the map three times in five
+// seconds (app start, the Photos tab, a second mount) while every answer was
+// cut off mid-body. After a failed refresh no request starts before
+// `refreshNotBefore`: 30 s, doubling per consecutive failure up to 5 minutes,
+// never shorter than a 429's Retry-After. The map already loaded keeps
+// answering. A success, and sign-out, end the wait.
+export const IDENTIFIER_MAP_FAILURE_BACKOFF_MS = 30_000;
+export const IDENTIFIER_MAP_FAILURE_BACKOFF_MAX_MS = 5 * 60_000;
+let refreshFailures = 0;
+let refreshNotBefore = 0;
+/** Bumped at sign-out, so a refresh that settles after it leaves no backoff
+ *  behind for the next account. */
+let refreshGeneration = 0;
 
 /** Quick synchronous lookup once the map has been hydrated. */
 export function getLocalIdentifier(fileId: string): string | null {
@@ -120,9 +141,16 @@ export async function initLocalIdentifierMap(): Promise<void> {
  */
 export async function refreshLocalIdentifierMap(): Promise<void> {
   if (inflightFetch) return inflightFetch;
+  if (Date.now() < refreshNotBefore) return;
+  const generation = refreshGeneration;
   inflightFetch = (async () => {
+    const epoch = accountEpoch();
     try {
       const next = await fetchPhotoBackupIdentifierMap();
+      if (generation === refreshGeneration) {
+        refreshFailures = 0;
+        refreshNotBefore = 0;
+      }
       // Files that are NEWLY PhotoKit-backed (weren't in the map before, are
       // now) probably have a poisoned encrypted-blob cache from before the
       // PhotoKit short-circuit landed. Drop those cache entries so the
@@ -136,24 +164,79 @@ export async function refreshLocalIdentifierMap(): Promise<void> {
       // Drop both the on-disk cache AND the in-memory map so the next
       // render re-stats and pulls from PhotoKit.
       for (const id of newlyKnown) invalidateInMemoryThumbCache(id);
-      void Promise.all(newlyKnown.map((id) => invalidateCachedThumbnail(id))).catch(
-        (err) => console.warn('[local-identifier-map] cache invalidation failed', err),
-      );
+      // ir-13 — after sign-in every server id is "new"; only ids the thumbnail
+      // index holds a variant for have anything to delete (none right after
+      // the sign-out purge), and the bulk call runs in bounded chunks.
+      void filterIdsWithCachedThumbnails(newlyKnown)
+        .then((cached) => invalidateCachedThumbnails(cached))
+        .catch((err) => console.warn('[local-identifier-map] cache invalidation failed', err));
       if (ThumbnailServiceNative?.setLocalIdentifierMap) {
         await ThumbnailServiceNative.setLocalIdentifierMap(next).catch((err) => {
           console.warn('[local-identifier-map] native sync failed', err);
         });
       }
     } catch (err) {
-      // Network failure — leave the disk cache (or empty map) in place. The
-      // photo grid will fall through to the encrypted-blob path for any
-      // unknown file_id, which is the correct behaviour.
+      // Network failure or a response cut mid-body — keep the disk cache and
+      // add what this device's own backup database knows, so the PhotoKit
+      // shortcut does not depend on this one request. A file_id neither
+      // source knows falls through to the encrypted-blob path.
       console.warn('[local-identifier-map] refresh failed', err);
+      if (generation === refreshGeneration) {
+        refreshFailures += 1;
+        refreshNotBefore =
+          Date.now() +
+          failureBackoffMs(refreshFailures, err, {
+            baseMs: IDENTIFIER_MAP_FAILURE_BACKOFF_MS,
+            maxMs: IDENTIFIER_MAP_FAILURE_BACKOFF_MAX_MS,
+          });
+      }
+      await seedFromLocalBackupDatabase(epoch);
     } finally {
       inflightFetch = null;
     }
   })();
   return inflightFetch;
+}
+
+/**
+ * One delayed retry of the local fallback (fixall M4 review): at cold launch
+ * the backup database cannot be opened until the manifest open gate is
+ * registered, so `getRemoteToLocalMap` can throw while the identifiers GET
+ * fails at the same moment, and nothing else would ask again until the next
+ * unlock or launch. Exactly one timer at a time, and the retry itself never
+ * schedules another: no loop. A later failed refresh may arm it again.
+ */
+export const LOCAL_FALLBACK_RETRY_MS = 20_000;
+let localFallbackRetry: ReturnType<typeof setTimeout> | null = null;
+
+function cancelLocalFallbackRetry(): void {
+  if (localFallbackRetry !== null) {
+    clearTimeout(localFallbackRetry);
+    localFallbackRetry = null;
+  }
+}
+
+/**
+ * The fallback for a failed server fetch: `backup_assets` holds file id →
+ * PHAsset identifier for everything this device backed up. Nothing is written
+ * if the account changed while the database was read. An unreadable database
+ * arms the single delayed retry above (`mayRetry`).
+ */
+async function seedFromLocalBackupDatabase(epoch: AccountEpoch, mayRetry = true): Promise<void> {
+  try {
+    const { getRemoteToLocalMap } = await import('../services/BackupDatabase');
+    const local = await getRemoteToLocalMap();
+    if (local.size === 0 || !isCurrentAccountEpoch(epoch)) return;
+    await seedLocalIdentifierMap(Object.fromEntries(local));
+  } catch (err) {
+    console.warn('[local-identifier-map] local fallback failed', err);
+    if (mayRetry && localFallbackRetry === null && isCurrentAccountEpoch(epoch)) {
+      localFallbackRetry = setTimeout(() => {
+        localFallbackRetry = null;
+        if (isCurrentAccountEpoch(epoch)) void seedFromLocalBackupDatabase(epoch, false);
+      }, LOCAL_FALLBACK_RETRY_MS);
+    }
+  }
 }
 
 /**
@@ -231,8 +314,12 @@ export async function removeLocalIdentifier(fileId: string): Promise<void> {
  * Clear the map (sign-out hygiene).
  */
 export async function clearLocalIdentifierMap(): Promise<void> {
+  cancelLocalFallbackRetry();
   inMemoryMap = {};
   isReady = false;
+  refreshGeneration += 1;
+  refreshFailures = 0;
+  refreshNotBefore = 0;
   try {
     await FileSystem.deleteAsync(STORAGE_FILE, { idempotent: true });
   } catch {
@@ -245,9 +332,8 @@ export async function clearLocalIdentifierMap(): Promise<void> {
 
 async function loadFromDisk(): Promise<void> {
   try {
-    const info = await FileSystem.getInfoAsync(STORAGE_FILE);
-    if (!info.exists) return;
-    const raw = await FileSystem.readAsStringAsync(STORAGE_FILE);
+    const raw = await readBoundedCacheFile(STORAGE_FILE); // ir-16: over-limit file is deleted, read as empty
+    if (raw === null) return;
     const parsed = JSON.parse(raw) as PersistedMap;
     if (parsed && typeof parsed === 'object' && parsed.identifiers && typeof parsed.identifiers === 'object') {
       inMemoryMap = parsed.identifiers;

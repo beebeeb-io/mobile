@@ -34,6 +34,13 @@ import { accountEpoch, isCurrentAccountEpoch } from './account-epoch';
 import { syncDecryptedEntriesToFileProvider } from './file-provider-mount';
 import { getDeviceId } from './device-identity';
 import { settleWithDeadline } from './fetch-deadline';
+import {
+  MemoryTreeStore,
+  MirrorTreeStore,
+  type SyncMirror,
+  type SyncTreeStore,
+} from './sync-tree-store';
+import { SnapshotWalkCancelledError, walkSnapshotIntoMirror } from './snapshot-walk';
 
 const LAST_SEQ_KEY = 'bb_sync_last_seq';
 const PENDING_OPS_KEY = 'bb_sync_pending_ops';
@@ -52,6 +59,14 @@ const RECONNECT_JITTER = 0.2;
 // the iOS File Provider cache) after remote ops. A burst of ops (e.g. catch-up
 // after reconnect, or a multi-file web trash) collapses into one disk write.
 const CACHE_PERSIST_DEBOUNCE_MS = 800;
+/**
+ * fix-all 2026-12-14: a folder with more children than this is not written to
+ * the File Provider whole when files were only added to it or updated in it;
+ * just those files are. A camera-roll backup adds a file every second to a
+ * folder of thousands, and the whole folder was read, parsed and written on
+ * the JS thread after every burst (a third of the thread, in the real test).
+ */
+export const LARGE_FOLDER_CHILDREN = 500;
 
 // Replaying a large missed-op window must give native input and timers a turn.
 // Per-op work is intentionally silent; the settled tree is published once.
@@ -102,8 +117,10 @@ export interface PendingOp {
 }
 
 interface SyncEvent {
-  type: 'snapshot' | 'ready' | 'op' | 'status' | 'error' | 'caught-up';
+  type: 'snapshot' | 'ready' | 'op' | 'status' | 'error' | 'caught-up' | 'progress';
   status?: ConnectionStatus;
+  /** For `progress`: rows of the first tree read stored so far (on-disk mirror only). */
+  rows?: number;
   error?: Error;
   op?: SyncOp;
   /** For a trash/delete op: the affected file ids — the SUBTREE (node +
@@ -351,8 +368,31 @@ export function reconnectDelayMs(attempts: number, random: () => number = Math.r
  *   await c.start()        // boot: snapshot or catch-up + open stream
  *   c.stop()               // close stream, keep last_seq in storage
  */
+export interface SyncClientOptions {
+  /**
+   * The on-disk tree (vault-mirror.ts). With it the client keeps no tree in
+   * the JS heap: it reads the snapshot in pages straight into the mirror,
+   * continues a cut read where it stopped, and starts the next launch from the
+   * mirror instead of a new snapshot. Without it (web, tests of the original
+   * path, a device whose database would not open) the tree is a Map and the
+   * snapshot is one response.
+   */
+  mirror?: SyncMirror | null;
+  /** Test seam: the wait between tries of a snapshot page. */
+  sleep?: (ms: number) => Promise<void>;
+  /**
+   * Called for every remote op the client applied (stream, catch-up or
+   * replay), in order, after the tree holds its result. Other stores that are
+   * kept current from ops hang here (the Photos listing). Must not throw.
+   */
+  onRemoteOp?: (op: SyncOp) => void;
+}
+
 export class SyncClient {
-  private tree = new Map<string, SyncNode>();
+  private readonly mirror: SyncMirror | null;
+  /** The Map behind `tree` when there is no mirror (the cache write-through walks it). */
+  private readonly memoryTree: MemoryTreeStore | null;
+  private readonly tree: SyncTreeStore;
   private lastSeq = 0;
   private pendingOps: PendingOp[] = [];
   private deviceId = '';
@@ -390,6 +430,9 @@ export class SyncClient {
   // changed so we can signal exactly those File Provider enumerators.
   private cachePersistTimer: ReturnType<typeof setTimeout> | null = null;
   private dirtyParents = new Set<string | null>();
+  // Mirrored tree only: folders that, since the last write-through, only had
+  // files created or updated in them (nothing left them), with those files.
+  private grownParents = new Map<string | null, Set<string>>();
   // Task 1959 round 2: the account this client's tree belongs to. SyncProvider
   // creates the client after sign-in (setToken moved the epoch) and stops it
   // when `user` goes null, which is AFTER logout() -> clearToken() cleared the
@@ -399,6 +442,34 @@ export class SyncClient {
   // Task 1959 round 3: the index-cache write scope (this epoch + the cache
   // generation), captured with it. Every write-through writes under it.
   private readonly cacheWriteScope = fileIndexCacheWriteScope();
+  /** Rows of the first tree read stored so far (mirror only); 0 when none is running. */
+  private walkRows = 0;
+
+  private readonly walkSleep: (ms: number) => Promise<void>;
+  private readonly onRemoteOp: ((op: SyncOp) => void) | null;
+
+  constructor(options: SyncClientOptions = {}) {
+    this.walkSleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.onRemoteOp = options.onRemoteOp ?? null;
+    this.mirror = options.mirror ?? null;
+    if (this.mirror) {
+      this.memoryTree = null;
+      this.tree = new MirrorTreeStore(this.mirror);
+    } else {
+      this.memoryTree = new MemoryTreeStore();
+      this.tree = this.memoryTree;
+    }
+  }
+
+  /** True when the tree lives on disk (reads are queries; nothing is held in memory). */
+  isMirrored(): boolean {
+    return this.mirror !== null;
+  }
+
+  /** Rows of the first tree read stored so far; 0 when none is running. */
+  getWalkRows(): number {
+    return this.walkRows;
+  }
 
   getStatus(): ConnectionStatus {
     return this.status;
@@ -412,18 +483,32 @@ export class SyncClient {
     return this.tree.get(id);
   }
 
+  /**
+   * Every node. On a mirrored tree this reads the whole vault into memory:
+   * ask a narrower question (`getChildren`, `getFolderNodes`,
+   * `forEachNodeBatch`, `getNodeCount`) wherever one will do.
+   */
   getAllNodes(): SyncNode[] {
-    return Array.from(this.tree.values());
+    return this.tree.all();
   }
 
   /** Children of a folder. `null`/`undefined` returns root nodes. */
   getChildren(parentId: string | null | undefined): SyncNode[] {
-    const target = parentId ?? null;
-    const out: SyncNode[] = [];
-    for (const node of this.tree.values()) {
-      if ((node.parent_id ?? null) === target) out.push(node);
-    }
-    return out;
+    return this.tree.childrenOf(parentId ?? null);
+  }
+
+  /** Every folder that is not trashed (the folder skeleton, no files). */
+  getFolderNodes(): SyncNode[] {
+    return this.tree.folders();
+  }
+
+  getNodeCount(): number {
+    return this.tree.size();
+  }
+
+  /** Visit every node, `batchSize` at a time; return `false` from `visit` to stop. */
+  forEachNodeBatch(batchSize: number, visit: (nodes: SyncNode[]) => boolean | void): void {
+    this.tree.forEachBatch(batchSize, visit);
   }
 
   /**
@@ -433,31 +518,7 @@ export class SyncClient {
    * and by the recursive cascade-apply below. Cycle-safe via a visited set.
    */
   collectSubtreeIds(rootIds: string[]): string[] {
-    const childrenByParent = new Map<string | null, string[]>();
-    for (const node of this.tree.values()) {
-      const p = node.parent_id ?? null;
-      const list = childrenByParent.get(p);
-      if (list) list.push(node.id);
-      else childrenByParent.set(p, [node.id]);
-    }
-    const result = new Set<string>();
-    const stack: string[] = [];
-    for (const id of rootIds) {
-      if (!result.has(id)) {
-        result.add(id);
-        stack.push(id);
-      }
-    }
-    while (stack.length > 0) {
-      const cur = stack.pop()!;
-      for (const childId of childrenByParent.get(cur) ?? []) {
-        if (!result.has(childId)) {
-          result.add(childId);
-          stack.push(childId);
-        }
-      }
-    }
-    return [...result];
+    return this.tree.subtreeIds(rootIds);
   }
 
   /** Ids a trash/delete op removes from the live view: the SUBTREE for a 0816
@@ -554,7 +615,11 @@ export class SyncClient {
       this.lastSeq = await loadLastSeq();
       this.pendingOps = await loadPendingOps();
 
-      if (this.lastSeq === 0) {
+      if (this.mirror) {
+        // The tree is on disk: continue from it (or from the read that was
+        // filling it) instead of asking for the whole tree in one response.
+        if (!(await this.startFromMirror(this.mirror))) return;
+      } else if (this.lastSeq === 0) {
         // Fresh device — load full snapshot.
         const snap = await getSnapshot();
         this.applySnapshot(snap);
@@ -597,7 +662,7 @@ export class SyncClient {
               if (!needsSnapshot && opTargetsNodeMissingFromTree(op, this.tree)) needsSnapshot = true;
             });
             if (!replay.completed) return;
-            await saveLastSeq(this.lastSeq);
+            await this.persistSeq();
 
             // A fallback snapshot publishes the final tree itself. The replay's
             // delete ids still need one delivery so derived stores are purged.
@@ -622,7 +687,7 @@ export class SyncClient {
 
       this.startupComplete = true;
       this.scheduleLiveness();
-      if (this.dirtyParents.size > 0) this.scheduleCachePersist();
+      if (this.hasDirtyFolders()) this.scheduleCachePersist();
       // The provider's original start promise may already have rejected.
       this.emit({ type: 'ready' });
       void this.openStream();
@@ -671,7 +736,7 @@ export class SyncClient {
       this.cachePersistTimer = null;
       // Flush any pending write-through so a stop right after a remote trash
       // doesn't leave the on-disk index stale for the next cold launch.
-      if (this.dirtyParents.size > 0) void this.persistCacheNow();
+      if (this.hasDirtyFolders()) void this.persistCacheNow();
     }
     if (this.eventSource) {
       const prev = this.eventSource;
@@ -691,6 +756,194 @@ export class SyncClient {
     this.scheduleCachePersist();
     void saveLastSeq(this.lastSeq);
     this.emit({ type: 'snapshot' });
+  }
+
+  /**
+   * The cursor, made durable. The Keychain copy is what the original path
+   * reads at launch; a mirrored tree carries its own copy, written after the
+   * rows it describes (a crash in between replays a few ops, which is safe;
+   * the other order would lose them).
+   */
+  private async persistSeq(): Promise<void> {
+    if (this.mirror) {
+      try {
+        this.mirror.setTreeSeq(this.lastSeq);
+      } catch {
+        // The mirror was closed (sign-out) or failed: the next start reads what it holds.
+      }
+    }
+    await saveLastSeq(this.lastSeq);
+  }
+
+  /**
+   * Boot on the on-disk tree. Returns false when the client was stopped on the way.
+   *
+   *   - A complete tree: it is the base, at its own cursor. Replay the ops
+   *     recorded since. No snapshot.
+   *   - No tree, or a first read that did not finish: read (or continue
+   *     reading) the snapshot in pages into the mirror, then replay the ops
+   *     recorded while that ran.
+   */
+  private async startFromMirror(mirror: SyncMirror): Promise<boolean> {
+    const state = mirror.treeState();
+    if (state.complete) {
+      this.lastSeq = state.seq;
+      const ops = await getSyncOps(this.lastSeq);
+      const replay = await this.replayRemoteOps(ops, false);
+      if (!replay.completed) return false;
+      await this.persistSeq();
+      this.emit({
+        type: 'caught-up',
+        treeChanged: replay.treeChanged,
+        deletedIds: replay.deletedIds.length > 0 ? replay.deletedIds : undefined,
+      });
+      return true;
+    }
+    return this.walkSnapshot(mirror);
+  }
+
+  /** Read the whole tree into the mirror in pages; see snapshot-walk.ts. */
+  private async walkSnapshot(mirror: SyncMirror): Promise<boolean> {
+    const startedAt = Date.now();
+    this.walkRows = mirror.treeState().walk?.rows ?? 0;
+    let result;
+    try {
+      result = await walkSnapshotIntoMirror({
+        mirror,
+        now: () => Date.now(),
+        sleep: this.walkSleep,
+        // The mirror is this account's: it closes at sign-out, which is what ends the walk.
+        isCancelled: () => this.destroyed || mirror.isClosed(),
+        onPage: (walk) => {
+          this.walkRows = walk.rows;
+          this.emit({ type: 'progress', rows: walk.rows });
+        },
+      });
+    } catch (err) {
+      if (err instanceof SnapshotWalkCancelledError && this.destroyed) return false;
+      throw err;
+    } finally {
+      this.walkRows = 0;
+    }
+    this.lastSeq = result.seq;
+    await saveLastSeq(this.lastSeq);
+    syncTraceSink?.('sync.snapshot_walk', {
+      rows: result.rows,
+      pages: result.pages,
+      resumed: result.resumed,
+      retries: result.retries,
+      ms: Date.now() - startedAt,
+    });
+    this.dirtyParents.add(null);
+    this.emit({ type: 'snapshot' });
+    if (this.destroyed) return false;
+    // Rows changed while the pages were read arrive as ops above the walk's heads.
+    const ops = await getSyncOps(this.lastSeq);
+    const replay = await this.replayRemoteOps(ops, false);
+    if (!replay.completed) return false;
+    await this.persistSeq();
+    if (replay.treeChanged || replay.deletedIds.length > 0) {
+      this.emit({
+        type: 'caught-up',
+        treeChanged: replay.treeChanged,
+        deletedIds: replay.deletedIds.length > 0 ? replay.deletedIds : undefined,
+      });
+    }
+    return true;
+  }
+
+  /**
+   * A `file_restore` named a node the mirrored tree does not hold. One file or
+   * folder is fetched and put back. A cascade restore (a folder with its
+   * contents) cannot be rebuilt from one row: the tree is marked incomplete, so
+   * the next start reads it again; until then the folder shows from the server
+   * listing like any folder the tree does not know.
+   */
+  private noteRestoreOfUnknownNode(id: string, cascade: boolean): void {
+    const mirror = this.mirror;
+    if (!mirror) return;
+    void (async () => {
+      try {
+        const node = await mirror.fetchNode(id);
+        if (this.destroyed || mirror.isClosed()) return;
+        if (node) {
+          this.tree.set(node.id, node);
+          this.dirtyParents.add(node.parent_id ?? null);
+          this.scheduleCachePersist();
+          this.emit({ type: 'op' });
+        }
+        if (cascade) mirror.invalidateTree();
+      } catch {
+        // Could not fetch it now: read the tree again at the next start.
+        try {
+          mirror.invalidateTree();
+        } catch {
+          // closed
+        }
+      }
+    })();
+  }
+
+  /**
+   * Write-through for a mirrored tree. The rows are already on disk; what is
+   * left is the cursor and, on iOS, the File Provider's copy of what changed:
+   *
+   *   - a folder something may have LEFT (`parents`): its complete live child
+   *     set, with pruning;
+   *   - a folder that only GREW (`grown`: files created or updated in it):
+   *     the same when it is small; when it is large, only those files, added
+   *     or rewritten in place, nothing pruned.
+   */
+  private async persistFromMirror(
+    mirror: SyncMirror,
+    seq: number,
+    parents: Set<string | null>,
+    grown: Map<string | null, Set<string>> = new Map(),
+  ): Promise<void> {
+    let entries: FileEntry[] = [];
+    let added: FileEntry[] = [];
+    let pruneParents: (string | null)[] = [];
+    try {
+      mirror.setTreeSeq(seq);
+      if (Platform.OS !== 'ios') return;
+      for (const [parent, ids] of grown) {
+        if (parents.has(parent)) continue; // written whole below
+        if (!mirror.hasMoreChildrenThan(parent, LARGE_FOLDER_CHILDREN)) {
+          parents.add(parent);
+          continue;
+        }
+        if (parent !== null && mirror.isTrashedOrUnderTrashed(parent)) continue;
+        for (const id of ids) {
+          const node = mirror.getNode(id);
+          // Gone or moved since: the op that did that marked its folders for a whole write.
+          if (node && !node.is_trashed && (node.parent_id ?? null) === parent) added.push(syncNodeToFileEntry(node));
+        }
+      }
+      for (const parent of parents) {
+        // Everything under a trashed folder is gone from the live view.
+        if (parent !== null && mirror.isTrashedOrUnderTrashed(parent)) continue;
+        for (const node of mirror.childrenOf(parent)) {
+          if (!node.is_trashed) entries.push(syncNodeToFileEntry(node));
+        }
+      }
+      if (parents.size > 0) pruneParents = [...parents, ...mirror.trashedFolderIds()];
+    } catch {
+      // The mirror was closed under us (sign-out): nothing of this account is written.
+      return;
+    }
+    if (!isCurrentAccountEpoch(this.accountEpoch)) return;
+    try {
+      if (parents.size > 0) {
+        await syncDecryptedEntriesToFileProvider(entries, {}, null, { prune: true, pruneParents });
+      }
+      if (added.length > 0 && isCurrentAccountEpoch(this.accountEpoch)) {
+        await syncDecryptedEntriesToFileProvider(added, {}, null, { prune: false });
+      }
+    } catch {
+      // best-effort; the next folder enumeration reconciles
+    }
+    entries = [];
+    added = [];
   }
 
   /**
@@ -936,7 +1189,7 @@ export class SyncClient {
             replayingBufferedOps = [];
           }
           if (this.destroyed) return false;
-          await saveLastSeq(this.lastSeq);
+          await this.persistSeq();
         } while (this.catchUpStreamOps?.length);
         this.emit({
           type: 'caught-up',
@@ -1056,7 +1309,7 @@ export class SyncClient {
     if (this.destroyed || !treeChanged) return;
     // All operations in this publication share one durable cursor write. A
     // crash before it settles merely causes idempotent replay on next launch.
-    await saveLastSeq(this.lastSeq);
+    await this.persistSeq();
     if (this.destroyed) return;
     this.emit({
       type: 'caught-up',
@@ -1122,8 +1375,9 @@ export class SyncClient {
         if (suppressEcho) {
           // Tree already reflects the change locally — only update seq.
           this.lastSeq = op.seq_id;
-          if (persistCursor) await saveLastSeq(this.lastSeq);
-          for (const parent of this.affectedParentsForOp(op.op_type, op.payload) ?? [null]) this.dirtyParents.add(parent);
+          this.observeRemoteOp(op);
+          if (persistCursor) await this.persistSeq();
+          this.markFoldersDirty(op.op_type, op.payload, this.affectedParentsForOp(op.op_type, op.payload));
           this.scheduleCachePersist();
           if (publish) this.emit({ type: 'op', op });
           return [];
@@ -1140,14 +1394,63 @@ export class SyncClient {
     // the descendant rows) so the dispatcher can invalidate every store.
     const deletedIds = this.deletedIdsForOp(op.op_type, op.payload);
 
+    // A restore of a node the on-disk tree never held (it was already in the
+    // Trash when the tree was read): the op carries no row to put back.
+    const restoresUnknown =
+      this.mirror !== null && op.op_type === 'file_restore' && typeof op.payload?.id === 'string'
+        && !this.tree.has(op.payload.id as string);
+
     this.applyOpToTree(op.op_type, op.payload);
     this.lastSeq = op.seq_id;
-    if (persistCursor) await saveLastSeq(this.lastSeq);
+    this.observeRemoteOp(op);
+    if (persistCursor) await this.persistSeq();
     if (publish) this.emit({ type: 'op', op, deletedIds: deletedIds.length > 0 ? deletedIds : undefined });
+    if (restoresUnknown) this.noteRestoreOfUnknownNode(op.payload.id as string, op.payload.cascade === true);
 
-    for (const parent of affectedParents ?? [null]) this.dirtyParents.add(parent);
+    this.markFoldersDirty(op.op_type, op.payload, affectedParents);
     this.scheduleCachePersist();
     return deletedIds;
+  }
+
+  private hasDirtyFolders(): boolean {
+    return this.dirtyParents.size > 0 || this.grownParents.size > 0;
+  }
+
+  /**
+   * Note which folders the write-through has to bring to the File Provider.
+   * A create or an update only adds or rewrites one row of its folder; on a
+   * mirrored tree that row is remembered, so a large folder is not written
+   * whole for it. Anything else (a move, a rename, a trash, a delete) can take
+   * a row out of a folder: that folder is written whole, with pruning.
+   */
+  private markFoldersDirty(
+    opType: string,
+    payload: Record<string, unknown>,
+    affectedParents: Set<string | null> | null,
+  ): void {
+    const id = typeof payload.id === 'string' ? payload.id : null;
+    const grows = this.mirror !== null && id !== null && (opType === 'file_create' || opType === 'file_update');
+    for (const parent of affectedParents ?? [null]) {
+      if (!grows || id === null) {
+        this.dirtyParents.add(parent);
+        continue;
+      }
+      let ids = this.grownParents.get(parent);
+      if (!ids) {
+        ids = new Set<string>();
+        this.grownParents.set(parent, ids);
+      }
+      ids.add(id);
+    }
+  }
+
+  private observeRemoteOp(op: SyncOp): void {
+    if (!this.onRemoteOp) return;
+    try {
+      this.onRemoteOp(op);
+    } catch (err) {
+      console.error('[SyncClient] remote-op observer error:', err);
+    }
   }
 
   /**
@@ -1221,10 +1524,17 @@ export class SyncClient {
     const seq = this.lastSeq;
     const parents = this.dirtyParents;
     this.dirtyParents = new Set<string | null>();
-    if (parents.size === 0) return;
+    const grown = this.grownParents;
+    this.grownParents = new Map<string | null, Set<string>>();
+    if (parents.size === 0 && grown.size === 0) return;
     // Task 1959 round 2: signed out (or switched) since this client started:
     // the next account's cache and File Provider are not ours to write.
     if (!isCurrentAccountEpoch(this.accountEpoch)) return;
+
+    if (this.mirror) {
+      await this.persistFromMirror(this.mirror, seq, parents, grown);
+      return;
+    }
 
     // Trashed-ancestor closure: the set of node ids that are themselves trashed
     // OR live under a folder that is trashed. The server has no recursive trash
@@ -1238,7 +1548,7 @@ export class SyncClient {
 
     // Live view = nodes not in the trashed-ancestor closure.
     const liveNodes: SyncNode[] = [];
-    for (const node of this.tree.values()) {
+    for (const node of this.tree.all()) {
       if (!closure.has(node.id)) liveNodes.push(node);
     }
 
@@ -1329,7 +1639,7 @@ export class SyncClient {
       return result;
     };
 
-    for (const node of this.tree.values()) {
+    for (const node of this.tree.all()) {
       if (node.is_trashed && node.is_folder) trashedFolderIds.add(node.id);
       if (isTrashedOrUnderTrashed(node.id)) closure.add(node.id);
     }
@@ -1403,10 +1713,7 @@ export class SyncClient {
         // whole subtree, so descendants don't linger "live" in the in-memory
         // tree (which previously left stale rows under a web-deleted folder).
         const ids = payload.cascade === true ? this.collectSubtreeIds([id]) : [id];
-        for (const nid of ids) {
-          const existing = this.tree.get(nid);
-          if (existing) this.tree.set(nid, { ...existing, is_trashed: true });
-        }
+        this.tree.setTrashed(ids, true);
         break;
       }
       case 'file_restore': {
@@ -1414,10 +1721,7 @@ export class SyncClient {
         if (!id) return;
         // Symmetric with cascade trash: un-trash the subtree for a cascade op.
         const ids = payload.cascade === true ? this.collectSubtreeIds([id]) : [id];
-        for (const nid of ids) {
-          const existing = this.tree.get(nid);
-          if (existing) this.tree.set(nid, { ...existing, is_trashed: false });
-        }
+        this.tree.setTrashed(ids, false);
         break;
       }
       case 'file_delete': {
@@ -1425,7 +1729,7 @@ export class SyncClient {
         if (!id) return;
         // Cascade-tagged folder delete removes the whole subtree from the tree.
         const ids = payload.cascade === true ? this.collectSubtreeIds([id]) : [id];
-        for (const nid of ids) this.tree.delete(nid);
+        this.tree.deleteMany(ids);
         break;
       }
       case 'share_create':
@@ -1731,7 +2035,7 @@ function notifyPreferenceUpdate(payload: Record<string, unknown>): void {
  */
 function opTargetsNodeMissingFromTree(
   op: SyncOp,
-  tree: ReadonlyMap<string, SyncNode>,
+  tree: { has(id: string): boolean },
 ): boolean {
   switch (op.op_type) {
     case 'file_update':
