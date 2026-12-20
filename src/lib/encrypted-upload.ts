@@ -33,7 +33,7 @@ import {
   clearUploadResumeState,
 } from './api'
 import type { FileEntry, UploadProgress } from './api'
-import { versionSealExtras, type FileMetadataExtras } from './encrypted-metadata'
+import type { FileMetadataExtras } from './encrypted-metadata'
 import { isMedia } from './media'
 
 export interface EncryptedUploadOptions {
@@ -288,7 +288,7 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
   // Expo types: size is on FileInfo when { size: true } is passed
   const plaintextSize: number = (info as FileSystem.FileInfo & { size?: number }).size ?? 0
 
-  // The name, mime and the scanner's OCR extras are sealed together by the versioned encryptor (task 12).
+  // The versioned encryptor seals the name and mime (task 12).
 
   // ── 2. Stream: read one negotiated chunk, encrypt it, hand back to uploader
   //
@@ -324,7 +324,8 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
     name,
     mime: mimeType ?? null,
     currentNameEncrypted: v2InitNameEncrypted ?? null,
-    extras: versionSealExtras(metadataExtras),
+    // The scanner's OCR extras (metadataExtras) are NOT sealed: core's encryptNameForNextVersion takes no extras, and the native
+    // uploadEncryptorSealName takes exactly 3 arguments. Carrying the OCR note needs a core change; until then it is dropped here.
   }
 
   // MIME type is now encrypted inside name_encrypted — never sent in plaintext.

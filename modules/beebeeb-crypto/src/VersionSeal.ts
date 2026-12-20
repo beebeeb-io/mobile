@@ -75,12 +75,9 @@ export async function uploadEncryptorSealName(
   encryptorId: string,
   newName: string,
   mime: string | null,
-  extras?: Record<string, unknown>,
+  // Accepted so callers compile, never sent: the native function takes exactly 3 arguments and Expo rejects more.
+  _extras?: Record<string, unknown>,
 ): Promise<string> {
-  // The extras argument is only sent when there is something to seal, so a name-only seal keeps its 3-argument call.
-  if (extras && Object.keys(extras).length > 0) {
-    return native('uploadEncryptorSealName')(encryptorId, newName, mime, extras)
-  }
   return native('uploadEncryptorSealName')(encryptorId, newName, mime)
 }
 
