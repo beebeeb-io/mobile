@@ -17,15 +17,13 @@ import okhttp3.Request as HttpRequest
 import okio.BufferedSink
 import okhttp3.Response
 import org.json.JSONObject
-import uniffi.beebeeb_uniffi.ChunkEncryptorHandle
 import uniffi.beebeeb_uniffi.ChunkPlanResult
-import uniffi.beebeeb_uniffi.MasterKeyHandle
 import uniffi.beebeeb_uniffi.planChunks
 
 /**
  * Kotlin port of iOS `NativeManualUploader.swift` (task 1683c). Encrypts a
- * file straight from disk with the shared beebeeb-core
- * `ChunkEncryptorHandle.fromFile` and PUTs each `nonce || ciphertext || tag`
+ * file straight from disk with the version-commitment encryptor opened by
+ * `openUploadEncryptor` (key-based `fromFileWithFileKey`: frame 0 first, then the rest) and PUTs each `nonce || ciphertext || tag`
  * frame to the storage-v2 upload session — the same streaming primitive the
  * backup engine uses. The JS side keeps the protocol bookkeeping (session
  * init, resume state, complete, encrypted-name patch); this class only does
@@ -68,7 +66,8 @@ internal object NativeManualUploader {
   private const val FRAME_OVERHEAD_BYTES = 28L
 
   class Request(
-    val masterKey: MasterKeyHandle,
+    /** An open [VersionEncryptorRegistry] entry of the file-reading kind. */
+    val encryptorId: String,
     val fileId: String,
     val inputPath: String,
     val apiUrl: String,
@@ -96,14 +95,16 @@ internal object NativeManualUploader {
   fun plan(fileSizeBytes: ULong): ChunkPlanResult = planChunks(fileSizeBytes, CHUNK_PROFILE)
 
   fun upload(req: Request, progress: NativeUploadProgress): Map<String, Any?> {
-    val encryptor = ChunkEncryptorHandle.fromFile(
-      masterKey = req.masterKey,
-      fileId = req.fileId,
-      inputPath = req.inputPath,
-      profile = CHUNK_PROFILE,
-    )
-    encryptor.use { enc ->
-      val plan = enc.chunkPlan()
+    val enc = try {
+      VersionEncryptorRegistry.shared.entry(req.encryptorId).also {
+        if (!it.readsFile) throw VersionSealException("encryptor does not read a file")
+      }
+    } catch (e: Exception) {
+      throw NativeUploadException.envelope(0, "encryptor_required", e.message ?: "encryptor required")
+    }
+    // The registry owns the encryptor; JS releases it (releaseUploadEncryptor) on success, failure and abort.
+    run {
+      val plan = object { val chunkSizeBytes = enc.chunkSizeBytes; val chunkCount = enc.chunkCount }
       if (plan.chunkSizeBytes != req.chunkSizeBytes || plan.chunkCount != req.chunkCount) {
         throw NativeUploadException.envelope(
           0,
@@ -121,11 +122,13 @@ internal object NativeManualUploader {
       var cryptoPlainBytes = 0L
       var cryptoElapsedNs = 0L
       var cryptoRate: Double? = null
+      // Frame 0 was written at open (it fixed the version); it goes first, then the rest.
+      var frameZero: uniffi.beebeeb_uniffi.EncryptedChunkDto? = enc.takeFrameZero()
 
       while (true) {
         if (progress.isCancelled) throw NativeUploadException.cancelled()
         val startedAt = System.nanoTime()
-        val chunk = enc.nextChunk() ?: break
+        val chunk = frameZero?.also { frameZero = null } ?: enc.nextChunk() ?: break
         if (chunk.index.toLong() < req.startChunkIndex.toLong()) {
           // Resume: these frames are already on the server. The encryptor has
           // to walk them anyway so `finish()` can run its integrity guard.

@@ -331,11 +331,15 @@ class BeebeebCryptoModule : Module() {
     fun number(key: String): Double? = (params[key] as? Number)?.toDouble()
     fun requiredString(key: String): String = params[key] as? String ?: throw missing
     val handleId = number("handleId")?.toInt() ?: throw missing
+    // No uncommitted v2 write: the frames come from an open version-commitment encryptor.
+    val encryptorId = (params["encryptorId"] as? String)?.takeIf { it.isNotEmpty() }
+      ?: throw NativeUploadException.envelope(
+        0, "encryptor_required", "uploadChunksNative needs an encryptorId from openUploadEncryptor")
     val chunkSizeBytes = number("chunkSizeBytes") ?: throw missing
     val chunkCount = number("chunkCount") ?: throw missing
     val startChunkIndex = (number("startChunkIndex") ?: 0.0).coerceAtLeast(0.0)
     return NativeManualUploader.Request(
-      masterKey = handles.get(handleId),
+      encryptorId = encryptorId.also { handles.get(handleId) },
       fileId = requiredString("fileId"),
       inputPath = filePathFromUri(requiredString("inputUri")),
       apiUrl = requiredString("apiUrl"),
@@ -860,6 +864,7 @@ class BeebeebCryptoModule : Module() {
 
     AsyncFunction("releaseHandle") { handleId: Int ->
       handles.release(handleId)
+      VersionEncryptorRegistry.shared.releaseAll()
     }
 
     AsyncFunction("handleComputeRecoveryCheck") { handleId: Int ->
@@ -980,7 +985,7 @@ class BeebeebCryptoModule : Module() {
     AsyncFunction("folderLinkRecoverKc") { masterId: Int, folderId: Int, wrapped: ByteArray, shareId: String ->
       SharedKeyOps.recoverKc(sharedMaster(masterId), folderId, wrapped, shareId)
     }
-    AsyncFunction("sharedKeysClear") { sharedKeys.clear() }
+    AsyncFunction("sharedKeysClear") { sharedKeys.clear(); VersionEncryptorRegistry.shared.releaseAll() }
 
     // ─────────────────────────────── keychain / vault ────────────────────────
 
@@ -1038,6 +1043,7 @@ class BeebeebCryptoModule : Module() {
       vault.destroyBiometricKey()
       vault.deleteAllKeyBlobs()
       handles.clear()
+      VersionEncryptorRegistry.shared.releaseAll()
       policyPrefs().edit().remove("keyLabel").apply()
       true
     }
@@ -1307,6 +1313,29 @@ class BeebeebCryptoModule : Module() {
     // the file, encrypting it with the core streaming encryptor and PUTting
     // the frames with byte-level progress. See NativeManualUploader.
 
+    // ── Version-commitment bridge (cvc 28; VersionSealBridge.kt) ───────────
+    AsyncFunction("sealRenameName") { handleId: Int, fileId: String, currentNameEncrypted: String, newName: String, mime: String? ->
+      VersionSealBridge.sealRenameName(handles.get(handleId), fileId, currentNameEncrypted, newName, mime)
+    }
+    AsyncFunction("sealThumbnail") { handleId: Int, fileId: String, nameEncrypted: String, plaintext: ByteArray ->
+      VersionSealBridge.sealThumbnail(handles.get(handleId), fileId, nameEncrypted, plaintext)
+    }
+    AsyncFunction("openUploadEncryptor") { handleId: Int, args: Map<String, Any?> ->
+      VersionSealBridge.open(handles.get(handleId), args)
+    }
+    AsyncFunction("uploadEncryptorPushChunk") { encryptorId: String, plaintext: ByteArray ->
+      VersionSealBridge.pushChunk(encryptorId, plaintext)
+    }
+    AsyncFunction("uploadEncryptorSealName") { encryptorId: String, newName: String, mime: String? ->
+      VersionSealBridge.sealName(encryptorId, newName, mime)
+    }
+    AsyncFunction("uploadEncryptorFinish") { encryptorId: String ->
+      VersionSealBridge.finish(encryptorId)
+    }
+    AsyncFunction("releaseUploadEncryptor") { encryptorId: String ->
+      VersionSealBridge.release(encryptorId)
+    }
+
     Function("planUploadChunksNative") { fileSizeBytes: Double ->
       val plan = NativeManualUploader.plan(fileSizeBytes.coerceAtLeast(0.0).toLong().toULong())
       mapOf(
@@ -1531,6 +1560,7 @@ class BeebeebCryptoModule : Module() {
 
     OnDestroy {
       handles.clear()
+      VersionEncryptorRegistry.shared.releaseAll()
       scope.cancel()
     }
   }
