@@ -22,6 +22,10 @@ final class ApiClient {
     // and baseUrl moved to the shared Keychain (task 0447).
   }
 
+  /// Capability header (not a provenance one): this client writes names that carry their version.
+  static let capabilitiesHeader = "X-Beebeeb-Capabilities"
+  static let versionMetadataCapability = "version-metadata-v1"
+
   // MARK: - Configuration
 
   var baseUrl: URL {
@@ -200,6 +204,7 @@ final class ApiClient {
     chunkSizeBytes: Int,
     chunkCount: Int,
     isReplacement: Bool,
+    versionMetadataEncrypted: String,
     expectedUser: String?
   ) async throws -> UploadV2InitResponse {
     var request = try authedRequest(
@@ -208,6 +213,7 @@ final class ApiClient {
       expectedUser: expectedUser
     )
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue(Self.versionMetadataCapability, forHTTPHeaderField: Self.capabilitiesHeader)
 
     var body: [String: Any] = [
       "file_id": fileId.lowercased(),
@@ -217,6 +223,7 @@ final class ApiClient {
       "profile": "mobile",
       "chunk_size_bytes": chunkSizeBytes,
       "chunk_count": chunkCount,
+      "version_metadata_encrypted": versionMetadataEncrypted,
     ]
     body["mime_type"] = mimeType ?? NSNull()
     body["parent_id"] = parentId ?? NSNull()
@@ -278,11 +285,20 @@ final class ApiClient {
 
   /// Finalize a v2 chunked upload. Server verifies all chunks are present,
   /// updates the file row, and returns the canonical file metadata.
-  func completeUploadV2(uploadSessionId: String, expectedUser: String?) async throws -> UploadCompleteResponseDto {
+  func completeUploadV2(
+    uploadSessionId: String,
+    nameEncrypted: String,
+    versionMetadataEncrypted: String,
+    expectedUser: String?
+  ) async throws -> UploadCompleteResponseDto {
     let url = baseUrl.appendingPathComponent("/api/v1/uploads/\(uploadSessionId)/complete")
     var request = try authedRequest(url: url, method: "POST", expectedUser: expectedUser)
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = Data("{}".utf8)
+    request.setValue(Self.versionMetadataCapability, forHTTPHeaderField: Self.capabilitiesHeader)
+    request.httpBody = try JSONSerialization.data(withJSONObject: [
+      "name_encrypted": nameEncrypted,
+      "version_metadata_encrypted": versionMetadataEncrypted,
+    ], options: [])
 
     let (data, response) = try await session.data(for: request)
     let status = responseStatus(response)
@@ -306,7 +322,11 @@ final class ApiClient {
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
     var body: [String: Any] = [:]
-    if let nameEncrypted { body["name_encrypted"] = nameEncrypted }
+    if let nameEncrypted {
+      body["name_encrypted"] = nameEncrypted
+      // A name that carries its version: the server needs to know this client does.
+      request.setValue(Self.versionMetadataCapability, forHTTPHeaderField: Self.capabilitiesHeader)
+    }
     if let parentId {
       body["parent_id"] = parentId
     } else {
