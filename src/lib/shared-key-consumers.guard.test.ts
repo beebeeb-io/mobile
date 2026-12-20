@@ -69,6 +69,16 @@ test('android_offline_decrypt_uses_an_opaque_file_handle', () => {
   expect(chunks).toContain('fileKey: FileKeyHandle')
   expect(chunks).toContain('fileKey.decryptChunk')
 })
+test('android_content_reads_go_through_the_pinned_reader', () => {
+  const chunks = read(kotlin).split('private fun decryptLocalFileChunks')[1]?.split('private fun ')[0] ?? ''
+  expect(chunks).toContain('ChunkDecryptorHandle.forPushWithFileKeyHandle(fileKey, fileId, metadata)')
+  expect(chunks).toContain('PinnedFrames.decryptWindows')
+  const video = read('android/src/main/java/expo/modules/beebeebcrypto/VideoStreamer.kt')
+  expect(video).toContain('PinnedFrames.decryptStreamChunk')
+  expect(video.includes('fileKey!!.decryptChunk(')).toBe(false)
+  expect(read('android/src/main/java/expo/modules/beebeebcrypto/PinnedFrames.kt')).toContain('key.decryptChunkFrame(fileId, metadata')
+  expect(read(kotlin)).toContain('AsyncFunction("handleDecryptChunkPinned")')
+})
 
 // F1: ported from rv-mobile236's native-source probe. Real crypto is in the iOS KAT.
 test('preview_core_finish_precedes_plaintext_promotion', () => {
