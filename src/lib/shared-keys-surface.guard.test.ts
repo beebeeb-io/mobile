@@ -99,8 +99,8 @@ for (const [path, fn] of [['ios/SharedKeyOps.swift', 'func'], ['android/src/main
     expect(source).not.toMatch(new RegExp(`${fn} unwrap\\(`))
   })
 }
-test('core_pin_and_fixtures_are_the_exact_L8_merge', () => {
-  expect(readFileSync(resolve(root, 'modules/beebeeb-crypto/CORE_REV'), 'utf8').trim()).toBe('3689306f42c333f969596fe8736901600a913625')
+test('core_pin_and_fixtures_are_the_exact_cvc_mobile_merge', () => {
+  expect(readFileSync(resolve(root, 'modules/beebeeb-crypto/CORE_REV'), 'utf8').trim()).toBe('aceab719e0bec150c9aa018724f3778bd1908b43')
   const { createHash } = require('node:crypto')
   // iOS bundle at core 3689306; the Android bundle carries the same bytes since cvc task 08.
   const bundles: [string, string][] = [
