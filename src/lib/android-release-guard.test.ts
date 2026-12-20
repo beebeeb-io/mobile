@@ -152,6 +152,7 @@ describe('android-release-guard.sh (task 1943 M1 / S6, D15 amendment 2026-10-30)
       `${KT}/SharedKeyRegistry.kt`,
       `${KT}/BeebeebCryptoHandleRegistry.kt`,
       `${KT}/NativeManualUploader.kt`,
+      `${KT}/VersionSealBridge.kt`,
     ]) {
       expect(rels).toContain(required);
     }
