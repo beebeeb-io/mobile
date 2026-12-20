@@ -100,10 +100,15 @@ for (const [path, fn] of [['ios/SharedKeyOps.swift', 'func'], ['android/src/main
   })
 }
 test('core_pin_and_fixtures_are_the_exact_L8_merge', () => {
-  expect(readFileSync(resolve(root, 'modules/beebeeb-crypto/CORE_REV'), 'utf8').trim()).toBe('c08defc70c35428926be6784d18ff091be6d004c')
+  expect(readFileSync(resolve(root, 'modules/beebeeb-crypto/CORE_REV'), 'utf8').trim()).toBe('3689306f42c333f969596fe8736901600a913625')
   const { createHash } = require('node:crypto')
-  for (const path of ['targets/native-tests/Vectors/core-vectors.json', 'modules/beebeeb-crypto/android/src/androidTest/assets/core-vectors.json'])
-    expect(createHash('sha256').update(readFileSync(resolve(root,path))).digest('hex')).toBe('11f7522056d0c12eff92d2f37a5fa6975ce460cf36899e3a6a92f3455a4d754a')
+  // iOS bundle at core 3689306; the Android bundle stays at c08defc7 until the Android core bump (cvc task 08).
+  const bundles: [string, string][] = [
+    ['targets/native-tests/Vectors/core-vectors.json', 'c55d9464b8dd5226a2a5f3af4891c2da4a2e101694033e7f9ee5e84b1488a584'],
+    ['modules/beebeeb-crypto/android/src/androidTest/assets/core-vectors.json', '11f7522056d0c12eff92d2f37a5fa6975ce460cf36899e3a6a92f3455a4d754a'],
+  ]
+  for (const [path, sha] of bundles)
+    expect(createHash('sha256').update(readFileSync(resolve(root,path))).digest('hex')).toBe(sha)
 })
 
 // L7d / P2-2: the custody marker lives in no-backup storage the cache clear and the sign-out sweep never touch.

@@ -2139,13 +2139,15 @@ export async function getBackupProgress(): Promise<NativeBackupProgress> {
  *   body       — nonce(12) || ciphertext || tag(16) per chunk, concatenated
  *   chunkSize  — plaintext bytes per chunk (last is remainder)
  *   outputPath — absolute device filesystem path; Rust appends, returns bytes
+ *   fileId, nameEncrypted — the file's own sealed name: core binds frames to the file id and
+ *                the version metadata decrypted from it (v2 opens only as its commitment names)
  */
 export const decryptContiguousToFile:
-  | ((fileKey: Uint8Array, body: Uint8Array, chunkSize: number, outputPath: string) => Promise<number>)
+  | ((fileKey: Uint8Array, body: Uint8Array, chunkSize: number, outputPath: string, fileId: string, nameEncrypted: string) => Promise<number>)
   | undefined =
   typeof BeebeebCryptoModule.decryptContiguousToFile === 'function'
-    ? (fileKey, body, chunkSize, outputPath) =>
-        BeebeebCryptoModule.decryptContiguousToFile(fileKey, body, chunkSize, outputPath) as Promise<number>
+    ? (fileKey, body, chunkSize, outputPath, fileId, nameEncrypted) =>
+        BeebeebCryptoModule.decryptContiguousToFile(fileKey, body, chunkSize, outputPath, fileId, nameEncrypted) as Promise<number>
     : undefined
 
 /**
@@ -2599,6 +2601,8 @@ export interface NativeUploadChunksParams {
   chunkSizeBytes: number
   chunkCount: number
   startChunkIndex: number
+  /** Id of the encryptor that wrote the upload's sealed name; used from wave 3, no behaviour now. */
+  encryptorId?: string
 }
 
 export interface NativeUploadChunksResult {

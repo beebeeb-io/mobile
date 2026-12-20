@@ -62,6 +62,8 @@ interface DecryptToFileNative {
     body: Uint8Array,
     chunkSize: number,
     outputPath: string,
+    fileId: string,
+    nameEncrypted: string,
   ): Promise<number>;
 }
 
@@ -136,12 +138,17 @@ const GCM_TAG_LENGTH = 16;
  *                    per chunk, concatenated in upload order.
  * @param chunkSize   Plaintext bytes per chunk. The last chunk may be smaller.
  * @param outputPath  Absolute path on the device filesystem to write to.
+ * @param sealed      The file's own id and sealed name (`name_encrypted`). Core opens frames
+ *                    with the metadata decrypted from that name; without it the batched path
+ *                    refuses (throws `DecryptToFileUnavailableError`) and the caller falls back
+ *                    to the per-chunk loop. A record is never built by hand.
  */
 export async function decryptChunksToFile(
   fileKey: Uint8Array,
   body: Uint8Array,
   chunkSize: number,
   outputPath: string,
+  sealed?: { fileId: string; nameEncrypted: string },
 ): Promise<number> {
   const m = nativeBridge();
   if (typeof m.decryptContiguousToFile !== 'function') {
@@ -160,7 +167,10 @@ export async function decryptChunksToFile(
       `decryptChunksToFile: chunkSize must be a positive integer, got ${chunkSize}`,
     );
   }
-  return m.decryptContiguousToFile(fileKey, body, chunkSize, outputPath);
+  if (!sealed || !sealed.nameEncrypted) {
+    throw new DecryptToFileUnavailableError();
+  }
+  return m.decryptContiguousToFile(fileKey, body, chunkSize, outputPath, sealed.fileId, sealed.nameEncrypted);
 }
 
 // ---------------------------------------------------------------------------

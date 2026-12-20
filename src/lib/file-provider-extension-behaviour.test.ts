@@ -219,8 +219,8 @@ final class ChunkDecryptorHandle {
   static var failFinish = false
   private let key: FileKeyHandle
   init(key: FileKeyHandle) { self.key = key }
-  static func forPush(masterKey: MasterKeyHandle, fileId: String, expectedChunkFormat: UInt8) throws -> ChunkDecryptorHandle {
-    formats.append(expectedChunkFormat)
+  static func forPush(masterKey: MasterKeyHandle, fileId: String, metadata: NameMetadataDto) throws -> ChunkDecryptorHandle {
+    formats.append(metadata.chunkFormat)
     return ChunkDecryptorHandle(key: FileKeyHandle(key: Data(SHA256.hash(data: masterKey.key + Data(fileId.utf8)))))
   }
   func pushFrame(frame: Data) throws -> DecryptedChunkDto {
