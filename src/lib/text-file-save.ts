@@ -85,6 +85,9 @@ export interface SaveTextFileVersionParams {
   fileId: string
   /** The (already E2E-encrypted) name JSON to send — reused byte-for-byte, never re-derived here. Callers choose the existing name (plain save) or a freshly re-encrypted "Keep both" name. */
   nameEncrypted: string
+  /** The plaintext name and mime the new version seals (task 12); wave 4's editor save passes them. */
+  name?: string
+  mimeType?: string | null
   parentId?: string
   isMedia?: boolean
   text: string
@@ -139,10 +142,11 @@ function uploadText(
   bytes: Uint8Array,
   onProgress: (p: UploadProgress) => void,
 ): Promise<FileEntry> {
+  // A protected save seals the new name itself: without the plaintext name nothing is sent.
+  if (!params.name) return Promise.reject(new Error('A text save needs the file name to seal. Nothing was sent.'))
   return uploadEncryptedChunked({
     fileId: params.fileId,
-    nameEncrypted: params.nameEncrypted,
-    v2InitNameEncrypted: params.nameEncrypted,
+    version: { name: params.name, mime: params.mimeType ?? null, currentNameEncrypted: params.nameEncrypted },
     parentId: params.parentId,
     isMedia: params.isMedia ?? false,
     plaintextSizeBytes: bytes.byteLength,
@@ -155,12 +159,10 @@ function uploadText(
     // default), which iOS may defer at its own discretion — on device that
     // left the Save spinner running with the file stuck mid-upload.
     foregroundTransfer: true,
-    readEncryptedChunk: async (index, chunkSizeBytes, effectiveFileId) => {
+    readPlainChunk: async (index, chunkSizeBytes) => {
       const start = index * chunkSizeBytes
       const end = Math.min(bytes.byteLength, start + chunkSizeBytes)
-      const slice = start >= bytes.byteLength ? new Uint8Array(0) : bytes.slice(start, end)
-      const enc = await params.encryptChunkFn(effectiveFileId, slice)
-      return combineNonceCiphertext(enc)
+      return start >= bytes.byteLength ? new Uint8Array(0) : bytes.slice(start, end)
     },
   })
 }

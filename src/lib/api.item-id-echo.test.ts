@@ -16,6 +16,9 @@
  * Isolated per bun:test-per-file semantics (mobile CLAUDE.md, "Tests").
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const store = new Map<string, string>()
 const fetchCalls: Array<{ url: string; init: RequestInit }> = []
@@ -134,9 +137,9 @@ describe('A7 — a create whose answer echoes another id is aborted', () => {
 
     const err = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     }).catch((e) => e)
 
     expect(err).toBeInstanceOf(ServerChangedItemIdError)
@@ -155,7 +158,7 @@ describe('A7 — a create whose answer echoes another id is aborted', () => {
       masterKeyHandleId: 1,
       fileId: CLIENT_ID,
       inputUri: 'file:///cache/a.bin',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 100,
     }).catch((e) => e)
 
@@ -174,9 +177,9 @@ describe('A7 — a create whose answer echoes another id is aborted', () => {
 
     const err = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     }).catch((e) => e)
 
     expect(err).toBeInstanceOf(ServerChangedItemIdError)
@@ -196,9 +199,9 @@ describe('A7b — a new-file v2 init carries the id this client minted', () => {
 
     const result = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })
 
     const initCalls = fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))
@@ -209,7 +212,7 @@ describe('A7b — a new-file v2 init carries the id this client minted', () => {
 })
 
 describe('A7c — persisted sessions', () => {
-  test('a legacy session with no self-minted marker is abandoned, then restarted under the client id', async () => {
+  test('a stored session for another id is dropped locally (not abandoned), then restarted under the client id', async () => {
     const legacyFileId = 'server-chosen-id'
     store.set('beebeeb_upload_resume_rk', JSON.stringify({
       protocol: 'v2',
@@ -224,7 +227,6 @@ describe('A7c — persisted sessions', () => {
       // no selfMinted marker — pre-update state
     }))
     fetchQueue.push(
-      async () => jsonResponse({}, 200), // POST /files/server-chosen-id/upload/abandon
       initAnswer(CLIENT_ID, 'S2'),
       async () => jsonResponse({ id: CLIENT_ID, name_encrypted: 'n' }, 200),
     )
@@ -233,14 +235,15 @@ describe('A7c — persisted sessions', () => {
 
     const result = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
       resumeKey: 'rk',
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })
 
-    // Abandoned the stored id — never resumed it.
-    expect(fetchCalls[0].url).toBe('https://api.test/api/v1/files/server-chosen-id/upload/abandon')
+    // Never resumed it, and never sent the file-wide abandon for an id that is not this upload's: it could end
+    // another client's live upload (version-commitment task 12). Only the local record goes.
+    expect(fetchCalls.some((c) => c.url.includes('/abandon'))).toBe(false)
     expect(uploadAsyncCalls.every((c) => !c.url.includes('OLD-SESSION'))).toBe(true)
     // Restarted under the id this client owns.
     const initCalls = fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))
@@ -249,7 +252,7 @@ describe('A7c — persisted sessions', () => {
     expect(result.id).toBe(CLIENT_ID)
   })
 
-  test('a session with the marker and the same id resumes without a fresh init', async () => {
+  test('a session with the marker and the same id restarts at chunk 0 in a fresh session', async () => {
     store.set('beebeeb_upload_resume_rk', JSON.stringify({
       protocol: 'v2',
       fileId: CLIENT_ID,
@@ -263,21 +266,24 @@ describe('A7c — persisted sessions', () => {
       selfMinted: true,
     }))
     fetchQueue.push(
-      async () => jsonResponse({ id: CLIENT_ID, name_encrypted: 'n' }, 200), // complete only
+      initAnswer(CLIENT_ID, 'S2'),
+      async () => jsonResponse({ id: CLIENT_ID, name_encrypted: 'n' }, 200),
     )
     uploadAsyncQueue.push({ status: 200, body: '{}' })
     const { uploadEncryptedChunked } = await loadFreshApi()
 
     const result = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
       resumeKey: 'rk',
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })
 
-    expect(fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))).toHaveLength(0)
-    expect(uploadAsyncCalls[0].url).toBe('https://api.test/api/v1/uploads/S1/chunks/0')
+    // A stored v2 session is never continued: a fresh session starts at chunk 0.
+    expect(fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))).toHaveLength(1)
+    expect(uploadAsyncCalls[0].url).toBe('https://api.test/api/v1/uploads/S2/chunks/0')
+    expect(uploadAsyncCalls.every((c) => !c.url.includes('/S1/'))).toBe(true)
     expect(result.id).toBe(CLIENT_ID)
   })
 })
@@ -307,9 +313,9 @@ describe('round 2 (mobile#259 review)', () => {
     const { uploadEncryptedChunked, ServerChangedItemIdError } = await loadFreshApi()
     const err = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     }).catch((e) => e)
     expect(err).toBeInstanceOf(ServerChangedItemIdError)
     const abandons = fetchCalls.filter((c) => c.url.endsWith('/upload/abandon')).map((c) => c.url)
@@ -325,9 +331,9 @@ describe('round 2 (mobile#259 review)', () => {
     const { uploadEncryptedChunked, ServerChangedItemIdError, friendlyError } = await loadFreshApi()
     const err = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     }).catch((e) => e)
     expect(err).toBeInstanceOf(ServerChangedItemIdError)
     expect(err.stage).toBe('completion')
@@ -343,7 +349,6 @@ describe('round 2 (mobile#259 review)', () => {
       parentId: null, mimeType: null, lastUploadedChunkIndex: 0,
     }))
     fetchQueue.push(
-      async () => jsonResponse({}, 200), // abandon of the legacy id
       initAnswer(CLIENT_ID, 'S2', 2),
     )
     uploadAsyncQueue.push({ status: 200, body: '{}' })
@@ -353,11 +358,11 @@ describe('round 2 (mobile#259 review)', () => {
     // its resume state behind (as an interrupted upload does).
     const err = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 5_000_000,
       resumeKey: 'rk',
       signal: controller.signal,
-      readEncryptedChunk: async () => { controller.abort(); return new Uint8Array(10) },
+      readPlainChunk: async () => { controller.abort(); return new Uint8Array(10) },
     }).catch((e) => e)
     expect(err?.name).toBe('AbortError')
     await settle(120)
@@ -366,14 +371,13 @@ describe('round 2 (mobile#259 review)', () => {
     expect(kept?.selfMinted).toBe(true)
   })
 
-  test('M8: a self-minted session for the same id that cannot be resumed is abandoned before the new init', async () => {
+  test('M8: a stored session for the same id is not abandoned unless the init conflict proves it is ours or stale', async () => {
     store.set('beebeeb_upload_resume_rk', JSON.stringify({
       protocol: 'v2', fileId: CLIENT_ID, uploadSessionId: 'S0',
       chunkSizeBytes: 4_194_304, chunkCount: 1, plaintextSizeBytes: 999, // another size
       parentId: null, mimeType: null, lastUploadedChunkIndex: -1, selfMinted: true,
     }))
     fetchQueue.push(
-      async () => jsonResponse({}, 200), // abandon
       initAnswer(CLIENT_ID, 'S1'),
       async () => jsonResponse({ id: CLIENT_ID, name_encrypted: 'n' }, 200),
     )
@@ -381,13 +385,14 @@ describe('round 2 (mobile#259 review)', () => {
     const { uploadEncryptedChunked } = await loadFreshApi()
     const result = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
       resumeKey: 'rk',
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })
-    expect(fetchCalls[0].url).toBe(`https://api.test/api/v1/files/${CLIENT_ID}/upload/abandon`)
-    expect(fetchCalls[1].url).toBe('https://api.test/api/v1/uploads/init')
+    // No 409 at init: nothing proves the stored session is in the way, so nothing is abandoned.
+    expect(fetchCalls[0].url).toBe('https://api.test/api/v1/uploads/init')
+    expect(fetchCalls.some((c) => c.url.includes('/abandon'))).toBe(false)
     expect(result.id).toBe(CLIENT_ID)
   })
 
@@ -401,17 +406,18 @@ describe('round 2 (mobile#259 review)', () => {
   })
 
   test('M2: the pointer an attempt writes carries the marker', async () => {
-    fetchQueue.push(initAnswer(CLIENT_ID), async () => jsonResponse({ id: CLIENT_ID, name_encrypted: 'n' }, 200))
-    uploadAsyncQueue.push({ status: 200, body: '{}' })
+    fetchQueue.push(initAnswer(CLIENT_ID, 'S1', 2), async () => jsonResponse({ id: CLIENT_ID, name_encrypted: 'n' }, 200))
+    uploadAsyncQueue.push({ status: 200, body: '{}' }, { status: 200, body: '{}' })
     const { uploadEncryptedChunked } = await loadFreshApi()
     let pointer = null
     await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
-      plaintextSizeBytes: 1_000,
+      version: TEST_VERSION,
+      plaintextSizeBytes: 5_000_000,
       resumeKey: 'rk',
       resumeMeta: { sourceUri: 'file:///a', name: 'a.jpg', mimeType: 'image/jpeg' },
-      readEncryptedChunk: async () => {
+      readPlainChunk: async (index: number) => {
+        if (index === 0) return new Uint8Array(10)
         await settle()
         pointer = JSON.parse(store.get(`beebeeb_upload_resume_file_${CLIENT_ID}`) ?? 'null')
         return new Uint8Array(10)
@@ -435,9 +441,9 @@ describe('mobile#259 round 3', () => {
     const { uploadEncryptedChunked, UploadInitRefusedError, ApiError } = await loadFreshApi()
     const run = () => uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     }).catch((e) => e)
 
     fetchQueue.push(async () => jsonResponse({ error: 'forbidden' }, 403))
@@ -445,11 +451,13 @@ describe('mobile#259 round 3', () => {
     expect(v2).toBeInstanceOf(UploadInitRefusedError)
     expect(uploadAsyncCalls).toHaveLength(0)
 
-    // v2 unavailable → the v1 init refuses the same way.
-    fetchQueue.push(async () => jsonResponse({ error: 'not found' }, 404), async () => jsonResponse({ error: 'forbidden' }, 403))
+    // v2 unavailable → the legacy v1 init is never used: the upload stops without sending anything else.
+    fetchQueue.push(async () => jsonResponse({ error: 'not found' }, 404))
+    const callsBefore = fetchCalls.length
     const v1 = await run()
-    expect(v1).toBeInstanceOf(UploadInitRefusedError)
-    expect(fetchCalls.some((c) => c.url.endsWith('/files/upload/init'))).toBe(true)
+    expect(v1).toBeInstanceOf(ApiError)
+    expect(fetchCalls.length).toBe(callsBefore + 1)
+    expect(fetchCalls.some((c) => c.url.endsWith('/files/upload/init'))).toBe(false)
 
     // A typed 403 is the server's answer for the account, never a refusal of the id.
     fetchQueue.push(async () => jsonResponse({ error: 'billing_read_only', message: 'read-only' }, 403))
@@ -463,9 +471,9 @@ describe('mobile#259 round 3', () => {
     const { uploadEncryptedChunked } = await loadFreshApi()
     const err = await uploadEncryptedChunked({
       fileId: CLIENT_ID,
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
       versionReplace: { fileId: 'another-file', baseVersionNumber: 3 },
     }).catch((e) => e)
     expect(err).toBeInstanceOf(Error)

@@ -33,7 +33,6 @@ import {
   clearUploadResumeState,
 } from './api'
 import type { FileEntry, UploadProgress } from './api'
-import { encryptedMetadataToJson, fileMetadataPlaintext } from './encrypted-metadata'
 import type { FileMetadataExtras } from './encrypted-metadata'
 import { isMedia } from './media'
 
@@ -243,8 +242,8 @@ export async function generateFileId(): Promise<string> {
 export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<FileEntry> {
   const uploadEpoch = accountEpoch()
   const {
-    fileId, uri, name, parentId, mimeType, createdAt, metadataExtras,
-    v2InitNameEncrypted, encryptChunkFn, encryptMetadataFn, masterKeyHandleId, onProgress, signal,
+    fileId, uri, name, parentId, mimeType, createdAt,
+    v2InitNameEncrypted, masterKeyHandleId, onProgress, signal,
   } = opts
 
   // Own an abortable signal for this attempt so a startup deadline can stop
@@ -289,12 +288,8 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
   // Expo types: size is on FileInfo when { size: true } is passed
   const plaintextSize: number = (info as FileSystem.FileInfo & { size?: number }).size ?? 0
 
-  const metadataPlain = fileMetadataPlaintext(name, mimeType ?? null, metadataExtras)
-
-  const nameEncryptedForFileId = async (targetFileId: string): Promise<string> => {
-    const encName = await encryptMetadataFn(targetFileId, metadataPlain)
-    return encryptedMetadataToJson(encName)
-  }
+  // The name (and mime) is sealed by the versioned encryptor (task 12). NOTE: `metadataExtras` (the scanner's OCR
+  // note) has no place in `sealName(encryptorId, name, mime)` yet, so it is not written; see the task report.
 
   // ── 2. Stream: read one negotiated chunk, encrypt it, hand back to uploader
   //
@@ -312,32 +307,17 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
   const measuredCryptoRate = (): number | undefined =>
     cryptoElapsedMs > 50 ? (cryptoPlainBytes / cryptoElapsedMs) * 1000 : undefined
 
-  const readEncryptedChunk = async (
-    index: number,
-    chunkSizeBytes: number,
-    effectiveFileId: string,
-  ): Promise<Uint8Array> => {
+  const readPlainChunk = async (index: number, chunkSizeBytes: number): Promise<Uint8Array> => {
     const position = index * chunkSizeBytes
     const length = Math.min(chunkSizeBytes, plaintextSize - position)
-
-    let plaintext: Uint8Array
-    if (length <= 0) {
-      // Empty chunk (e.g. empty file — at least one chunk required by server)
-      plaintext = new Uint8Array(0)
-    } else {
-      const b64 = await FileSystem.readAsStringAsync(uri, {
-        encoding: FileSystem.EncodingType.Base64,
-        position,
-        length,
-      })
-      plaintext = b64ToUint8Array(b64)
-    }
-
-    const encStart = Date.now()
-    const enc = await encryptChunkFn(effectiveFileId, plaintext)
-    cryptoElapsedMs += Date.now() - encStart
-    cryptoPlainBytes += plaintext.byteLength
-    return combineNonceCiphertext(enc)
+    // Empty chunk (e.g. empty file — at least one chunk required by server)
+    if (length <= 0) return new Uint8Array(0)
+    const b64 = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+      position,
+      length,
+    })
+    return b64ToUint8Array(b64)
   }
 
   // ── 3. Init → upload chunks → complete ──────────────────────────────────
@@ -348,6 +328,9 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
     mimeType ?? '',
     plaintextSize,
   ].join('\n'))
+
+  // Client-version-commitment (task 12): the name this upload seals, and the current sealed name it succeeds.
+  const version = { name, mime: mimeType ?? null, currentNameEncrypted: v2InitNameEncrypted ?? null }
 
   // MIME type is now encrypted inside name_encrypted — never sent in plaintext.
   // Only `is_media` (a boolean) is sent so the server can index media files.
@@ -363,8 +346,7 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
           masterKeyHandleId,
           fileId,
           inputUri: uri,
-          nameEncrypted: nameEncryptedForFileId,
-          v2InitNameEncrypted,
+          version,
           parentId,
           isMedia: mediaFlag,
           createdAt,
@@ -392,10 +374,8 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
     const entry = await withUploadEngineStartupDeadline(
       (reportProgress) => uploadEncryptedChunked({
         fileId,
-        nameEncrypted: nameEncryptedForFileId,
-        v2InitNameEncrypted,
+        version,
         parentId,
-        mimeType: undefined,
         isMedia: mediaFlag,
         createdAt,
         plaintextSizeBytes: plaintextSize,
@@ -405,7 +385,7 @@ export async function encryptedUpload(opts: EncryptedUploadOptions): Promise<Fil
           ...progress,
           cryptoBytesPerSec: measuredCryptoRate(),
         }),
-        readEncryptedChunk,
+        readPlainChunk,
         signal: abortSignal,
       }),
       onProgress,

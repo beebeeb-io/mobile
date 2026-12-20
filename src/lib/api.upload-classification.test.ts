@@ -9,6 +9,9 @@
  * native module mocked here).
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const store = new Map<string, string>();
 const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
@@ -123,7 +126,7 @@ describe('JS uploads record their is_media for the index loader (1959 round 4)',
       masterKeyHandleId: 1,
       fileId: 'SERVER-ID',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
       isMedia: true,
     });
@@ -146,11 +149,12 @@ describe('JS uploads record their is_media for the index loader (1959 round 4)',
       async () => jsonResponse({ id: 'server-doc', name_encrypted: 'n' }),
     );
     const { uploadEncryptedChunked } = await loadFreshApi();
+    installFakeVersionedCrypto({ plan: () => ({ chunkSizeBytes: 1024, chunkCount: 1 }) })
     await uploadEncryptedChunked({
       fileId: 'server-doc',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1,
-      readEncryptedChunk: async () => new Uint8Array(29),
+      readPlainChunk: async () => new Uint8Array(29),
     });
     const out = await classification.classifyOwnUploads(['server-doc'], async () => new Map());
     expect(Object.fromEntries(out)).toEqual({ 'server-doc': false });
