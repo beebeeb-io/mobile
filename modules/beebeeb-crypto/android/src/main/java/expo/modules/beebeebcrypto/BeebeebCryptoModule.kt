@@ -1374,6 +1374,8 @@ class BeebeebCryptoModule : Module() {
       body: ByteArray,
       chunkSize: Double,
       outputPath: String,
+      fileId: String,
+      nameEncrypted: String,
       promise: Promise,
       ->
       scope.launch {
@@ -1388,10 +1390,15 @@ class BeebeebCryptoModule : Module() {
           // fileURL(fromURI:); see the Swift comment on this function).
           val resolvedPath = filePathFromUri(outputPath)
           val written = withContext(Dispatchers.IO) {
+            // Core binds the frames to the file id and the version's decrypted name
+            // metadata (v2 opens only as the upload its commitment names). The metadata
+            // is the file's own sealed name opened with this file key, never a record
+            // built here (iOS: BeebeebCryptoModule.swift decryptContiguousToFile).
+            val metadata = FileKeyHandle.fromKeyBytes(fileKey).use { it.decryptFileMetadata(nameEncrypted) }
             uniffi.beebeeb_uniffi.decryptContiguousToFile(
               fileKey = fileKey,
-              fileId = "", // Legacy raw-key bridge has no v2 file-id context.
-              expectedChunkFormat = 0u,
+              fileId = fileId,
+              metadata = metadata,
               body = body,
               chunkSize = chunkSize.toLong().toULong(),
               outputPath = resolvedPath,

@@ -30,11 +30,12 @@ import java.security.MessageDigest
 import uniffi.beebeeb_uniffi.MasterKeyHandle
 import uniffi.beebeeb_uniffi.FileKeyHandle
 import uniffi.beebeeb_uniffi.ChunkDecryptorHandle
+import uniffi.beebeeb_uniffi.NameMetadataDto
 
 /**
  * Android half of the core known-answer-vector gate (task 1683, mirroring the
  * iOS `CoreVectorsKATTests.swift` from task 1382). Drives `beebeeb-core`'s
- * cross-platform vectors (`test-vectors/vectors.json`, v11, 31 families through
+ * cross-platform vectors (`test-vectors/vectors.json`, v18, 42 families through
  * the SAME production UniFFI Kotlin bindings the app links — the generated
  * `uniffi.beebeeb_uniffi` sources and the deployed `libbeebeeb_uniffi.so`).
  *
@@ -56,7 +57,7 @@ import uniffi.beebeeb_uniffi.ChunkDecryptorHandle
  *    and compares this table with the TS one.
  *
  * ## Families decrypted here, and the ones only counted
- * All 31 families are required by name with their row count in [vectorsFileIntegrity]. 22 are
+ * All 42 families are required by name with their row count in [vectorsFileIntegrity]. 22 are
  * decrypted or derived through the binding: `file_key_derivation`, `chunk_encrypt_decrypt`,
  * `x25519_identity_keypair`, `x25519_share_key_exchange`, `recovery_check`,
  * `metadata_encrypt_decrypt`, `file_request_seal_open`, `chunk_v2_stream`,
@@ -79,14 +80,14 @@ import uniffi.beebeeb_uniffi.ChunkDecryptorHandle
 class CoreVectorsKATTest {
 
     companion object {
-        /** `sha256sum` of the vendored asset (v11, matching merged core c08defc7). */
+        /** `sha256sum` of the vendored asset (v18, matching core aceab719, same bytes as 3689306's). */
         private const val EXPECTED_SHA256 =
-            "11f7522056d0c12eff92d2f37a5fa6975ce460cf36899e3a6a92f3455a4d754a"
-        private const val EXPECTED_VERSION = 11
+            "c55d9464b8dd5226a2a5f3af4891c2da4a2e101694033e7f9ee5e84b1488a584"
+        private const val EXPECTED_VERSION = 18
 
         /**
-         * Every family core ships at this revision with the number of rows it carries — 31 families,
-         * 31 rows. The row count is asserted, not just presence: a truncated or half-refreshed asset
+         * Every family core ships at this revision with the number of rows it carries — 42 families,
+         * 42 rows (the families past the chunk, name and key-wrap ones are only counted here). The row count is asserted, not just presence: a truncated or half-refreshed asset
          * would otherwise pass. `envelope_serialization` is present here but is an explicit skip on
          * both platforms (no UniFFI export), same as before.
          */
@@ -122,6 +123,17 @@ class CoreVectorsKATTest {
             "owner_wrapped_file_key" to 1,
             "owner_wrapped_folder_key" to 1,
             "folder_wrapped_file_key" to 1,
+            "invite_owner_copy_v1" to 1,
+            "item_ids" to 1,
+            "upper_repair_v1" to 1,
+            "upper_repair_split_v1" to 1,
+            "client_meta_device_hostname" to 1,
+            "client_meta_session_paths" to 1,
+            "client_meta_padding_buckets" to 1,
+            "link_label_v1" to 1,
+            "folder_actor_name_v1" to 1,
+            "legacy_child_refusal_v1" to 1,
+            "key_proof_session_v1" to 1,
         )
 
         /**
@@ -255,7 +267,7 @@ class CoreVectorsKATTest {
         val frames = fixture.frames
         assertEquals("$name: frame count", fixture.chunkCount, frames.length())
 
-        val decryptor = ChunkDecryptorHandle.forPush(master, fixture.fileId, 2u)
+        val decryptor = ChunkDecryptorHandle.forPush(master, fixture.fileId, fixture.metadata)
         val streamed = java.io.ByteArrayOutputStream()
         for (position in 0 until frames.length()) {
             val frame = frames.getJSONObject(position)
@@ -267,7 +279,7 @@ class CoreVectorsKATTest {
             assertEquals("$name: pushed frame index", index.toUInt(), opened.index)
             streamed.write(opened.data)
             val randomAccess = fixture.fileKey.decryptChunkFrame(
-                fixture.fileId, fixture.versionId, index.toUInt(), isLast, 2u, frameData)
+                fixture.fileId, fixture.metadata, index.toUInt(), isLast, frameData)
             assertHexEquals("$name: frame $index random access", frame.getString("plaintext_hex"), randomAccess)
         }
         // `finish()` takes the handle's state, so `versionId()` MUST be read FIRST (as Swift
@@ -317,12 +329,15 @@ class CoreVectorsKATTest {
         assertFalse("$name: the negative version id must differ in one bit", otherVersionId.contentEquals(fixture.versionId))
 
         // Positive control: the vector's own version id opens frame 0.
-        val opened = fixture.fileKey.decryptChunkFrame(fixture.fileId, fixture.versionId, index.toUInt(), isLast, 2u, frameData)
+        val opened = fixture.fileKey.decryptChunkFrame(fixture.fileId, fixture.metadata, index.toUInt(), isLast, frameData)
         assertHexEquals("$name: frame 0 opens under the vector version id", frame.getString("plaintext_hex"), opened)
 
         // Negative: the same frame under a one-bit-different version id must throw.
         assertThrows(Exception::class.java) {
-            fixture.fileKey.decryptChunkFrame(fixture.fileId, otherVersionId, index.toUInt(), isLast, 2u, frameData)
+            fixture.fileKey.decryptChunkFrame(
+                fixture.fileId,
+                NameMetadataDto("vector", null, 2u, otherVersionId, 1uL),
+                index.toUInt(), isLast, frameData)
         }
     }
 
@@ -335,7 +350,9 @@ class CoreVectorsKATTest {
     fun truncatedV2StreamRejectsMissingLastFrame() {
         val v = vector(loadRoot(), "chunk_v2_stream")
         val key = FileKeyHandle.fromKeyBytes(v.getString("file_key_hex").hexToBytes())
-        val decryptor = ChunkDecryptorHandle.forPushWithFileKeyHandle(key, v.getString("file_id"), 2u)
+        val decryptor = ChunkDecryptorHandle.forPushWithFileKeyHandle(
+            key, v.getString("file_id"),
+            NameMetadataDto("vector", null, 2u, v.getString("version_id_hex").hexToBytes(), 1uL))
         val frames = v.getJSONArray("frames")
         assertEquals("chunk_v2_stream: frame count", 3, frames.length())
         for (position in 0 until 2) {
@@ -353,11 +370,14 @@ class CoreVectorsKATTest {
         val fileId = v.getString("file_id")
         // The v1 wire comes from the production wire helper, not hand-assembled bytes.
         val wire = SharedKeyOps.wire(key.encryptChunk("replayed v1".toByteArray()))
-        val v2 = ChunkDecryptorHandle.forPushWithFileKeyHandle(key, fileId, 2u)
+        val v2 = ChunkDecryptorHandle.forPushWithFileKeyHandle(
+            key, fileId,
+            NameMetadataDto("vector", null, 2u, v.getString("version_id_hex").hexToBytes(), 1uL))
         assertThrows(Exception::class.java) { v2.pushFrame(wire) }
         // Positive control: the SAME wire opens under the v1 pin 0 — so the refusal above is the
         // pin, not the frame being malformed.
-        val v1 = ChunkDecryptorHandle.forPushWithFileKeyHandle(key, fileId, 0u)
+        val v1 = ChunkDecryptorHandle.forPushWithFileKeyHandle(
+            key, fileId, NameMetadataDto("guest", null, 0u, null, null))
         assertTrue(v1.pushFrame(wire).data.contentEquals("replayed v1".toByteArray()))
     }
 
@@ -833,6 +853,8 @@ private class ChunkV2Fixture(
     val fileKey: FileKeyHandle,
     val frames: JSONArray,
 ) {
+    /** The record a writer seals for this upload (core's own vector test: frame 0's nonce, counter 1). */
+    val metadata: NameMetadataDto get() = NameMetadataDto("vector", null, 2u, versionId, 1uL)
     val chunkCount: Int get() = vector.getInt("chunk_count")
     val plaintextHex: String get() = vector.getString("plaintext_hex")
 }

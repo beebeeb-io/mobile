@@ -40,13 +40,11 @@ const STALE = [
   'modules/beebeeb-crypto/android/src/androidTest/assets/core-vectors.v4.json',
 ];
 
-/** `shasum -a 256` of the Android bundle (core `c08defc7:test-vectors/vectors.json`) and of the iOS bundle below. */
-const ANDROID_SHA256 = '11f7522056d0c12eff92d2f37a5fa6975ce460cf36899e3a6a92f3455a4d754a';
-const ANDROID_VERSION = 11;
-/** iOS bundle: `3689306:test-vectors/vectors.json` (cvc task 03). The Android bundle and its Kotlin KAT stay at
- *  c08defc7 until task 08 refreshes them; then collapse the two pins into one. */
+/** `shasum -a 256` of core `aceab719:test-vectors/vectors.json` (same bytes as `3689306`'s), in both bundles (cvc task 08 collapsed the two pins). */
 const EXPECTED_SHA256 = 'c55d9464b8dd5226a2a5f3af4891c2da4a2e101694033e7f9ee5e84b1488a584';
 const EXPECTED_VERSION = 18;
+const ANDROID_SHA256 = EXPECTED_SHA256;
+const ANDROID_VERSION = EXPECTED_VERSION;
 
 /** Every family core ships at this revision, with the number of rows it carries. */
 const EXPECTED_FAMILIES: Record<string, number> = {
@@ -94,12 +92,8 @@ const EXPECTED_FAMILIES: Record<string, number> = {
   key_proof_session_v1: 1,
 };
 
-/** The Android bundle's families (version 11), pinned by its own Kotlin KAT until task 08. */
-const ANDROID_FAMILIES: Record<string, number> = Object.fromEntries(
-  Object.entries(EXPECTED_FAMILIES).filter(
-    ([family]) => !["invite_owner_copy_v1","item_ids","upper_repair_v1","upper_repair_split_v1","client_meta_device_hostname","client_meta_session_paths","client_meta_padding_buckets","link_label_v1","folder_actor_name_v1","legacy_child_refusal_v1","key_proof_session_v1"].includes(family),
-  ),
-);
+/** The Android bundle's families: the same as iOS since task 08. */
+const ANDROID_FAMILIES: Record<string, number> = EXPECTED_FAMILIES;
 
 const TOTAL_ROWS = Object.values(EXPECTED_FAMILIES).reduce((sum, rows) => sum + rows, 0);
 
