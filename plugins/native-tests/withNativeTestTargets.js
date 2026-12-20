@@ -54,6 +54,9 @@ const CORE_VECTORS_KAT_TESTS = {
     // scripts/restore-vendored-ios.sh after every prebuild, exactly like the
     // app target and every extension target that links the Rust core.
     { path: 'Beebeeb/beebeeb_uniffi.swift', name: 'beebeeb_uniffi.swift' },
+    // Key lookup the KAT drives (SharedKeyOps.fileKey/previewMetadata, registry + entry types).
+    { path: '../modules/beebeeb-crypto/ios/SharedKeyOps.swift', name: 'SharedKeyOps.swift' },
+    { path: '../modules/beebeeb-crypto/ios/SharedKeyRegistry.swift', name: 'SharedKeyRegistry.swift' },
   ],
   resources: [
     { path: '../targets/native-tests/Vectors/core-vectors.json', name: 'core-vectors.json' },
