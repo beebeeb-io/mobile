@@ -659,6 +659,8 @@ interface CryptoContextValue {
   lock: () => void
   encryptChunk: (fileId: string, plaintext: Uint8Array) => Promise<EncryptedData>
   decryptChunk: (fileId: string, nonce: Uint8Array, ct: Uint8Array) => Promise<Uint8Array>
+  /** File CONTENT frame (`nonce || ct || tag`) through the pinned reader; opens v2 files. */
+  decryptContentFrame: (fileId: string, nameEncrypted: string, index: number, isLast: boolean, frame: Uint8Array) => Promise<Uint8Array>
   encryptMetadata: (fileId: string, metadata: string) => Promise<EncryptedData>
   decryptMetadata: (fileId: string, nonce: Uint8Array, ct: Uint8Array) => Promise<string>
   /**
@@ -1419,6 +1421,15 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
     [],
   )
 
+  const decryptContentFrameFn = useCallback(
+    async (fileId: string, nameEncrypted: string, index: number, isLast: boolean, frame: Uint8Array): Promise<Uint8Array> => {
+      const { handleDecryptChunkPinned } = await import('../../modules/beebeeb-crypto')
+      return handleDecryptChunkPinned(requireHandleId(), fileId, nameEncrypted, index, isLast, frame)
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
+
   const encryptMetadataFn = useCallback(
     async (fileId: string, metadata: string): Promise<EncryptedData> => {
       return handleEncryptMetadata(requireHandleId(), fileId, metadata)
@@ -1661,6 +1672,7 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
       setBackupEncryption({
         encryptChunkFn: encryptChunkFn,
         decryptChunkFn: decryptChunkFn,
+        decryptContentFrameFn: decryptContentFrameFn,
         encryptMetadataFn: encryptMetadataFn,
         decryptMetadataFn: decryptMetadataFn,
         sealRenameName: sealRenameNameFn,
@@ -1670,7 +1682,7 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
     } else {
       setBackupEncryption(null)
     }
-  }, [isUnlocked, encryptChunkFn, decryptChunkFn, encryptMetadataFn, decryptMetadataFn, sealRenameNameFn])
+  }, [isUnlocked, encryptChunkFn, decryptChunkFn, decryptContentFrameFn, encryptMetadataFn, decryptMetadataFn, sealRenameNameFn])
 
   // Push session credentials to the native ThumbnailService so its actor can
   // fetch + decrypt remote thumbnails without crossing back to JS. Best-effort:
@@ -1708,6 +1720,7 @@ export function CryptoProvider({ children, userId }: { children: React.ReactNode
         lock,
         encryptChunk: encryptChunkFn,
         decryptChunk: decryptChunkFn,
+        decryptContentFrame: decryptContentFrameFn,
         encryptMetadata: encryptMetadataFn,
         decryptMetadata: decryptMetadataFn,
         decryptNames: decryptNamesFn,
