@@ -1,3 +1,4 @@
+import { tryUnlockLabel, lookToUnlockLabel, openSettingsLabel } from '../lib/device-copy';
 import { BBLogo } from "../components/BBLogo";
 import { BBWordmark } from "../components/BBWordmark";
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -5,6 +6,7 @@ import {
   ActivityIndicator,
   AppState,
   Linking,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -121,7 +123,7 @@ export default function BiometricLockScreen({ onUnlocked, requireExplicitBiometr
         // only probe would create two LAContexts and can double-prompt. The
         // shared helper owns the `disableDeviceFallback: false` option.
         const result = await requestDeviceOwnerAuth('Unlock Beebeeb', {
-          failed: 'Authentication failed. Tap Try Face ID to try again.',
+          failed: `Authentication failed. Tap ${tryUnlockLabel()} to try again.`,
         });
         setAuthState(result.authState);
         if (!result.ok) {
@@ -162,7 +164,7 @@ export default function BiometricLockScreen({ onUnlocked, requireExplicitBiometr
         setError(
           failedState.openSettings
             ? failedState.message
-            : 'Authentication failed. Tap Try Face ID to try again.',
+            : `Authentication failed. Tap ${tryUnlockLabel()} to try again.`,
         );
         return;
       }
@@ -253,7 +255,7 @@ export default function BiometricLockScreen({ onUnlocked, requireExplicitBiometr
 
           <Text style={[styles.title, { color: c.ink }]}>Beebeeb is locked</Text>
           <Text style={[styles.subtitle, { color: c.ink3 }]}>
-            Your vault key lives only on this device. Unlock it with Face ID or your passcode. Nothing leaves the phone.
+            Your vault key lives only on this device. Unlock it with {Platform.OS === 'ios' ? 'Face ID or your passcode' : 'your fingerprint, face or screen lock'}. Nothing leaves the phone.
           </Text>
 
           {/* Face ID button */}
@@ -262,7 +264,7 @@ export default function BiometricLockScreen({ onUnlocked, requireExplicitBiometr
             onPress={authenticate}
             disabled={authenticating}
             accessibilityRole="button"
-            accessibilityLabel="Try Face ID"
+            accessibilityLabel={tryUnlockLabel()}
             style={[styles.faceIdOuter, { shadowColor: c.amber }]}
           >
             <View style={[styles.faceIdInner, { backgroundColor: c.paper, borderColor: c.ink }]}>
@@ -275,7 +277,7 @@ export default function BiometricLockScreen({ onUnlocked, requireExplicitBiometr
           </TouchableOpacity>
 
           <Text style={[styles.lookToUnlock, { color: c.ink3 }]}>
-            {authenticating ? 'Authenticating...' : 'Look to unlock'}
+            {authenticating ? 'Authenticating...' : lookToUnlockLabel()}
           </Text>
         </View>
 
@@ -291,7 +293,7 @@ export default function BiometricLockScreen({ onUnlocked, requireExplicitBiometr
               onPress={openSettings}
               disabled={authenticating}
               accessibilityRole="button"
-              accessibilityLabel="Open iOS Settings"
+              accessibilityLabel={openSettingsLabel()}
               testID="app-lock-open-settings"
               style={[styles.settingsButton, { borderColor: c.ink }]}
             >
@@ -302,10 +304,10 @@ export default function BiometricLockScreen({ onUnlocked, requireExplicitBiometr
             onPress={authenticate}
             disabled={authenticating}
             accessibilityRole="button"
-            accessibilityLabel="Try Face ID"
+            accessibilityLabel={tryUnlockLabel()}
             testID="app-lock-unlock"
           >
-            <Text style={[styles.footerText, { color: c.ink3 }]}>Try Face ID</Text>
+            <Text style={[styles.footerText, { color: c.ink3 }]}>{tryUnlockLabel()}</Text>
           </TouchableOpacity>
           {/* Always offered: a cancelled prompt sets no error, and Face ID can stay unavailable. */}
           <TouchableOpacity

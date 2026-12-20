@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { gatedPlaintextWrite } from '../lib/plaintext-gate';
-import { photosNoun } from '../lib/device-copy';
+import { photosNoun, settingsAppName } from '../lib/device-copy';
 import {
   PinchGestureHandler,
   State,
@@ -568,7 +568,7 @@ function DevicePhotosBanner() {
       >
         <Ionicons name="lock-closed-outline" size={14} color={c.ink3} />
         <Text style={[styles.deviceBannerText, accessibilityLayout && styles.deviceBannerTextAccessibility, { color: c.ink2 }]}>Photo access denied</Text>
-        <Text style={[styles.deviceBannerHint, { color: c.ink3 }]}>Enable in iOS Settings</Text>
+        <Text style={[styles.deviceBannerHint, { color: c.ink3 }]}>Enable in {settingsAppName()}</Text>
       </View>
     );
   }

@@ -13,6 +13,15 @@ import { Platform } from 'react-native';
 /** The noun for THIS device: 'iPhone' on iOS, 'Android' elsewhere. */
 export const deviceNoun = (): string => (Platform.OS === 'ios' ? 'iPhone' : 'Android');
 
+/** The system settings app: "iOS Settings" on iOS, "Settings" on Android. */
+export const settingsAppName = (): string => (Platform.OS === 'ios' ? 'iOS Settings' : 'Settings');
+
+/** Lock-screen labels: iOS says Face ID; Android says fingerprint or face. */
+export const tryUnlockLabel = (): string => (Platform.OS === 'ios' ? 'Try Face ID' : 'Try again');
+export const lookToUnlockLabel = (): string =>
+  Platform.OS === 'ios' ? 'Look to unlock' : 'Unlock with fingerprint or face';
+export const openSettingsLabel = (): string => (Platform.OS === 'ios' ? 'Open iOS Settings' : 'Open Settings');
+
 /** The system photo library noun (delete confirmations): iOS keeps the
  * literal "iPhone Photos"; Android says the phone's gallery. */
 export const photosNoun = (): string =>

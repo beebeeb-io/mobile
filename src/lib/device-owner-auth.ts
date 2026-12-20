@@ -95,7 +95,7 @@ async function probeDeviceOwnerAuth(hasAttemptedOverride?: boolean): Promise<Dev
       enrolled: raw.enrolled,
       hasAttempted: hasAttemptedOverride ?? raw.hasAttempted,
     };
-    return { signals, state: deviceOwnerAuthState(signals), reliable: true };
+    return { signals, state: deviceOwnerAuthState(signals, Platform.OS), reliable: true };
   } catch {
     const signals: DeviceOwnerAuthSignals = {
       biometric: 'none',
@@ -104,7 +104,7 @@ async function probeDeviceOwnerAuth(hasAttemptedOverride?: boolean): Promise<Dev
       enrolled: false,
       hasAttempted: hasAttemptedOverride ?? false,
     };
-    return { signals, state: indeterminateDeviceOwnerAuthState(), reliable: false };
+    return { signals, state: indeterminateDeviceOwnerAuthState(Platform.OS), reliable: false };
   }
 }
 
@@ -139,14 +139,14 @@ export async function requestDeviceOwnerAuth(
     // Expo does not expose the per-app Face ID consent state before the first
     // sheet. Persist only after the native call settles: a synchronous bridge
     // failure cannot then claim that Beebeeb presented an OS sheet.
-    const result = await LocalAuthentication.authenticateAsync(deviceOwnerAuthOptions(promptMessage));
+    const result = await LocalAuthentication.authenticateAsync(deviceOwnerAuthOptions(promptMessage, Platform.OS));
     await markDeviceOwnerAuthAttempted();
     if (!result.success) {
       const error = result.error as DeviceOwnerAuthError;
       const plan = deviceOwnerAuthErrorPlan(error);
       const authState = probe.reliable || plan === 'open-settings'
-        ? deviceOwnerAuthState({ ...probe.signals, hasAttempted: true, lastError: error })
-        : indeterminateDeviceOwnerAuthState();
+        ? deviceOwnerAuthState({ ...probe.signals, hasAttempted: true, lastError: error }, Platform.OS)
+        : indeterminateDeviceOwnerAuthState(Platform.OS);
       if (plan === 'cancel') {
         return {
           ok: false,
