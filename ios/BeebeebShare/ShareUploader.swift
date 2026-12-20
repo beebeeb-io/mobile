@@ -150,6 +150,7 @@ final class ShareUploader {
             onProgress(0.3, "Uploading...")
             let chunkCount = max(1, Int(plan.chunkCount))
             var uploaded = 0
+            var finalName: (name: String, commitment: VersionCommitmentDto)?
             while true {
                 let chunk: EncryptedChunkDto?
                 do {
@@ -160,6 +161,9 @@ final class ShareUploader {
                     throw UploadError.cryptoUnavailable(error.localizedDescription)
                 }
                 guard let chunk else { break }
+                if finalName == nil {
+                    finalName = try sealVersionedName(encryptor: encryptor, fileId: fileId, fileName: fileName)
+                }
                 try await putChunk(uploadSessionId: session.upload_session_id, index: Int(chunk.index), frame: chunk.data)
                 uploaded += 1
                 let progress = min(0.9, 0.3 + 0.6 * Float(uploaded) / Float(chunkCount))
@@ -170,7 +174,13 @@ final class ShareUploader {
             do { _ = try encryptor.finish() }
             catch { throw UploadError.cryptoUnavailable(error.localizedDescription) }
 
-            try await completeUpload(uploadSessionId: session.upload_session_id, expectedFileId: fileId)
+            guard let finalName else { throw UploadError.fileReadFailed }
+            try await completeUpload(
+                uploadSessionId: session.upload_session_id,
+                expectedFileId: fileId,
+                nameEncrypted: finalName.name,
+                versionMetadataEncrypted: finalName.name
+            )
         } catch {
             await abandonUpload(fileId: fileId)
             throw error
@@ -220,6 +230,7 @@ final class ShareUploader {
             onProgress(0.3, "Uploading...")
             let chunkSize = Int(plan.chunkSizeBytes)
             let chunkCount = Int(plan.chunkCount)
+            var finalName: (name: String, commitment: VersionCommitmentDto)?
             for index in 0..<chunkCount {
                 let start = index * chunkSize
                 let end = min(start + chunkSize, data.count)
@@ -227,6 +238,9 @@ final class ShareUploader {
                 let frame: Data
                 do { frame = try encryptor.pushChunk(plaintext: slice).data }
                 catch { throw UploadError.cryptoUnavailable(error.localizedDescription) }
+                if finalName == nil {
+                    finalName = try sealVersionedName(encryptor: encryptor, fileId: fileId, fileName: fileName)
+                }
                 try await putChunk(uploadSessionId: session.upload_session_id, index: index, frame: frame)
                 let progress = min(0.9, 0.3 + 0.6 * Float(index + 1) / Float(chunkCount))
                 onProgress(progress, "Uploading... \(Int(progress * 100))%")
@@ -235,7 +249,13 @@ final class ShareUploader {
             do { _ = try encryptor.finish() }
             catch { throw UploadError.cryptoUnavailable(error.localizedDescription) }
 
-            try await completeUpload(uploadSessionId: session.upload_session_id, expectedFileId: fileId)
+            guard let finalName else { throw UploadError.fileReadFailed }
+            try await completeUpload(
+                uploadSessionId: session.upload_session_id,
+                expectedFileId: fileId,
+                nameEncrypted: finalName.name,
+                versionMetadataEncrypted: finalName.name
+            )
         } catch {
             await abandonUpload(fileId: fileId)
             throw error
@@ -281,6 +301,7 @@ final class ShareUploader {
         if ShareUploadRequestPolicy.shouldAttachExpectedUserHeader(expectedUser) {
             request.setValue(expectedUser, forHTTPHeaderField: "X-Beebeeb-Expected-User")
         }
+        request.setValue(Self.capabilitiesValue, forHTTPHeaderField: Self.capabilitiesHeader)
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await send(request)
@@ -339,7 +360,39 @@ final class ShareUploader {
         }
     }
 
-    private func completeUpload(uploadSessionId: String, expectedFileId: String) async throws {
+    /// Chunk format 2: once frame 0 is emitted the core encryptor can commit to
+    /// the version (id + counter 1, no previous version). The name is then sealed
+    /// together with that commitment; init carried only a placeholder name.
+    private func sealVersionedName(
+        encryptor: ChunkEncryptorHandle,
+        fileId: String,
+        fileName: String
+    ) throws -> (name: String, commitment: VersionCommitmentDto) {
+        do {
+            let commitment = try encryptor.versionCommitment(previousCounter: nil)
+            let name = try masterKey.encryptNameWithVersion(
+                fileId: fileId,
+                filename: fileName,
+                mimeType: nil,
+                chunkFormat: try encryptor.chunkFormat(),
+                versionId: commitment.versionId,
+                versionCounter: commitment.versionCounter
+            )
+            return (name, commitment)
+        } catch {
+            throw UploadError.cryptoUnavailable(error.localizedDescription)
+        }
+    }
+
+    private static let capabilitiesHeader = "X-Beebeeb-Capabilities"
+    private static let capabilitiesValue = "version-metadata-v1"
+
+    private func completeUpload(
+        uploadSessionId: String,
+        expectedFileId: String,
+        nameEncrypted: String,
+        versionMetadataEncrypted: String
+    ) async throws {
         guard let url = URL(string: "\(apiUrl)/api/v1/uploads/\(uploadSessionId)/complete") else {
             throw UploadError.networkError(URLError(.badURL))
         }
@@ -351,7 +404,11 @@ final class ShareUploader {
         if ShareUploadRequestPolicy.shouldAttachExpectedUserHeader(expectedUser) {
             request.setValue(expectedUser, forHTTPHeaderField: "X-Beebeeb-Expected-User")
         }
-        request.httpBody = Data("{}".utf8)
+        request.setValue(Self.capabilitiesValue, forHTTPHeaderField: Self.capabilitiesHeader)
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "name_encrypted": nameEncrypted,
+            "version_metadata_encrypted": versionMetadataEncrypted,
+        ])
 
         let (data, response) = try await send(request)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
