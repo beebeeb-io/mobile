@@ -16,6 +16,9 @@
  * Isolated per bun:test-per-file semantics (mobile CLAUDE.md, "Tests").
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const store = new Map<string, string>()
 const fetchCalls: Array<{ url: string; init: RequestInit }> = []
@@ -116,7 +119,7 @@ describe('uploadEncryptedFileNative — re-init on a swept v2 session (task 1589
       masterKeyHandleId: 1,
       fileId: 'F',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
     })
 
@@ -150,7 +153,7 @@ describe('uploadEncryptedFileNative — re-init on a swept v2 session (task 1589
       masterKeyHandleId: 1,
       fileId: 'F',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
     })
 
@@ -175,7 +178,7 @@ describe('uploadEncryptedFileNative — re-init on a swept v2 session (task 1589
       masterKeyHandleId: 1,
       fileId: 'F',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
     })).rejects.toBeInstanceOf(UploadRestartFailedError)
 
@@ -193,7 +196,7 @@ describe('uploadEncryptedFileNative — re-init on a swept v2 session (task 1589
       masterKeyHandleId: 1,
       fileId: 'F',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
     })).rejects.toMatchObject({ status: 401 })
 
@@ -229,7 +232,7 @@ describe('uploadEncryptedFileNative — re-init on a swept v2 session (task 1589
       masterKeyHandleId: 1,
       fileId: 'F',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
     })).rejects.toBeInstanceOf(ServerChangedItemIdError)
 

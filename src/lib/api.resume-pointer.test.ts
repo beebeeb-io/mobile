@@ -11,6 +11,9 @@
 //  1. a successful upload records the pointer AND clears it on completion;
 //  2. a mid-upload failure keeps the pointer (that is the crash case).
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto({ plan: (size: number) => ({ chunkSizeBytes: 8, chunkCount: Math.max(1, Math.ceil(size / 8)) }) })
 
 const store = new Map<string, string>();
 const fetchCalls: Array<{ url: string; init: RequestInit }> = [];

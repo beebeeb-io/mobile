@@ -22,6 +22,9 @@
  * api.native-upload.test.ts's pattern exactly.
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const store = new Map<string, string>();
 const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
@@ -152,7 +155,7 @@ describe('writer-provenance headers on upload-init calls (1436 — the actual ga
       masterKeyHandleId: 1,
       fileId: 'CLIENT-ID',
       inputUri: 'file:///tmp/photo.jpg',
-      nameEncrypted: 'name-cipher',
+      version: TEST_VERSION,
       plaintextSizeBytes: 2_000_000,
     });
 

@@ -18,6 +18,9 @@
  * native module this file needs is mocked here.
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const store = new Map<string, string>()
 const fetchCalls: Array<{ url: string; init: RequestInit }> = []
@@ -130,9 +133,9 @@ describe('uploadEncryptedChunked — re-init on a swept v2 session (task 1589)',
     const { uploadEncryptedChunked } = await loadFreshApi()
     const result = await uploadEncryptedChunked({
       fileId: 'F',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 5_000_000,
-      readEncryptedChunk: async () => new Uint8Array(33),
+      readPlainChunk: async () => new Uint8Array(33),
     })
 
     expect(result.id).toBe('F')
@@ -163,9 +166,9 @@ describe('uploadEncryptedChunked — re-init on a swept v2 session (task 1589)',
     const { uploadEncryptedChunked } = await loadFreshApi()
     const result = await uploadEncryptedChunked({
       fileId: 'F',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })
     expect(result.id).toBe('F')
     expect(fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))).toHaveLength(2)
@@ -187,9 +190,9 @@ describe('uploadEncryptedChunked — re-init on a swept v2 session (task 1589)',
     const { uploadEncryptedChunked } = await loadFreshApi()
     const result = await uploadEncryptedChunked({
       fileId: 'F',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })
     expect(result.id).toBe('F')
     expect(uploadAsyncCalls).toHaveLength(2)
@@ -210,9 +213,9 @@ describe('uploadEncryptedChunked — re-init on a swept v2 session (task 1589)',
     const { uploadEncryptedChunked, UploadRestartFailedError } = await loadFreshApi()
     await expect(uploadEncryptedChunked({
       fileId: 'F',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })).rejects.toBeInstanceOf(UploadRestartFailedError)
 
     // Bounded: exactly one re-init, never a loop.
@@ -228,9 +231,9 @@ describe('uploadEncryptedChunked — re-init on a swept v2 session (task 1589)',
     const { uploadEncryptedChunked, ApiError } = await loadFreshApi()
     await expect(uploadEncryptedChunked({
       fileId: 'F',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })).rejects.toMatchObject({ status: 409 })
 
     expect(fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))).toHaveLength(1)
@@ -254,9 +257,9 @@ describe('uploadEncryptedChunked — re-init on a swept v2 session (task 1589)',
     const { uploadEncryptedChunked } = await loadFreshApi()
     const result = await uploadEncryptedChunked({
       fileId: 'F',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })
     expect(result.id).toBe('F')
     const initCalls = fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))
@@ -283,9 +286,9 @@ describe('uploadEncryptedChunked — re-init on a swept v2 session (task 1589)',
     const { uploadEncryptedChunked } = await loadFreshApi()
     await uploadEncryptedChunked({
       fileId: 'F',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })
 
     const initCalls = fetchCalls.filter((c) => c.url.endsWith('/uploads/init'))
@@ -324,9 +327,9 @@ describe('uploadEncryptedChunked — re-init on a swept v2 session (task 1589)',
     const { uploadEncryptedChunked, ServerChangedItemIdError } = await loadFreshApi()
     await expect(uploadEncryptedChunked({
       fileId: 'F',
-      nameEncrypted: 'n',
+      version: TEST_VERSION,
       plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
+      readPlainChunk: async () => new Uint8Array(10),
     })).rejects.toBeInstanceOf(ServerChangedItemIdError)
 
     // Never attempts a chunk PUT against the mismatched-id session.
@@ -346,17 +349,19 @@ describe('uploadEncryptedChunked — heartbeat while active (task 1589)', () => 
       // the CEILING (lease/2 = 1s) to win instead, so the clamped interval
       // is still 1s and this test proves the SAME "fires while active, stops
       // after completion" behavior post-clamp.
-      initResponse('S1', { heartbeatIntervalSecs: 1, leaseSeconds: 2 }),
+      initResponse('S1', { heartbeatIntervalSecs: 1, leaseSeconds: 2, chunkCount: 2 }),
       async () => jsonResponse({ id: 'F', name_encrypted: 'n' }),
     )
-    uploadAsyncQueue.push({ status: 200, body: '{}' })
+    uploadAsyncQueue.push({ status: 200, body: '{}' }, { status: 200, body: '{}' })
 
     const { uploadEncryptedChunked } = await loadFreshApi()
     const result = await uploadEncryptedChunked({
       fileId: 'F',
-      nameEncrypted: 'n',
-      plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => {
+      version: TEST_VERSION,
+      plaintextSizeBytes: 5_000_000,
+      readPlainChunk: async (index: number) => {
+        // Frame 0 is read before init (the sealed name commits to it); chunk 1 is read with the session open.
+        if (index === 0) return new Uint8Array(10)
         // Longer than the 1s heartbeat interval returned by init above —
         // the gap the heartbeat exists to cover.
         await new Promise((resolve) => setTimeout(resolve, 1_250))

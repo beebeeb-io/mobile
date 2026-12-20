@@ -8,6 +8,9 @@
  * then keeps its "Europe" fallback.
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { TEST_VERSION, installFakeVersionedCrypto } from './upload-version-test-helpers'
+
+installFakeVersionedCrypto()
 
 const store = new Map<string, string>()
 const fetchCalls: Array<{ url: string; init: RequestInit }> = []
@@ -123,9 +126,9 @@ async function run(location) {
   const { uploadEncryptedChunked } = await loadFreshApi()
   await uploadEncryptedChunked({
     fileId: 'F',
-    nameEncrypted: 'n',
+    version: TEST_VERSION,
     plaintextSizeBytes: 1_000,
-    readEncryptedChunk: async () => new Uint8Array(10),
+    readPlainChunk: async () => new Uint8Array(10),
     onProgress: (p) => events.push(p),
   })
   return events
@@ -147,30 +150,5 @@ describe('uploadEncryptedChunked reports the init country (task 2062)', () => {
   test('a null country (unknown pool) is no country, never a guess', async () => {
     const events = await run({ region: 'europe', country: null, country_code: null })
     expect(events.every((e) => e.storageCountry === undefined)).toBe(true)
-  })
-})
-
-describe('v1 fallback init (task 2062)', () => {
-  test('a v2-less server: the v1 init response country reaches the progress events', async () => {
-    store.set('beebeeb_session_token', 'test-token')
-    fetchQueue.push(
-      async () => jsonResponse({ error: 'not found' }, 404), // /uploads/init absent
-      async () => jsonResponse({ file_id: 'F', storage_location: { country: 'Germany', country_code: 'DE' } }), // /files/upload/init
-    )
-    const events = []
-    const { uploadEncryptedChunked } = await loadFreshApi()
-    fetchQueue.push(async () => jsonResponse({ id: 'F', name_encrypted: 'n' })) // complete
-    uploadAsyncQueue.push({ status: 200, body: '{}' })
-    await uploadEncryptedChunked({
-      fileId: 'F',
-      nameEncrypted: 'n',
-      plaintextSizeBytes: 1_000,
-      readEncryptedChunk: async () => new Uint8Array(10),
-      onProgress: (p) => events.push(p),
-    })
-    // The v1 'preparing' event is emitted BEFORE the v1 init call; everything after carries it.
-    const afterInit = events.slice(1)
-    expect(afterInit.length).toBeGreaterThan(0)
-    expect(afterInit.every((e) => e.storageCountry === 'Germany')).toBe(true)
   })
 })
