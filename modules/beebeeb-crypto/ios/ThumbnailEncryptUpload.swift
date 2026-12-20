@@ -5,25 +5,54 @@ import Foundation
 /// Encryption follows the same pattern as `NativeBackupEngine`:
 ///   1. Load master key from Secure Enclave-backed keychain
 ///   2. Derive the per-file AES-256-GCM key via `MasterKeyHandle.deriveFileKey`
-///   3. Encrypt with `FileKeyHandle.encryptChunk`
-///   4. Serialize as `nonce(12) || ciphertext` (wire format matching web client)
+///   3. Seal with `FileKeyHandle.encryptThumbnailFor` and the file's recorded pin
 ///
 /// Credentials (baseURL + sessionToken) come from `ThumbnailServiceModule.credentials()`,
 /// which is set by the JS layer via `setApiCredentials`.
 public enum ThumbnailEncryptUpload {
 
-    /// Encrypt plaintext thumbnail data using the per-file key derived from master key.
-    /// Returns the wire-format bytes: `nonce(12) || ciphertext`.
-    public static func encryptThumbnail(fileId: String, plaintext: Data) async throws -> Data {
+    /// Seal plaintext thumbnail data for a file under the rule of its recorded pin
+    /// (`recordedPin` = the `chunk_format` core read from the file's sealed name:
+    /// 2 for new uploads, 0 unrecorded). Core seals a v2 file's thumbnail under the
+    /// thumbnail subkey and refuses the raw file key for it. Returns the wire bytes.
+    public static func encryptThumbnail(fileId: String, plaintext: Data, recordedPin: UInt8) async throws -> Data {
         let masterKey = try BeebeebCryptoBridge.requireMasterKey()
         let fileKey = try masterKey.deriveFileKey(fileId: Data(fileId.utf8))
-        let enc = try fileKey.encryptChunk(plaintext: plaintext)
+        return try fileKey.encryptThumbnailFor(plaintext: plaintext, recordedPin: recordedPin)
+    }
 
-        // Wire format: nonce(12) || ciphertext — matches the web client and NativeBackupEngine
-        var wire = Data(capacity: enc.nonce.count + enc.ciphertext.count)
-        wire.append(enc.nonce)
-        wire.append(enc.ciphertext)
-        return wire
+    /// The pin the file's sealed name records: opens `name_encrypted` with the file
+    /// key (core refuses a plaintext name) and returns its `chunk_format`.
+    public static func recordedPin(fileId: String, nameEncrypted: String) throws -> UInt8 {
+        let masterKey = try BeebeebCryptoBridge.requireMasterKey()
+        let fileKey = try masterKey.deriveFileKey(fileId: Data(fileId.utf8))
+        return try fileKey.decryptFileMetadata(nameEncrypted: nameEncrypted).chunkFormat
+    }
+
+    /// GET `/api/v1/files/:id` and read the pin from its sealed name.
+    public static func fetchRecordedPin(fileId: String) async throws -> UInt8 {
+        guard let creds = ThumbnailServiceModule.credentials() else {
+            throw NSError(
+                domain: "BeebeebThumbnailGen", code: 401,
+                userInfo: [NSLocalizedDescriptionKey: "no API credentials — call setApiCredentials first"]
+            )
+        }
+        let (baseURL, token) = creds
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/v1/files/\(fileId)"))
+        ProvenanceHeaders.apply(to: &req)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.timeoutInterval = 30
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let name = obj["name_encrypted"] as? String
+        else {
+            throw NSError(
+                domain: "BeebeebThumbnailGen", code: (resp as? HTTPURLResponse)?.statusCode ?? 502,
+                userInfo: [NSLocalizedDescriptionKey: "could not read the file's sealed name"]
+            )
+        }
+        return try recordedPin(fileId: fileId, nameEncrypted: name)
     }
 
     /// PUT the encrypted thumbnail to `/api/v1/files/:id/thumbnail`.
