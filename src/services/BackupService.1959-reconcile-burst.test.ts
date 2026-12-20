@@ -89,6 +89,7 @@ mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
 mock.module('expo-device', () => ({ deviceName: 'bb-ios27', modelName: 'iPhone 17 Pro', osName: 'iOS', osVersion: '27.0' }));
 
 mock.module('../lib/api', () => ({
+  getFile: async () => ({ name_encrypted: '' }),
   createFolder: async () => { throw new Error('this test must not create folders'); },
   deleteFile: async () => {},
   downloadFile: async () => { throw new Error('not used'); },
