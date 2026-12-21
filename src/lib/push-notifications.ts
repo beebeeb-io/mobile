@@ -78,6 +78,12 @@ async function migrateLegacyPushId(canonicalId: string): Promise<void> {
   }
 }
 
+/** Debug builds are signed with aps-environment=development (APNs sandbox);
+ *  Release/TestFlight/App Store builds get production. */
+function apnsEnv(): 'production' | 'sandbox' {
+  return typeof __DEV__ !== 'undefined' && __DEV__ ? 'sandbox' : 'production';
+}
+
 function getProjectId(): string | undefined {
   return Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
 }
@@ -127,18 +133,28 @@ export async function registerForPushNotifications(
       return;
     }
 
-    const projectId = getProjectId();
-    if (!projectId) return;
-
-    const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
-    const token = tokenData.data;
+    let token: string;
+    let apns = false;
+    if (Platform.OS === 'ios') {
+      // Native APNs device token (hex) — no Expo relay, no fallback.
+      const tokenData = await Notifications.getDevicePushTokenAsync();
+      token = String(tokenData.data);
+      apns = true;
+    } else {
+      const projectId = getProjectId();
+      if (!projectId) return;
+      const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
+      token = tokenData.data;
+    }
 
     const deviceId = await getPushDeviceId();
 
+    // Same (user, device_id) key as the old Expo row, so this replaces it.
     await registerDeviceToken({
       token,
       platform: Platform.OS === 'ios' ? 'ios' : 'android',
       device_id: deviceId,
+      ...(apns ? { token_kind: 'apns' as const, apns_env: apnsEnv() } : {}),
       ...(clientDeviceId ? { client_device_id: clientDeviceId } : {}),
     });
   } catch {

@@ -13,6 +13,10 @@
       "appleTeamId": "R8352WDJJR",
       "icon": "./assets/icon.png",
       "entitlements": {
+        "com.apple.developer.associated-domains": [
+          "webcredentials:app.beebeeb.io",
+          "webcredentials:beebeeb.io"
+        ],
         "com.apple.security.application-groups": [
           "group.io.beebeeb.shared"
         ],
