@@ -57,7 +57,7 @@ If you forget your password, we cannot recover it. We will not pretend otherwise
 
 EUROPEAN BY CHOICE
 
-Beebeeb is built and operated in the European Union. Your vault is stored in Europe by default, with region preferences where available. No US CLOUD Act exposure. No transatlantic transfers.
+Beebeeb is built and operated in the European Union. What you store with us lives in European data centres, under EU law.
 
 
 PRICING
