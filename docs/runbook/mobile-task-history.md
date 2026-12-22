@@ -764,7 +764,7 @@ Thumbnails are WebP format. **Medium (default) is 768px wide at WebP q0.82, ~100
 
 1. **PhotoKit-first.** If a file has a `localIdentifier` in the camera-roll → PhotoKit serves the thumbnail directly via `PHImageManager.requestImage(for:targetSize:)`. No bandwidth, no decrypt cost, exact-pixel sizing for each tile. The identifier map is fetched from `GET /api/v1/files/photo-backup/identifiers` and cached in `src/lib/local-identifier-map.ts`.
 2. **Encrypted-thumbnail fallback.** For files not in camera roll, the encrypted blob is downloaded + decrypted + cached.
-3. **Blurhash placeholder.** No upload makes or sends one any more. A row that still has `files.blurhash` renders an instant gradient via `react-native-blurhash` while either pixel source resolves. Removes flash-of-empty-tile during scroll.
+3. **Blurhash placeholder.** No upload makes or sends one any more, and no server response carries `blurhash`, so tiles show the normal empty tile until a pixel source resolves. The gradient code (`react-native-blurhash` in `ThumbnailImage`) has nothing to draw today.
 
 Thumbnail downloads use plain `fetch` (NOT `rateLimitedFetch`) because the server has a dedicated thumbnail rate limit tier (50k req/min per user). Cached at `documentDirectory/beebeeb-thumbnails-v3/{fileId}.{variant}.webp` (variant in the filename — important: a list view loading `small` no longer poisons a grid's `medium` lookup). Bulk backfill of degraded legacy thumbnails lives in Settings → Advanced → "Improve thumbnail quality" (task 0553).
 

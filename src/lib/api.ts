@@ -1516,8 +1516,8 @@ export interface FileEntry {
   preview_px?: number | null;
   preview_bytes?: number | null;
   /**
-   * Blurhash placeholder of an older row, rendered as a gradient until the
-   * thumbnail is there. Read only: this app never sends one.
+   * Blurhash placeholder, rendered as a gradient until the thumbnail is there.
+   * No server response carries it today, and this app never sends one.
    */
   blurhash?: string | null;
   is_starred?: boolean;
