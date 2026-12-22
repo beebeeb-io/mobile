@@ -1516,10 +1516,8 @@ export interface FileEntry {
   preview_px?: number | null;
   preview_bytes?: number | null;
   /**
-   * Blurhash placeholder string (~25 bytes, base83 encoded 4x3 colour grid).
-   * Unencrypted by design — see task 0552 for the privacy argument. The
-   * client renders this as an immediate gradient before either PhotoKit or
-   * the encrypted-blob path resolves.
+   * Blurhash placeholder of an older row, rendered as a gradient until the
+   * thumbnail is there. Read only: this app never sends one.
    */
   blurhash?: string | null;
   is_starred?: boolean;
@@ -3272,26 +3270,19 @@ export function thumbnailUrl(fileId: string, variant: ThumbnailVariant = 'medium
  * Best-effort: callers should fire-and-forget so a failed thumbnail
  * never blocks the upload success flow.
  *
- * `blurhash`, when provided, is attached as a query param so the server
- * can store it on `files.blurhash` in the same DB write (task 0552).
- * Only the medium variant carries a blurhash — the placeholder is
- * variant-agnostic.
+ * The encrypted bytes are all that is sent: the URL holds the file id and the
+ * variant, nothing about the picture.
  */
 export async function uploadThumbnail(
   fileId: string,
   bytes: Uint8Array,
   variant: ThumbnailVariant = 'medium',
-  blurhash?: string | null,
 ): Promise<void> {
   // Task 1594 round 3 (T5): snapshot the session at this upload's own start —
   // see `endSessionForAccountMismatch`.
   const authSnapshot = await captureRequestAuthSnapshot();
   const token = authSnapshot.token;
-  let url = thumbnailUrl(fileId, variant);
-  if (blurhash && variant === 'medium') {
-    url += `?blurhash=${encodeURIComponent(blurhash)}`;
-  }
-  const res = await putBinaryBytes(url, token, bytes);
+  const res = await putBinaryBytes(thumbnailUrl(fileId, variant), token, bytes);
   if (!res.ok) {
     const err = await res.error().catch(() => ({ error: undefined }));
     // Task 1594 round 2 (F5) / round 3 (T5): route account_mismatch the same

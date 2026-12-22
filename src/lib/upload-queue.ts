@@ -74,6 +74,6 @@ export function createBoundedQueue(concurrency: number): BoundedQueue {
  * The process-wide queue for upload-generated encrypted thumbnails (medium +
  * large variants, one job per variant). Two concurrent decodes: one asset's
  * pair runs together, the next asset's pair waits — worst case is 2 full-image
- * decodes + 1 blurhash encode in flight, regardless of batch size.
+ * decodes in flight, regardless of batch size.
  */
 export const thumbnailUploadQueue = createBoundedQueue(THUMBNAIL_UPLOAD_CONCURRENCY);

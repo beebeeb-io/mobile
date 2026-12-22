@@ -19,7 +19,7 @@ import { sharedFileKeyIsLoaded } from './shared-folder-keys';
  *
  * Reuses `generateAndUploadThumbnail` (thumbnail.ts): images via
  * expo-image-manipulator WebP, video via native AVAssetImageGenerator, DNG via
- * CoreImage; PUT /api/v1/files/:id/thumbnail; blurhash for medium images.
+ * CoreImage; PUT /api/v1/files/:id/thumbnail.
  */
 
 import {

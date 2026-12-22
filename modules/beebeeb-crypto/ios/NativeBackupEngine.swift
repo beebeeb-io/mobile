@@ -7981,10 +7981,10 @@ final class NativeBackupEngine: NSObject {
     limit: max(2, min(6, ProcessInfo.processInfo.activeProcessorCount - 2))
   )
 
-  /// Generate and upload the medium + large thumbnails (and a blurhash) for an
+  /// Generate and upload the medium, small and large thumbnails for an
   /// uploaded asset. Best-effort: failures are logged but never block the upload
   /// pipeline. One PhotoKit fetch yields the source image; the medium (768px),
-  /// large (1280px) and blurhash are all derived from it (task 0631).
+  /// small (384px) and large (1280px) are all derived from it.
   private func generateAndUploadThumbnail(
     phAssetId: String,
     serverFileId: String,
@@ -8019,20 +8019,13 @@ final class NativeBackupEngine: NSObject {
 
         let fileKey = try masterKey.deriveFileKey(fileId: Data(serverFileId.utf8))
 
-        // Blurhash placeholder — images only (the web/JS path skips video too).
-        // Best-effort; nil simply means the Photos grid shows no instant gradient.
-        let blurhash = isVideo ? nil : BlurHashEncoder.encode(source)
-
-        // Medium thumbnail. Carries the blurhash so the server persists it on
-        // files.blurhash alongside has_thumbnail (server only stores the
-        // placeholder with the medium variant).
+        // Medium thumbnail. Nothing readable about the picture goes with it.
         if let mediumData = ThumbnailGenerator.generate(from: source, config: .medium) {
           await self.putThumbnail(
             variant: nil,
             data: mediumData,
             fileKey: fileKey,
             maxBytes: ThumbnailGenerator.Config.medium.maxBytes + 28,
-            blurhash: blurhash,
             serverFileId: serverFileId,
             authToken: authToken,
             baseURL: baseURL,
@@ -8045,14 +8038,13 @@ final class NativeBackupEngine: NSObject {
 
         // Small thumbnail (384px, q0.35) — what the dense Photos grid (7 and 12
         // columns) requests. Same decoded source, independent best-effort PUT to
-        // /thumbnail/small; no blurhash (only the medium variant carries one).
+        // /thumbnail/small.
         if let smallData = ThumbnailGenerator.generate(from: source, config: .small) {
           await self.putThumbnail(
             variant: "small",
             data: smallData,
             fileKey: fileKey,
             maxBytes: ThumbnailGenerator.Config.small.maxBytes + 28,
-            blurhash: nil,
             serverFileId: serverFileId,
             authToken: authToken,
             baseURL: baseURL,
@@ -8071,7 +8063,6 @@ final class NativeBackupEngine: NSObject {
             data: largeData,
             fileKey: fileKey,
             maxBytes: ThumbnailGenerator.Config.large.maxBytes + 28,
-            blurhash: nil,
             serverFileId: serverFileId,
             authToken: authToken,
             baseURL: baseURL,
@@ -8111,15 +8102,13 @@ final class NativeBackupEngine: NSObject {
   }
 
   /// Encrypt one thumbnail variant and PUT it. `variant == nil` → the medium
-  /// endpoint (`/thumbnail`); otherwise `/thumbnail/<variant>`. A non-nil
-  /// `blurhash` is appended as a `?blurhash=` query param (server persists it
-  /// only on the medium variant). Best-effort — never throws.
+  /// endpoint (`/thumbnail`); otherwise `/thumbnail/<variant>`. The
+  /// URL holds the file id and the variant only. Best-effort — never throws.
   private func putThumbnail(
     variant: String?,
     data: Data,
     fileKey: FileKeyHandle,
     maxBytes: Int,
-    blurhash: String?,
     serverFileId: String,
     authToken: String,
     baseURL: String,
@@ -8139,13 +8128,7 @@ final class NativeBackupEngine: NSObject {
       }
 
       let suffix = variant.map { "/\($0)" } ?? ""
-      var urlString = "\(baseURL)/api/v1/files/\(serverFileId)/thumbnail\(suffix)"
-      // Encode against the unreserved set so base83 symbols (#, +, ?, …) and the
-      // `+`-means-space urlencoded pitfall are all percent-escaped.
-      if let blurhash, !blurhash.isEmpty,
-         let encoded = blurhash.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
-        urlString += "?blurhash=\(encoded)"
-      }
+      let urlString = "\(baseURL)/api/v1/files/\(serverFileId)/thumbnail\(suffix)"
       guard let thumbUrl = URL(string: urlString) else { return }
       var request = URLRequest(url: thumbUrl)
       ProvenanceHeaders.apply(to: &request)
@@ -8158,7 +8141,7 @@ final class NativeBackupEngine: NSObject {
       let (responseData, response) = try await URLSession.shared.data(for: request)
       let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
       if (200..<300).contains(statusCode) {
-        NSLog("[NativeBackupEngine] \(label) thumbnail uploaded\(blurhash != nil ? " (+blurhash)" : "")")
+        NSLog("[NativeBackupEngine] \(label) thumbnail uploaded")
       } else if statusCode == 409, AccountMismatchDetection.isAccountMismatch(responseData) {
         handleConfirmedAccountMismatch()
         NSLog("[NativeBackupEngine] \(label) thumbnail refused: account mismatch")

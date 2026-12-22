@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Photo uploads and photo backup send the encrypted thumbnails only, without a colour placeholder.
+
 ## [1.0.1] - 2026-10-24
 
 ### Changed
