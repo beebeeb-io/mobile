@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Permissions come with the piece that needs them. The account package brings INTERNET, ACCESS_NETWORK_STATE, USE_BIOMETRIC and CAMERA. -->
+
+    <!-- The account package has backup rules too. Those of this app leave out everything. -->
+    <application
+        android:name=".DriveApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="${appLabel}"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Drive"
+        android:usesCleartextTraffic="false"
+        tools:replace="android:dataExtractionRules,android:fullBackupContent">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Links about the account: from an email, and the QR code of a device that asks to be signed in. No wider path: any other page
+                 of the web app belongs in the browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${accountLinkHost}" />
+                <data android:path="/account/delete/confirm" />
+                <data android:path="/cli-auth" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
