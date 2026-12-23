@@ -3272,25 +3272,19 @@ export function thumbnailUrl(fileId: string, variant: ThumbnailVariant = 'medium
  * Best-effort: callers should fire-and-forget so a failed thumbnail
  * never blocks the upload success flow.
  *
- * `blurhash`, when provided, is attached as a query param so the server
- * can store it on `files.blurhash` in the same DB write (task 0552).
- * Only the medium variant carries a blurhash — the placeholder is
- * variant-agnostic.
+ * The encrypted blob is all that is sent: no readable picture of the photo,
+ * however small, goes with it.
  */
 export async function uploadThumbnail(
   fileId: string,
   bytes: Uint8Array,
   variant: ThumbnailVariant = 'medium',
-  blurhash?: string | null,
 ): Promise<void> {
   // Task 1594 round 3 (T5): snapshot the session at this upload's own start —
   // see `endSessionForAccountMismatch`.
   const authSnapshot = await captureRequestAuthSnapshot();
   const token = authSnapshot.token;
-  let url = thumbnailUrl(fileId, variant);
-  if (blurhash && variant === 'medium') {
-    url += `?blurhash=${encodeURIComponent(blurhash)}`;
-  }
+  const url = thumbnailUrl(fileId, variant);
   const res = await putBinaryBytes(url, token, bytes);
   if (!res.ok) {
     const err = await res.error().catch(() => ({ error: undefined }));

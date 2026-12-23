@@ -63,39 +63,6 @@ import { getLocalIdentifier } from './local-identifier-map';
 let ImageManipulator: typeof import('expo-image-manipulator') | null = null;
 try { ImageManipulator = require('expo-image-manipulator'); } catch {}
 
-// Task 0552: blurhash placeholder. We load the binding dynamically because the
-// native module is only present after a fresh build — JS-only sims (or any
-// tooling that imports this file without the prebuilt binary) must keep
-// working. Encoding falls back to null when unavailable.
-type BlurhashLike = {
-  encode?: (uri: string, componentsX: number, componentsY: number) => Promise<string>;
-};
-let blurhashModule: BlurhashLike | null = null;
-try {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const mod = require('react-native-blurhash');
-  blurhashModule = (mod?.Blurhash as BlurhashLike) ?? (mod as BlurhashLike) ?? null;
-} catch {
-  blurhashModule = null;
-}
-
-/**
- * Best-effort blurhash encoding from a local file URI. Returns null if the
- * native binding isn't loaded or encoding throws. Used for the placeholder
- * gradient that renders before either PhotoKit or the encrypted thumbnail
- * resolves a tile.
- */
-export async function encodeBlurhashFromUri(localUri: string): Promise<string | null> {
-  if (!blurhashModule?.encode) return null;
-  try {
-    const hash = await blurhashModule.encode(localUri, 4, 3);
-    if (!hash || hash.length === 0 || hash.length > 64) return null;
-    return hash;
-  } catch {
-    return null;
-  }
-}
-
 const MAX_THUMB_CACHE_ITEMS = 15000;
 const THUMBNAIL_BACKOFF_BASE_MS = 4_000;
 const THUMBNAIL_BACKOFF_MAX_MS = 30_000;
@@ -336,20 +303,13 @@ export async function generateAndUploadThumbnail(
     if (!thumb) return false;
 
     // Persist both sizes: a freshly uploaded photo can render locally while
-    // the server thumbnail upload finishes. Blurhash reads this small WebP,
-    // never the full-resolution source (especially costly for camera RAW).
-    let previewPath: string | null = null;
+    // the server thumbnail upload finishes.
     try {
-      previewPath = await cacheThumbnail(fileId, thumb, variant);
+      const previewPath = await cacheThumbnail(fileId, thumb, variant);
       if (variant === 'medium') thumbCache.set(fileId, previewPath);
     } catch {
       // Persist failure does not block the encrypted server thumbnail.
     }
-    let blurhash: string | null = null;
-    if (previewPath && variant === 'medium' && !isVideoMime(mimeType)) {
-      blurhash = await encodeBlurhashFromUri(previewPath).catch(() => null);
-    }
-
     const wire = await sealThumbnailWire(fileId, thumb, getFileKeyBytes, seal);
     if (wire.byteLength > MAX_ENCRYPTED_THUMB_BYTES_BY_SIZE[variant]) {
       warnThumbnailOnce('[thumbnail] generated thumbnail exceeded upload limit', {
@@ -361,7 +321,7 @@ export async function generateAndUploadThumbnail(
       return false;
     }
 
-    await uploadThumbnail(fileId, wire, variant, blurhash);
+    await uploadThumbnail(fileId, wire, variant);
     return true;
   } catch {
     // Best-effort — swallow.
