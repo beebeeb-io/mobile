@@ -47,6 +47,7 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
         ViewerSession(context, services, router, scope, snack, items, start)
     }
     var ask by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var barsVisible by remember { mutableStateOf(true) }
 
     LaunchedEffect(items, start, session.entryAttempt) { session.loadEntries() }
     DisposableEffect(session) { onDispose { session.dispose() } }
@@ -179,6 +180,8 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
             strip = strip,
             active = session.current,
             bar = bar,
+            barsVisible = barsVisible,
+            onBarsVisible = { barsVisible = it },
             onPage = { if (it in session.entries.indices) session.current = it },
             snack = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
@@ -251,6 +254,8 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
                         onKeepOffline = { session.keepOnPhone(page) },
                         onSwipeDown = { router.dismiss() },
                         onSwipeUp = { session.detailsFor = pageId },
+                        barsVisible = barsVisible,
+                        onBarsVisible = { barsVisible = it },
                     )
                 }
             },

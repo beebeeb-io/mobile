@@ -22,6 +22,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,7 +50,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 @Composable
-fun VideoPage(content: PreviewContent, modifier: Modifier = Modifier) {
+fun VideoPage(
+    content: PreviewContent,
+    modifier: Modifier = Modifier,
+    barsVisible: Boolean? = null,
+    onBarsVisible: ((Boolean) -> Unit)? = null,
+) {
     val context = LocalContext.current
     var retry by remember { mutableIntStateOf(0) }
     val player = remember(retry) { ExoPlayer.Builder(context).build() }
@@ -58,7 +64,9 @@ fun VideoPage(content: PreviewContent, modifier: Modifier = Modifier) {
     var failed by remember { mutableStateOf<String?>(null) }
     var position by remember { mutableIntStateOf(0) }
     var length by remember { mutableIntStateOf(0) }
-    var controls by remember { mutableStateOf(true) }
+    var ownControls by remember { mutableStateOf(true) }
+    val controls = barsVisible ?: ownControls
+    val reportBars by rememberUpdatedState(onBarsVisible)
     val talkBack = remember(context) {
         val manager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
         manager?.isEnabled == true && manager.isTouchExplorationEnabled
@@ -72,7 +80,8 @@ fun VideoPage(content: PreviewContent, modifier: Modifier = Modifier) {
         playing = false
         position = 0
         length = 0
-        controls = true
+        ownControls = true
+        reportBars?.invoke(true)
         try {
             when (content) {
                 is PreviewContent.Stream -> player.setMediaSource(content.source)
@@ -101,7 +110,10 @@ fun VideoPage(content: PreviewContent, modifier: Modifier = Modifier) {
                     val d = player.duration
                     if (d > 0) length = (d / 1000L).toInt()
                 }
-                if (state == Player.STATE_ENDED) controls = true
+                if (state == Player.STATE_ENDED) {
+                    ownControls = true
+                    reportBars?.invoke(true)
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -143,7 +155,8 @@ fun VideoPage(content: PreviewContent, modifier: Modifier = Modifier) {
     LaunchedEffect(playing, controls, talkBack) {
         if (playing && controls && !talkBack) {
             delay(3000)
-            controls = false
+            ownControls = false
+            reportBars?.invoke(false)
         }
     }
 
@@ -159,7 +172,11 @@ fun VideoPage(content: PreviewContent, modifier: Modifier = Modifier) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            if (!moved && !change.isConsumed) controls = !controls
+                            if (!moved && !change.isConsumed) {
+                                val next = !controls
+                                ownControls = next
+                                reportBars?.invoke(next)
+                            }
                             break
                         }
                         if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true

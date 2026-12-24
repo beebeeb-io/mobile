@@ -159,6 +159,8 @@ fun ViewerPage(
     onKeepOffline: () -> Unit,
     onSwipeDown: () -> Unit,
     onSwipeUp: () -> Unit,
+    barsVisible: Boolean? = null,
+    onBarsVisible: ((Boolean) -> Unit)? = null,
 ) {
     when {
         error != null -> ViewerState(
@@ -167,7 +169,12 @@ fun ViewerPage(
             onRetry = onRetry,
         )
         content == null -> ViewerState(busy = true)
-        item.kind == FileKind.Video -> VideoPage(content = content, modifier = Modifier.fillMaxSize())
+        item.kind == FileKind.Video -> VideoPage(
+            content = content,
+            modifier = Modifier.fillMaxSize(),
+            barsVisible = barsVisible,
+            onBarsVisible = onBarsVisible,
+        )
         item.kind == FileKind.Raw -> RawPage(
             item = item,
             info = info,

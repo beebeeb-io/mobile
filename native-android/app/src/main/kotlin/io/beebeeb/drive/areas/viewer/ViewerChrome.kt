@@ -67,6 +67,7 @@ fun viewerChips(
     onOriginal: () -> Unit,
     onCancelOriginal: () -> Unit,
 ): List<AViewerChip> {
+    if (item.kind == FileKind.Video) return emptyList()
     if (item.kind == FileKind.Raw) {
         return listOf(
             AViewerChip(label = stringResource(R.string.viewer_camera_preview_chip, rawFormatName(item, info?.camera))),
