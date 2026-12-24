@@ -181,6 +181,7 @@ private fun DocumentBody(
     var state by remember(item.id) { mutableStateOf<OpenState>(OpenState.Opening) }
     var attempt by remember(item.id) { mutableIntStateOf(0) }
     var askOpen by remember(item.id) { mutableStateOf(false) }
+    var askCopy by remember(item.id) { mutableStateOf<(() -> Unit)?>(null) }
     var exporting by remember(item.id) { mutableStateOf(false) }
 
     val freeRoom = room
@@ -273,8 +274,10 @@ private fun DocumentBody(
                     onToast = { router.toast(it) },
                     onOpenSupport = { router.push(Route.SyncProblems) },
                     onOpenCopy = { file ->
-                        if (!openWith(context, file, mimeOf(item.name))) {
-                            router.toast(context.getString(R.string.document_no_app))
+                        askCopy = {
+                            if (!openWith(context, file, mimeOf(item.name))) {
+                                router.toast(context.getString(R.string.document_no_app))
+                            }
                         }
                     },
                 )
@@ -343,6 +346,15 @@ private fun DocumentBody(
             onOpen = {
                 askOpen = false
                 openElsewhere()
+            },
+        )
+    }
+    askCopy?.let { go ->
+        OpenElsewhereDialog(
+            onDismiss = { askCopy = null },
+            onOpen = {
+                askCopy = null
+                go()
             },
         )
     }
