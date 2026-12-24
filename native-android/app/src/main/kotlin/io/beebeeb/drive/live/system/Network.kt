@@ -88,14 +88,21 @@ internal class PhoneStorage(private val c: LiveContext) {
 
     suspend fun cacheUse(): List<CacheUse> = withContext(Dispatchers.IO) {
         val uid = c.userId ?: return@withContext CacheKind.entries.map { CacheUse(it, 0L) }
-        cacheDirs(uid).map { (kind, dir) -> CacheUse(kind, sizeOf(dir)) }
+        val cache = c.cacheDir(uid)
+        cacheDirs(uid).map { (kind, dir) ->
+            CacheUse(kind, if (kind == CacheKind.Temporary) temporaryBytes(cache) else sizeOf(dir))
+        }
     }
 
     /** Core's own caches are emptied by core, so its index stays right. */
     suspend fun clear(kind: CacheKind) {
         val uid = c.userId ?: return
         when (kind) {
-            CacheKind.Temporary -> { val h = FileCore.of(c).handles(); c.core { h.downloads.clearCache() } }
+            CacheKind.Temporary -> {
+                val h = FileCore.of(c).handles()
+                c.core { h.downloads.clearCache() }
+                withContext(Dispatchers.IO) { runCatching { File(c.cacheDir(uid), "open").deleteRecursively() } }
+            }
             CacheKind.Thumbnails -> { val h = FileCore.of(c).handles(); c.core { h.thumbnails?.clear() }; Unit }
             CacheKind.Offline -> {
                 val files = DriveLive.services.files
@@ -111,7 +118,13 @@ internal class PhoneStorage(private val c: LiveContext) {
     }
 
     suspend fun downloadedBytes(): Long = withContext(Dispatchers.IO) {
-        c.userId?.let { sizeOf(cacheDirs(it).getValue(CacheKind.Temporary)) } ?: 0L
+        c.userId?.let { temporaryBytes(c.cacheDir(it)) } ?: 0L
+    }
+
+    /** Core's downloads, the readable copies in cache/open, and files directly in the account's cache folder. */
+    private fun temporaryBytes(cache: File): Long {
+        val direct = cache.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        return direct + sizeOf(File(cache, "open"))
     }
 
     suspend fun usage(): List<UsageSlice> {
