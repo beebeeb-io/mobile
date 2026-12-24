@@ -223,27 +223,35 @@ private fun SmallFrame(part: WidgetPart) {
 @Composable
 private fun MediumFrame(storage: WidgetPart, backup: WidgetPart, photosOff: Boolean = false) {
     val signedOut = storage.route == WidgetRoute.SignIn && backup.route == WidgetRoute.SignIn
-    Row(
+    Column(
         modifier = GlanceModifier.fillMaxSize()
             .appWidgetBackground()
             .background(WidgetPalette.surface)
             .cornerRadius(widgetRadius())
             .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (signedOut || photosOff) {
-            // Signed out (DA-1011) or photo backup off (DA-1001: only storage): one part tells the whole widget.
-            Part(part = storage, modifier = GlanceModifier.fillMaxWidth().fillMaxHeight())
-        } else {
-            Part(part = storage, modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(end = 10.dp))
-            Box(
-                modifier = GlanceModifier.width(1.dp).fillMaxHeight().background(WidgetPalette.line),
-            ) {}
-            Spacer(GlanceModifier.width(10.dp))
-            Part(
-                part = backup,
-                modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
-            )
+        if (LocalSize.current.height >= 140.dp) {
+            BrandRow()
+            Spacer(GlanceModifier.height(6.dp))
+        }
+        Row(
+            modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (signedOut || photosOff) {
+                // Signed out (DA-1011) or photo backup off (DA-1001: only storage): one part tells the whole widget.
+                Part(part = storage, modifier = GlanceModifier.fillMaxWidth().fillMaxHeight())
+            } else {
+                Part(part = storage, modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(end = 10.dp))
+                Box(
+                    modifier = GlanceModifier.width(1.dp).fillMaxHeight().background(WidgetPalette.line),
+                ) {}
+                Spacer(GlanceModifier.width(10.dp))
+                Part(
+                    part = backup,
+                    modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
+                )
+            }
         }
     }
 }

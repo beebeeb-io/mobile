@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -117,21 +120,23 @@ private fun ConfigPage(
             }
         },
     ) {
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth().selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ChoiceCard(
                 choice = WidgetChoice.Storage,
                 selected = choice == WidgetChoice.Storage,
                 part = storagePart,
                 onClick = { choice = WidgetChoice.Storage },
+                modifier = Modifier.weight(1f),
             )
             ChoiceCard(
                 choice = WidgetChoice.Backup,
                 selected = choice == WidgetChoice.Backup,
                 part = backupPart,
                 onClick = { choice = WidgetChoice.Backup },
+                modifier = Modifier.weight(1f),
             )
         }
     }
@@ -143,11 +148,12 @@ private fun ChoiceCard(
     selected: Boolean,
     part: WidgetPart,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(16.dp)
     Column(
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier
             .clip(shape)
             .background(Ak.colors.surface)
             .border(
@@ -160,12 +166,26 @@ private fun ChoiceCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         WidgetPicture(part = part, modifier = Modifier.clearAndSetSemantics { })
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(text = context.getString(choice.label), style = Ak.type.head, color = Ak.colors.ink)
-            Text(text = context.getString(choice.text), style = Ak.type.sub, color = Ak.colors.sub)
+            RadioButton(
+                selected = selected,
+                onClick = null,
+                colors = RadioButtonDefaults.colors(
+                    selectedColor = Ak.colors.amber,
+                    unselectedColor = Ak.colors.line,
+                ),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(text = context.getString(choice.label), style = Ak.type.head, color = Ak.colors.ink)
+                Text(text = context.getString(choice.text), style = Ak.type.sub, color = Ak.colors.sub)
+            }
         }
     }
 }
@@ -176,7 +196,8 @@ private fun WidgetPicture(part: WidgetPart, modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier = modifier
-            .size(width = 132.dp, height = 132.dp)
+            .fillMaxWidth()
+            .aspectRatio(1f)
             .clip(shape)
             .background(Ak.colors.surface)
             .border(BorderStroke(1.dp, Ak.colors.line), shape)
@@ -195,6 +216,7 @@ private fun WidgetPicture(part: WidgetPart, modifier: Modifier = Modifier) {
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
             )
         }
         Spacer(Modifier.height(8.dp))
