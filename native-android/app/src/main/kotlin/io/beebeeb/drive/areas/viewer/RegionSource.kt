@@ -54,8 +54,8 @@ class RegionSource private constructor(
             rect.bottom, rawHeight - rect.left,
         )
         ExifInterface.ORIENTATION_ROTATE_270 -> Rect(
-            rawWidth - rect.right, rect.top,
-            rawWidth - rect.left, rect.bottom,
+            rawWidth - rect.bottom, rect.left,
+            rawWidth - rect.top, rect.right,
         )
         ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> Rect(
             rawWidth - rect.right, rect.top,
@@ -70,8 +70,8 @@ class RegionSource private constructor(
             rect.bottom, rect.right,
         )
         ExifInterface.ORIENTATION_TRANSVERSE -> Rect(
-            rawWidth - rect.right, rawHeight - rect.bottom,
-            rawWidth - rect.left, rawHeight - rect.top,
+            rawWidth - rect.bottom, rawHeight - rect.right,
+            rawWidth - rect.top, rawHeight - rect.left,
         )
         else -> Rect(rect)
     }

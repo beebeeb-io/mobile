@@ -40,7 +40,7 @@ fun ViewerOverlays(
     onRenameDismiss: () -> Unit,
     onRenamed: (FileID) -> Unit,
     onMoveDismiss: () -> Unit,
-    onMove: (FileID, FileID, String) -> Unit,
+    onMove: (FileID, FileID?, String) -> Unit,
     onProtectedSettings: () -> Unit,
     onProtectedDismiss: () -> Unit,
     onPhoneMenuDismiss: () -> Unit,

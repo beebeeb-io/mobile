@@ -94,7 +94,7 @@ class ViewerSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            failure = e.words()
+            failure = e.words
         }
         loading = false
     }
@@ -121,7 +121,7 @@ class ViewerSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            errors[id] = e.words()
+            errors[id] = e.words ?: context.getString(R.string.viewer_could_not_load)
         }
     }
 
@@ -154,7 +154,7 @@ class ViewerSession(
                 throw e
             } catch (e: Throwable) {
                 showingOriginal[id] = false
-                snack.show(listOf(context.getString(R.string.viewer_could_not_get_original), e.words()).joinToString(" "))
+                snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_get_original), e.words).joinToString(" "))
             }
         }
     }
@@ -184,7 +184,7 @@ class ViewerSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                snack.show(listOf(context.getString(R.string.viewer_could_not_keep), e.words()).joinToString(" "))
+                snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_keep), e.words).joinToString(" "))
             }
         }
     }
@@ -205,7 +205,7 @@ class ViewerSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                snack.show(listOf(context.getString(R.string.viewer_could_not_remove), e.words()).joinToString(" "))
+                snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_remove), e.words).joinToString(" "))
             }
         }
     }
@@ -227,7 +227,7 @@ class ViewerSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                snack.show(listOf(context.getString(R.string.viewer_could_not_restore), e.words()).joinToString(" "))
+                snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_restore), e.words).joinToString(" "))
             }
         }
     }
@@ -268,7 +268,7 @@ class ViewerSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                snack.show(listOf(context.getString(R.string.viewer_could_not_trash), e.words()).joinToString(" "))
+                snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_trash), e.words).joinToString(" "))
             }
         }
     }
@@ -292,7 +292,7 @@ class ViewerSession(
             } catch (e: SaveToPhone.Unsupported) {
                 snack.show(context.getString(R.string.viewer_cant_save))
             } catch (e: Throwable) {
-                snack.show(listOf(context.getString(R.string.viewer_could_not_save), e.words()).joinToString(" "))
+                snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_save), e.words).joinToString(" "))
             }
         }
     }
@@ -308,7 +308,7 @@ class ViewerSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                snack.show(listOf(context.getString(R.string.viewer_could_not_open_other), e.words()).joinToString(" "))
+                snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_open_other), e.words).joinToString(" "))
             }
         }
     }
@@ -321,12 +321,12 @@ class ViewerSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                snack.show(listOf(context.getString(R.string.viewer_could_not_duplicate), e.words()).joinToString(" "))
+                snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_duplicate), e.words).joinToString(" "))
             }
         }
     }
 
-    fun move(id: FileID, folderId: FileID, folderName: String) {
+    fun move(id: FileID, folderId: FileID?, folderName: String) {
         scope.launch {
             try {
                 services.files.move(listOf(id), folderId)
@@ -334,7 +334,7 @@ class ViewerSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                snack.show(listOf(context.getString(R.string.viewer_could_not_move), e.words()).joinToString(" "))
+                snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_move), e.words).joinToString(" "))
             }
         }
     }

@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 object SaveToPhone {
     class Unsupported : Exception("This file can't be saved here")
 
-    suspend fun save(context: Context, item: FileItem, content: PreviewContent) = withContext(Dispatchers.IO) {
+    suspend fun save(context: Context, item: FileItem, content: PreviewContent): Unit = withContext(Dispatchers.IO) {
         val bytes: ByteArray = when (content) {
             is PreviewContent.Image -> content.data
             is PreviewContent.File -> content.file.readBytes()
@@ -44,6 +44,7 @@ object SaveToPhone {
                 val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 resolver.update(uri, done, null, null)
             }
+            Unit
         } catch (e: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
             throw e

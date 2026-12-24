@@ -16,7 +16,7 @@ fun mimeOf(name: String): String? {
 /** Opens an exported file in another app through the app's FileProvider. False when nothing could open it. */
 fun openWith(context: Context, file: File, mime: String?): Boolean {
     return try {
-        val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+        val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, mime ?: "*/*")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
