@@ -6,8 +6,6 @@ import android.content.res.AssetFileDescriptor
 import android.graphics.Point
 import android.os.Bundle
 import android.os.CancellationSignal
-import android.os.Handler
-import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
@@ -212,7 +210,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             return storage.openProxyFileDescriptor(
                 ParcelFileDescriptor.MODE_READ_ONLY,
                 callback,
-                Handler(Looper.getMainLooper()),
+                ProviderWrites.readHandler,
             ) ?: throw IOException("Unavailable")
         } catch (e: Exception) {
             runCatching { reader.close() }

@@ -55,6 +55,13 @@ internal object ProviderWrites {
         Handler(thread.looper)
     }
 
+    /** Reads by another app run here: downloading and decrypting must not hold up the app's main thread. */
+    val readHandler: Handler by lazy {
+        val thread = HandlerThread("beebeeb-provider-reads")
+        thread.start()
+        Handler(thread.looper)
+    }
+
     private fun baseDir(context: Context): File = File(context.filesDir, "provider-writes")
 
     private fun accountDir(context: Context, account: String): File =
