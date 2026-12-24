@@ -55,6 +55,11 @@ internal fun SharedScreen(services: Services, router: Router, start: Int = 0) {
     val zone = remember { ZoneId.systemDefault() }
     val controller = remember(services, router) { SharedController(services, router, scope, res) }
 
+    var sort by remember { mutableStateOf(SharedSort.Modified) }
+    var order by remember { mutableStateOf(defaultOrder(SharedSort.Modified)) }
+    var foldersFirst by remember { mutableStateOf(true) }
+    val pagerState = rememberPagerState(initialPage = start.coerceIn(0, 2)) { 3 }
+
     val people = controller.people
     if (people != null) {
         PeopleScreen(
@@ -80,9 +85,6 @@ internal fun SharedScreen(services: Services, router: Router, start: Int = 0) {
         return
     }
 
-    var sort by remember { mutableStateOf(SharedSort.Modified) }
-    var order by remember { mutableStateOf(defaultOrder(SharedSort.Modified)) }
-    var foldersFirst by remember { mutableStateOf(true) }
     var sortOpen by remember { mutableStateOf(false) }
     var hasFolders by remember { mutableStateOf(false) }
 
@@ -96,7 +98,6 @@ internal fun SharedScreen(services: Services, router: Router, start: Int = 0) {
         }
     }
 
-    val pagerState = rememberPagerState(initialPage = start.coerceIn(0, 2)) { 3 }
     val page = pagerState.currentPage
     val presented by router.presented.collectAsState()
     var wasCount by remember { mutableStateOf(presented.size) }

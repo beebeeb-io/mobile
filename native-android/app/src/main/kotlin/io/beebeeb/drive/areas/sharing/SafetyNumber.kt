@@ -1,5 +1,6 @@
 package io.beebeeb.drive.areas.sharing
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +77,7 @@ fun SafetyNumberScreen(
     var askRemove by remember(email) { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
+    BackHandler { if (!busy) onBack() }
 
     LaunchedEffect(email, tick) {
         failed = false

@@ -1,5 +1,6 @@
 package io.beebeeb.drive.areas.sharing
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -118,6 +119,7 @@ fun PeopleScreen(
         )
         return
     }
+    BackHandler { onBack() }
 
     AScreen(
         modifier = modifier,
@@ -272,6 +274,7 @@ private fun PersonScreen(
         )
         return
     }
+    BackHandler { if (!changing && !removing) onBack() }
 
     fun changeRole(next: FolderRole) {
         if (changing || next == role) return
