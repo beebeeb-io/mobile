@@ -62,6 +62,23 @@ internal fun coreRefusal(item: FileItem, mutation: String): CoreAnswer {
     }
 }
 
+/**
+ * The words for a change refused in Backups or a service's folder, or null when it may go ahead.
+ * A service's folder always names the protected message; Backups takes core's words.
+ */
+internal fun mutationWords(item: FileItem, mutation: String, protected: String): String? {
+    if (item.managedBy != null) return protected
+    return when (val answer = coreRefusal(item, mutation)) {
+        CoreAnswer.NotProtected -> if (item.readOnly) protected else null
+        CoreAnswer.Allowed, CoreAnswer.Failed -> null
+        is CoreAnswer.Refused -> answer.words
+    }
+}
+
+/** True when a refusal names the protected folder dialog rather than a message from core. */
+internal fun protectedDialog(item: FileItem): Boolean =
+    item.managedBy != null || (item.readOnly && backupPosition(item) == null)
+
 private sealed interface ActionStep {
     data object Sheet : ActionStep
     data object Rename : ActionStep
@@ -101,27 +118,14 @@ fun FileActionsSheet(
     val couldNotMove = stringResource(R.string.actions_could_not_move)
 
     fun protectedWords(): String {
-        val service = context.getString(
-            if (item.managedBy == "mail_backup") R.string.actions_protected_mail else R.string.actions_protected_service,
-        )
-        return context.getString(R.string.actions_protected_text, service)
+        val word = if (item.managedBy == "mail_backup") R.string.actions_protected_mail else R.string.actions_protected_service
+        return context.getString(R.string.actions_protected_text, context.getString(word))
     }
-
-    fun refusal(mutation: String): String? {
-        // A service's folder always shows the protected message; nothing in it is renamed, moved, copied or trashed.
-        if (item.managedBy != null) return protectedWords()
-        return when (val answer = coreRefusal(item, mutation)) {
-            CoreAnswer.NotProtected, CoreAnswer.Allowed -> null
-            is CoreAnswer.Refused -> answer.words
-            CoreAnswer.Failed -> null
-        }
-    }
+    fun refusal(mutation: String): String? = mutationWords(item, mutation, protectedWords())
 
     // Refused: a service's folder shows the protected dialog, Backups a message; nothing changes either way.
     fun refuse(text: String) {
-        if (item.managedBy != null) {
-            step = ActionStep.Refused(text)
-        } else {
+        if (protectedDialog(item)) step = ActionStep.Refused(text) else {
             onDismiss()
             router.toast(text)
         }
@@ -140,7 +144,8 @@ fun FileActionsSheet(
         }
     }
 
-    val onPhone = item.offline is OfflineState.Ready || item.offline is OfflineState.Loading || item.offline is OfflineState.Queued
+    val onPhone = item.offline is OfflineState.Ready ||
+        item.offline is OfflineState.Loading || item.offline is OfflineState.Queued
 
     when (val shown = step) {
         ActionStep.Sheet -> ASheet(
@@ -245,8 +250,8 @@ fun FileActionsSheet(
         ActionStep.Rename -> NameDialog(
             title = stringResource(R.string.actions_rename), action = stringResource(R.string.actions_save),
             initial = item.name, folder = item.parent, isFolder = item.isFolder, original = item.name,
-            transfers = services.transfers, onDismiss = onDismiss,
-            onSave = { name -> files.rename(item.id, name) },
+            transfers = services.transfers, onDismiss = onDismiss, contextItem = item,
+            protectedMessage = protectedWords(), onSave = { name -> files.rename(item.id, name) },
         )
 
         ActionStep.Move -> FolderPickerSheet(
@@ -263,16 +268,14 @@ fun FileActionsSheet(
         is ActionStep.Refused -> ADialog(
             title = stringResource(R.string.actions_protected_title), onDismiss = onDismiss, text = shown.text,
             actions = listOf(
-                ADialogAction(label = stringResource(R.string.actions_open_settings), onClick = {
+                ADialogAction(stringResource(R.string.actions_open_settings), onClick = {
                     onDismiss()
-                    if (onOpenSettings != null) {
-                        onOpenSettings()
-                    } else {
+                    if (onOpenSettings != null) onOpenSettings() else {
                         router.clearPresented()
                         router.setTab(AppTab.Settings)
                     }
                 }),
-                ADialogAction(label = stringResource(R.string.actions_ok), onClick = onDismiss),
+                ADialogAction(stringResource(R.string.actions_ok), onClick = onDismiss),
             ),
         )
     }
@@ -284,17 +287,10 @@ fun FileActionsSheet(
  */
 @Composable
 fun NameDialog(
-    title: String,
-    action: String,
-    initial: String,
-    folder: FileID?,
-    isFolder: Boolean,
-    transfers: TransfersService,
-    onDismiss: () -> Unit,
-    onDone: () -> Unit = onDismiss,
-    original: String? = null,
-    note: String? = null,
-    onSave: suspend (String) -> Unit,
+    title: String, action: String, initial: String, folder: FileID?, isFolder: Boolean,
+    transfers: TransfersService, onDismiss: () -> Unit, onDone: () -> Unit = onDismiss,
+    original: String? = null, note: String? = null, contextItem: FileItem? = null,
+    protectedMessage: String = "", onSave: suspend (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -313,6 +309,14 @@ fun NameDialog(
         else -> null
     }
     val sameName = original != null && clean.equals(original.trim(), ignoreCase = true)
+
+    // A refused rename shows core's words in the field instead of saving.
+    var refusal by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(clean, original, contextItem?.id) {
+        refusal = null
+        if (contextItem == null || invalid != null || clean.isEmpty() || sameName) return@LaunchedEffect
+        refusal = mutationWords(contextItem, "rename", protectedMessage)
+    }
 
     LaunchedEffect(clean, original) {
         if (invalid != null || clean.isEmpty() || sameName) {
@@ -333,12 +337,12 @@ fun NameDialog(
         checking = false
     }
 
-    val errorText = failure ?: invalid ?: if (taken) {
+    val errorText = refusal ?: failure ?: invalid ?: if (taken) {
         context.getString(if (isFolder) R.string.actions_name_taken_folder else R.string.actions_name_taken_file, clean)
     } else {
         null
     }
-    val canSave = invalid == null && !taken && !checking && !busy && clean.isNotEmpty()
+    val canSave = refusal == null && invalid == null && !taken && !checking && !busy && clean.isNotEmpty()
     val submit = {
         if (canSave) {
             if (original != null && clean == original.trim()) {
@@ -367,27 +371,14 @@ fun NameDialog(
         focus.requestFocus()
     }
 
-    ADialog(
-        title = title,
-        onDismiss = onDismiss,
-        actions = listOf(
-            ADialogAction(label = stringResource(R.string.actions_cancel), onClick = onDismiss),
-            ADialogAction(label = action, enabled = canSave, busy = busy, onClick = submit),
-        ),
-    ) {
+    ADialog(title, onDismiss, listOf(
+        ADialogAction(stringResource(R.string.actions_cancel), onClick = onDismiss),
+        ADialogAction(action, enabled = canSave, busy = busy, onClick = submit),
+    )) {
         AField(
-            value = value,
-            onValueChange = {
-                value = it
-                failure = null
-            },
-            label = stringResource(R.string.actions_name),
-            error = errorText,
-            singleLine = true,
-            imeAction = ImeAction.Done,
-            onImeAction = submit,
-            focusRequester = focus,
-            selectAll = true,
+            value = value, onValueChange = { value = it; failure = null },
+            label = stringResource(R.string.actions_name), error = errorText, singleLine = true,
+            imeAction = ImeAction.Done, onImeAction = submit, focusRequester = focus, selectAll = true,
         )
         if (note != null) ANote(note, follows = true)
     }

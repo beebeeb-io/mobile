@@ -20,7 +20,6 @@ import io.beebeeb.kit.AList
 import io.beebeeb.kit.ALead
 import io.beebeeb.kit.ARow
 import io.beebeeb.kit.ASheet
-import io.beebeeb.kit.AkIcon
 import java.io.File
 
 /**
@@ -94,28 +93,32 @@ private fun DetailsBody(
     }
     AGroup {
         if (!item.isFolder) {
-            ARow(title = size, value = formatSize(item.size))
+            item { ARow(title = size, value = formatSize(item.size)) }
         }
-        ARow(title = changed, value = item.modified?.detailText() ?: stringResource(R.string.actions_no))
-        ARow(title = added, value = item.created?.detailText() ?: stringResource(R.string.actions_no))
-        ARow(
-            title = where,
-            value = place,
-            wrap = true,
-            onClick = {
-                router.clearPresented()
-                router.setPath(AppTab.Files, details.path.map { Route.Folder(it.id) })
-                router.setTab(AppTab.Files)
-            },
-        )
-        ARow(title = onPhone, value = if (item.offline is OfflineState.Ready) yes else no)
-        ARow(title = encrypted, value = stringResource(R.string.actions_encrypted_value))
-        if (!item.isFolder) {
+        item { ARow(title = changed, value = item.modified?.detailText() ?: stringResource(R.string.actions_no)) }
+        item { ARow(title = added, value = item.created?.detailText() ?: stringResource(R.string.actions_no)) }
+        item {
             ARow(
-                title = versions,
-                value = pluralStringResource(R.plurals.actions_versions_count, count, count),
-                onClick = onOpenVersions,
+                title = where,
+                value = place,
+                wrap = true,
+                onClick = {
+                    router.clearPresented()
+                    router.setPath(AppTab.Files, details.path.map { Route.Folder(it.id) })
+                    router.setTab(AppTab.Files)
+                },
             )
+        }
+        item { ARow(title = onPhone, value = if (item.offline is OfflineState.Ready) yes else no) }
+        item { ARow(title = encrypted, value = stringResource(R.string.actions_encrypted_value)) }
+        if (!item.isFolder) {
+            item {
+                ARow(
+                    title = versions,
+                    value = pluralStringResource(R.plurals.actions_versions_count, count, count),
+                    onClick = onOpenVersions,
+                )
+            }
         }
     }
 }

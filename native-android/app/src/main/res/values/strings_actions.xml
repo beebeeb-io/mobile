@@ -16,6 +16,7 @@
     <string name="actions_undo">Undo</string>
     <string name="actions_could_not_trash">Couldn\'t move to Trash.</string>
     <string name="actions_duplicated">Duplicated</string>
+    <string name="actions_could_not_rename">Couldn't rename it.</string>
     <string name="actions_could_not_copy">Couldn\'t make a copy.</string>
     <string name="actions_keeping">Keeping on this phone</string>
     <string name="actions_removed_phone">Removed from this phone</string>

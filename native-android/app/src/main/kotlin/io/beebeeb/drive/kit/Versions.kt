@@ -35,7 +35,6 @@ import io.beebeeb.kit.ASheet
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
-import io.beebeeb.kit.AkType
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId

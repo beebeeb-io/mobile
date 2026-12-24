@@ -67,8 +67,8 @@ fun TwoVersionsSheet(
             }
         }
         AGroup {
-            ARow(title = mineLabel, sub = mineValue)
-            ARow(title = theirsTitle, sub = theirsValue)
+            item { ARow(title = mineLabel, sub = mineValue) }
+            item { ARow(title = theirsTitle, sub = theirsValue) }
         }
         if (all > 1) {
             ACheckRow(
