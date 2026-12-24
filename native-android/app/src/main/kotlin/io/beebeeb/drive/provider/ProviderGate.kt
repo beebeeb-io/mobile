@@ -9,6 +9,7 @@ import io.beebeeb.drive.MainActivity
 import io.beebeeb.drive.live.DriveLive
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -22,6 +23,17 @@ internal object ProviderGate {
     /** Called whenever the picker asks for an unlock or sign-in; lets the service tell the screens. */
     @Volatile
     var onUnlockAsked: (() -> Unit)? = null
+
+    /** Waits a moment for the live layer and the kept session, then asks the same question as [requireAccess]. */
+    suspend fun ready(context: Context) {
+        withTimeoutOrNull(10_000) {
+            while (runCatching { DriveLive.context }.isFailure) delay(50)
+            val c = DriveLive.context
+            c.account.state.first { it != AccountState.Loading }
+            if (c.userId == null && c.account.state.value is AccountState.SignedIn) runCatching { c.open() }
+        }
+        requireAccess(context)
+    }
 
     fun requireAccess(context: Context) {
         val c = runCatching { DriveLive.context }.getOrNull() ?: authRequired(context)

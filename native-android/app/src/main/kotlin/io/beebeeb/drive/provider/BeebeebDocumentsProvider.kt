@@ -12,6 +12,7 @@ import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
 import android.database.Cursor
 import android.database.MatrixCursor
+import io.beebeeb.account.AccountState
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.ThumbSize
 import io.beebeeb.drive.live.DriveLive
@@ -57,7 +58,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
     private fun <T> live(block: suspend (LiveContext, FileProviderServiceHandle) -> T): T {
         val context = ctx()
         return runBlocking {
-            ProviderGate.requireAccess(context)
+            ProviderGate.ready(context)
             val c = DriveLive.context
             withContext(c.io) {
                 val service = ProviderHub.service(context, c)
@@ -66,9 +67,13 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
         }
     }
 
-    override fun queryRoots(projection: Array<String>?): Cursor = guarded {
-        ProviderGate.requireAccess(ctx())
+    override fun queryRoots(projection: Array<String>?): Cursor {
         val cursor = MatrixCursor(ROOT_PROJECTION)
+        // Never a reason to leave Beebeeb out of the picker: only a signed-out account has no root to show.
+        val signedOut = runCatching {
+            DriveLive.context.account.state.value is AccountState.SignedOut
+        }.getOrDefault(true)
+        if (signedOut) return cursor
         cursor.addRow(
             arrayOf<Any?>(
                 ProviderContract.ROOT_ID,
@@ -83,7 +88,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
                 "*/*",
             )
         )
-        cursor
+        return cursor
     }
 
     override fun queryDocument(documentId: String, projection: Array<String>?): Cursor = guarded {
@@ -174,7 +179,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
         val write = mode.contains('w')
         val truncate = mode.contains('t') || mode == "w"
         runBlocking {
-            ProviderGate.requireAccess(context)
+            ProviderGate.ready(context)
             val c = DriveLive.context
             withContext(c.io) {
                 if (write) {
@@ -306,7 +311,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String = guarded {
         val context = ctx()
         runBlocking {
-            ProviderGate.requireAccess(context)
+            ProviderGate.ready(context)
             val c = DriveLive.context
             withContext(c.io) {
                 val service = ProviderHub.service(context, c)
@@ -326,7 +331,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
     override fun deleteDocument(documentId: String) = guarded {
         val context = ctx()
         runBlocking {
-            ProviderGate.requireAccess(context)
+            ProviderGate.ready(context)
             val c = DriveLive.context
             withContext(c.io) {
                 val pending = ProviderWrites.deletePending(documentId)
@@ -345,7 +350,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
     override fun removeDocument(documentId: String, parentDocumentId: String) = guarded {
         val context = ctx()
         runBlocking {
-            ProviderGate.requireAccess(context)
+            ProviderGate.ready(context)
             val c = DriveLive.context
             withContext(c.io) {
                 val pending = ProviderWrites.deletePending(documentId)
@@ -364,7 +369,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
     override fun renameDocument(documentId: String, displayName: String): String = guarded {
         val context = ctx()
         runBlocking {
-            ProviderGate.requireAccess(context)
+            ProviderGate.ready(context)
             val c = DriveLive.context
             withContext(c.io) {
                 val pending = ProviderWrites.pending(documentId)
@@ -391,7 +396,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
     ): String = guarded {
         val context = ctx()
         runBlocking {
-            ProviderGate.requireAccess(context)
+            ProviderGate.ready(context)
             val c = DriveLive.context
             withContext(c.io) {
                 val target = ProviderContract.parentIdOf(targetParentDocumentId)
@@ -417,7 +422,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean = guarded {
         val context = ctx()
         runBlocking {
-            ProviderGate.requireAccess(context)
+            ProviderGate.ready(context)
             val c = DriveLive.context
             withContext(c.io) {
                 if (ProviderContract.isRoot(parentDocumentId)) return@withContext true

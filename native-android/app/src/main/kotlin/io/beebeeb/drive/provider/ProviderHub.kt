@@ -18,6 +18,7 @@ internal object ProviderHub {
 
     suspend fun service(context: Context, c: LiveContext): FileProviderServiceHandle {
         val currentUser = c.userId ?: error("Locked")
+        val app = context.applicationContext
         gate.acquire()
         try {
             synchronized(lock) {
@@ -28,20 +29,25 @@ internal object ProviderHub {
                 userId = null
                 if (bound !== c) {
                     bound = c
-                    c.onClose { close() }
+                    c.onOpen { app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null) }
+                    c.onClose {
+                        close()
+                        app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null)
+                    }
                     c.onSignOut("file-provider", needsServer = false) {
                         ProviderWrites.clearAccount(currentUser)
                         ProviderWrites.forget()
                         close()
+                        app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null)
                         true
                     }
                     c.onRevoked { account ->
                         ProviderWrites.clearAccount(account)
                         close()
+                        app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null)
                     }
                 }
             }
-            val app = context.applicationContext
             val notifier = object : DomainNotifierCallback {
                 override fun signalWorkingSet(): Boolean {
                     runCatching {
