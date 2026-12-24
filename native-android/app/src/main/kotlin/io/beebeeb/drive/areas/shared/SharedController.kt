@@ -214,26 +214,13 @@ class SharedController(
     /** Accepts an invite; when the contact's key changed, the warning dialog comes first. */
     fun accept(invite: Invite) {
         act("inv:" + invite.id, R.string.shared_cant_accept) {
-            val found = try {
-                services.sharing.keyWarning(invite.email)
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Throwable) {
-                null
-            }
+            val found = services.sharing.keyWarning(invite.email)
             if (found != null) {
                 warned = invite
                 warning = found
             } else {
                 approveNow(invite)
             }
-        }
-    }
-
-    /** Approves an invite someone already accepted (By me, waiting for approval). */
-    fun approveInvite(invite: Invite) {
-        act("inv:" + invite.id, R.string.shared_cant_accept) {
-            approveNow(invite)
         }
     }
 

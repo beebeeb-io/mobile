@@ -171,7 +171,7 @@ internal fun ByMePage(
                         ApprovalRow(
                             invite = invite,
                             busy = ("inv:" + invite.id) in controller.busy,
-                            onApprove = { controller.approveInvite(invite) },
+                            onApprove = { controller.accept(invite) },
                             onDecline = { controller.declining = invite },
                         )
                     }
