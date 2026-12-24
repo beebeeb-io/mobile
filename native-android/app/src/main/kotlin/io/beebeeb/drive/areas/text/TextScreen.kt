@@ -436,9 +436,15 @@ fun TextScreen(
                                 scroll = renderedScroll,
                                 onLink = { linkUrl = it },
                                 modifier = Modifier.fillMaxSize(),
+                                totalLines = document.totalLines,
                             )
                         } else {
-                            MarkdownSourceView(text = document.text, scroll = mdSourceScroll, modifier = Modifier.fillMaxSize())
+                            MarkdownSourceView(
+                                text = document.text,
+                                scroll = mdSourceScroll,
+                                modifier = Modifier.fillMaxSize(),
+                                totalLines = document.totalLines,
+                            )
                         }
                     }
                 } else if (isTable) {

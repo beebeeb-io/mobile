@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -49,12 +51,34 @@ import io.beebeeb.kit.ADialog
 import io.beebeeb.kit.ADialogAction
 import io.beebeeb.kit.Ak
 import java.net.IDN
+import java.text.NumberFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private const val LINK_TAG = "URL"
 
+/** The most Markdown lines that are laid out (the same as the source view). */
+private const val MAX_MARKDOWN_LINES = 500
+
 private class MdRow(val kind: Int, val text: String, val level: Int = 0, val indent: Int = 0)
+
+/** One block already styled off the main thread, ready to draw. */
+private class MdBlock(val kind: Int, val text: AnnotatedString, val level: Int = 0, val indent: Int = 0)
+
+/** The blocks of a note, and whether the file continues past the lines shown. */
+private class MdDoc(val blocks: List<MdBlock>, val more: Boolean, val shown: Int, val total: Int)
+
+/** The lines of a note that are laid out, and the count of the whole file as buildSource counts it. */
+private class MdLines(val lines: List<String>, val more: Boolean, val shown: Int, val total: Int)
+
+private fun mdLines(text: String, totalLines: Int?): MdLines {
+    val trimmed = if (text.endsWith("\n")) text.dropLast(1) else text
+    val all = if (trimmed.isEmpty()) listOf("") else trimmed.split('\n')
+    val kept = all.take(MAX_MARKDOWN_LINES)
+    val total = totalLines ?: all.size
+    val shown = minOf(MAX_MARKDOWN_LINES, all.size)
+    return MdLines(kept, total > shown, shown, total)
+}
 
 private const val KIND_CODE = 0
 private const val KIND_HEADING = 1
@@ -63,10 +87,10 @@ private const val KIND_LIST = 3
 private const val KIND_QUOTE = 4
 private const val KIND_PARAGRAPH = 5
 
-private fun parseMarkdown(text: String): List<MdRow> {
+private fun parseMarkdown(lines: List<String>): List<MdRow> {
     val rows = ArrayList<MdRow>()
     var fenced = false
-    for (raw in text.split('\n')) {
+    for (raw in lines) {
         val trimmed = raw.trimStart()
         if (trimmed.startsWith("```")) {
             fenced = !fenced
@@ -176,7 +200,30 @@ private fun appendInline(builder: AnnotatedString.Builder, s: String, look: MdLo
     }
 }
 
-private fun inline(text: String, look: MdLook): AnnotatedString = buildAnnotatedString { appendInline(this, text, look, false, false) }
+private fun inline(text: String, look: MdLook): AnnotatedString =
+    if (text.length > 4000) AnnotatedString(text) else buildAnnotatedString { appendInline(this, text, look, false, false) }
+
+/** Lays out the blocks of a note and styles their inline marks off the main thread. */
+private fun buildMarkdown(lines: MdLines, look: MdLook): MdDoc {
+    val rows = parseMarkdown(lines.lines)
+    val blocks = rows.map { row ->
+        when (row.kind) {
+            KIND_CODE -> MdBlock(row.kind, AnnotatedString(row.text.ifEmpty { " " }))
+            KIND_RULE -> MdBlock(row.kind, AnnotatedString(""))
+            KIND_HEADING -> MdBlock(row.kind, inline(row.text, look), level = row.level)
+            KIND_LIST -> MdBlock(
+                row.kind,
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = look.ink)) { append("•  ") }
+                    append(inline(row.text, look))
+                },
+                indent = row.indent,
+            )
+            else -> MdBlock(row.kind, inline(row.text, look), indent = row.indent)
+        }
+    }
+    return MdDoc(blocks, lines.more, lines.shown, lines.total)
+}
 
 @Composable
 private fun InlineText(
@@ -204,66 +251,86 @@ private fun InlineText(
     )
 }
 
-/** A note rendered by our own Markdown code as Compose text: headings, lists, quotes, code, rules and inline marks. */
+/** The row under a note that continues past the lines shown, as a code file shows it. */
+@Composable
+private fun ShowingLinesRow(shown: Int, total: Int) {
+    val c = Ak.colors
+    val numberFormat = remember { NumberFormat.getIntegerInstance() }
+    Column(Modifier.fillMaxWidth().background(c.surface)) {
+        HorizontalDivider(color = c.line)
+        Text(
+            text = stringResource(R.string.text_showing_lines, numberFormat.format(shown), numberFormat.format(total)),
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            style = Ak.type.sub,
+            color = c.sub,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/**
+ * A note rendered by our own Markdown code as Compose text: headings, lists, quotes, code, rules and inline marks.
+ * The first 500 lines are shown, then the row that says so. [totalLines] is the whole file's count when [text] is
+ * only its start.
+ */
 @Composable
 fun MarkdownView(
     text: String,
     scroll: ScrollState,
     onLink: (String) -> Unit,
     modifier: Modifier = Modifier,
+    totalLines: Int? = null,
 ) {
-    val rows by produceState(initialValue = emptyList<MdRow>(), text) {
-        value = withContext(Dispatchers.Default) { parseMarkdown(text) }
-    }
     val c = Ak.colors
     val mono = Ak.type.mono.fontFamily ?: FontFamily.Monospace
     val look = remember(c, c.ink, c.sub, c.tile, mono) {
         MdLook(ink = c.ink, sub = c.sub, link = c.ink, codeBg = c.tile, mono = mono)
     }
-    Column(modifier.fillMaxWidth().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
-        SelectionContainer {
-            Column {
-                rows.forEach { row ->
-                    when (row.kind) {
-                        KIND_CODE -> Text(
-                            text = row.text.ifEmpty { " " },
-                            modifier = Modifier.padding(vertical = 3.dp),
-                            style = Ak.type.mono.copy(fontFeatureSettings = "liga 0"),
-                            color = c.ink,
-                        )
-                        KIND_HEADING -> {
-                            val style = when {
-                                row.level == 1 -> Ak.type.large.copy(fontWeight = FontWeight.Bold)
-                                row.level == 2 -> Ak.type.title.copy(fontWeight = FontWeight.Bold)
-                                else -> Ak.type.head.copy(fontWeight = FontWeight.SemiBold)
-                            }
-                            InlineText(
-                                text = inline(row.text, look),
-                                modifier = Modifier.padding(top = if (row.level == 1) 0.dp else 10.dp, bottom = 2.dp).semantics { heading() },
-                                onLink = onLink,
-                                style = style,
+    val doc by produceState(initialValue = MdDoc(emptyList(), false, 0, 0), text, look, totalLines) {
+        value = withContext(Dispatchers.Default) { buildMarkdown(mdLines(text, totalLines), look) }
+    }
+    val rows = doc.blocks
+    Column(modifier.fillMaxWidth().verticalScroll(scroll)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+            SelectionContainer {
+                Column {
+                    rows.forEach { row ->
+                        when (row.kind) {
+                            KIND_CODE -> Text(
+                                text = row.text,
+                                modifier = Modifier.padding(vertical = 3.dp),
+                                style = Ak.type.mono.copy(fontFeatureSettings = "liga 0"),
+                                color = c.ink,
                             )
-                        }
-                        KIND_RULE -> HorizontalDivider(Modifier.padding(vertical = 6.dp), color = c.line)
-                        KIND_LIST -> {
-                            val bullet = buildAnnotatedString {
-                                withStyle(SpanStyle(color = c.ink)) { append("•  ") }
-                                append(inline(row.text, look))
+                            KIND_HEADING -> {
+                                val style = when {
+                                    row.level == 1 -> Ak.type.large.copy(fontWeight = FontWeight.Bold)
+                                    row.level == 2 -> Ak.type.title.copy(fontWeight = FontWeight.Bold)
+                                    else -> Ak.type.head.copy(fontWeight = FontWeight.SemiBold)
+                                }
+                                InlineText(
+                                    text = row.text,
+                                    modifier = Modifier.padding(top = if (row.level == 1) 0.dp else 10.dp, bottom = 2.dp).semantics { heading() },
+                                    onLink = onLink,
+                                    style = style,
+                                )
                             }
-                            InlineText(bullet, Modifier.padding(start = row.indent.dp), onLink = onLink)
+                            KIND_RULE -> HorizontalDivider(Modifier.padding(vertical = 6.dp), color = c.line)
+                            KIND_LIST -> InlineText(row.text, Modifier.padding(start = row.indent.dp), onLink = onLink)
+                            KIND_QUOTE -> InlineText(
+                                text = row.text,
+                                modifier = Modifier.padding(start = row.indent.dp),
+                                onLink = onLink,
+                                color = c.sub,
+                            )
+                            else -> InlineText(row.text, onLink = onLink)
                         }
-                        KIND_QUOTE -> InlineText(
-                            text = inline(row.text, look),
-                            modifier = Modifier.padding(start = row.indent.dp),
-                            onLink = onLink,
-                            color = c.sub,
-                        )
-                        else -> InlineText(inline(row.text, look), onLink = onLink)
+                        Spacer(Modifier.height(6.dp))
                     }
-                    Spacer(Modifier.height(6.dp))
                 }
             }
         }
+        if (doc.more) ShowingLinesRow(doc.shown, doc.total)
     }
 }
 
@@ -352,30 +419,51 @@ fun LinkDialog(url: String, onDismiss: () -> Unit, onCopied: () -> Unit) {
     }
 }
 
-/** Source mode of a note: the Markdown marks in the quiet colour, code in mono, and links with their full address shown. */
+/**
+ * Source mode of a note: the Markdown marks in the quiet colour, code in mono, and links with their full address
+ * shown. The first 500 lines are shown, then the row that says so.
+ */
 @Composable
-fun MarkdownSourceView(text: String, scroll: ScrollState, modifier: Modifier = Modifier) {
+fun MarkdownSourceView(
+    text: String,
+    scroll: ScrollState,
+    modifier: Modifier = Modifier,
+    totalLines: Int? = null,
+) {
     val c = Ak.colors
-    val lines by produceState(initialValue = emptyList<AnnotatedString>(), text) {
+    val doc by produceState(initialValue = MdDoc(emptyList(), false, 0, 0), text, c, totalLines) {
         value = withContext(Dispatchers.Default) {
-            text.split('\n').map { sourceLine(it, c.ink, c.sub, c.tile) }
+            val md = mdLines(text, totalLines)
+            val lines = md.lines.map { sourceLine(it, c.ink, c.sub, c.tile) }
+            buildMarkdownDoc(lines, md)
         }
     }
-    Column(modifier.fillMaxWidth().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 12.dp)) {
-        SelectionContainer {
-            Column {
-                lines.forEach { line ->
-                    Text(
-                        text = line,
-                        modifier = Modifier.padding(vertical = 2.dp),
-                        style = Ak.type.mono.copy(lineHeight = 24.sp, fontFeatureSettings = "liga 0, calt 0"),
-                        color = c.ink,
-                    )
+    val lines = doc.blocks
+    Column(modifier.fillMaxWidth().verticalScroll(scroll)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            SelectionContainer {
+                Column {
+                    lines.forEach { block ->
+                        Text(
+                            text = block.text,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                            style = Ak.type.mono.copy(lineHeight = 24.sp, fontFeatureSettings = "liga 0, calt 0"),
+                            color = c.ink,
+                        )
+                    }
                 }
             }
         }
+        if (doc.more) ShowingLinesRow(doc.shown, doc.total)
     }
 }
+
+private fun buildMarkdownDoc(lines: List<AnnotatedString>, md: MdLines): MdDoc = MdDoc(
+    blocks = lines.map { MdBlock(KIND_PARAGRAPH, it) },
+    more = md.more,
+    shown = md.shown,
+    total = md.total,
+)
 
 private fun sourceLine(raw: String, ink: Color, sub: Color, codeBg: Color): AnnotatedString {
     val mono = FontFamily.Monospace
