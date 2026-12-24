@@ -77,6 +77,9 @@ interface BackupService {
     /** After core stopped the backup: find or make the folder again and start again. */
     suspend fun backUpAgain()
 
+    /** Pause or resume photo backup, and hold or release what is already queued. */
+    suspend fun setPaused(paused: Boolean)
+
     suspend fun insights(): BackupInsights
 
     suspend fun retryFailed()

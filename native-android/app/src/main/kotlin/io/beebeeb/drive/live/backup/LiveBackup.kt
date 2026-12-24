@@ -148,6 +148,21 @@ class LiveBackup(private val c: LiveContext) : BackupService {
         refresh()
     }
 
+    override suspend fun setPaused(paused: Boolean) {
+        requireAccount()
+        BackupNotification.setPaused(c.app, paused)
+        PhotoBackup.holdUploads(paused)
+        if (paused) {
+            PhotoBackupWork.cancel(c.app)
+            BackupNotification.showPaused(c.app, _status.value.done, _status.value.total)
+        } else {
+            val s = loadSettings()
+            PhotoBackupWork.schedule(c.app, s.wifiOnly)
+            PhotoBackupWork.trigger(c.app, s.wifiOnly, now = true)
+        }
+        refresh()
+    }
+
     override suspend fun insights(): BackupInsights = withContext(Dispatchers.IO) {
         BackupInsightsStore.read(c.app, _settings.value)
     }

@@ -38,6 +38,8 @@ import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.kit.words
+import io.beebeeb.kit.ABtn
+import io.beebeeb.kit.ABtnKind
 import io.beebeeb.kit.AGroup
 import io.beebeeb.kit.AProgress
 import io.beebeeb.kit.ARow
@@ -253,6 +255,23 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
                                     color = Ak.colors.sub,
                                 )
                             }
+                        }
+                        if (settings.photos) {
+                            ABtn(
+                                label = stringResource(if (paused) R.string.backup_resume else R.string.backup_pause),
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            services.backup.setPaused(!paused)
+                                        } catch (c: CancellationException) {
+                                            throw c
+                                        } catch (e: Throwable) {
+                                            router.toast(e.words ?: errSave)
+                                        }
+                                    }
+                                },
+                                kind = ABtnKind.Outline,
+                            )
                         }
                     }
                 }

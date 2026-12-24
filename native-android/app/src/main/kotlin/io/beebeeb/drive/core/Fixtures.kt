@@ -479,6 +479,8 @@ object Fixtures {
 
         override suspend fun backUpAgain() {}
 
+        override suspend fun setPaused(paused: Boolean) {}
+
         override suspend fun insights(): BackupInsights = Fixtures.backupInsights
 
         override suspend fun retryFailed() {}

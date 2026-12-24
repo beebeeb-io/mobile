@@ -141,9 +141,9 @@ object PhotoBackup {
             stopObserver()
             PhotoBackupWork.cancel(c.app)
             if (userId != null) BackupRegister.stop(c, p)
-            // The running pass sees the switch and ends; what it queued is taken back.
+            // The running pass sees the switch and ends; what it queued waits instead of being cancelled.
             withTimeoutOrNull(10_000) { while (passRunning.get()) delay(100) }
-            eachQueued(c) { uploads, id -> uploads.cancel(id) }
+            holdUploads(true)
             closeHandle()
             return
         }
