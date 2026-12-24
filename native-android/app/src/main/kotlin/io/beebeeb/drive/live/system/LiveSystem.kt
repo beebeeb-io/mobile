@@ -99,6 +99,7 @@ class LiveSystem internal constructor(
         override fun onActivityResumed(activity: Activity) {
             if (activity is ComponentActivity) currentActivity = WeakReference(activity)
             DriveLive.planChanged()
+            retryClipOnResume()
         }
         override fun onActivityPaused(activity: Activity) {}
         override fun onActivityStopped(activity: Activity) {}
@@ -352,7 +353,10 @@ class LiveSystem internal constructor(
 
     // Secret on the clipboard
 
+    private data class PendingClip(val text: String, val mark: String, val at: Long)
+
     private var clipJob: Job? = null
+    @Volatile private var pendingClip: PendingClip? = null
 
     override fun copySecret(text: String) {
         val manager = context.getSystemService(ClipboardManager::class.java) ?: return
@@ -360,17 +364,41 @@ class LiveSystem internal constructor(
         val clip = ClipData.newPlainText("Beebeeb", text)
         clip.description.extras = PersistableBundle().apply {
             putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            putString("io.beebeeb.drive.copy", mark)
+            putString(COPY_MARK, mark)
         }
         manager.setPrimaryClip(clip)
         // Whatever was waiting to be cleared has just been replaced.
         clipJob?.cancel()
+        val pending = PendingClip(text, mark, System.currentTimeMillis())
+        pendingClip = pending
         clipJob = scope.launch {
-            delay(60_000)
-            // Android gives no description to an app that is not in front: then clearing something else is better than leaving a link with its key.
-            val description = runCatching { manager.primaryClipDescription }.getOrNull()
-            if (description != null && description.extras?.getString("io.beebeeb.drive.copy") != mark) return@launch
-            runCatching { manager.clearPrimaryClip() }
+            delay(CLIP_CLEAR_MS)
+            clearIfStillCopied(pending)
+        }
+    }
+
+    /** After 60 s: clears the clipboard when [pending] is still the secret we copied; leaves it for the next resume when Android hides it. */
+    private fun clearIfStillCopied(pending: PendingClip) {
+        val manager = context.getSystemService(ClipboardManager::class.java) ?: return
+        // Android gives no clipboard to an app that is not in front: then clearing something else is better than leaving a link with its key.
+        val description = runCatching { manager.primaryClipDescription }.getOrNull() ?: return
+        val same = description.extras?.getString(COPY_MARK) == pending.mark ||
+            runCatching { manager.primaryClip }.getOrNull()?.let { clip ->
+                clip.itemCount > 0 && clip.getItemAt(0).coerceToText(context).toString() == pending.text
+            } == true
+        if (same) runCatching { manager.clearPrimaryClip() }
+        if (pendingClip == pending) pendingClip = null
+    }
+
+    /** Back in front after 60 s with the clipboard hidden in the background: try again once, as it is readable now. */
+    private fun retryClipOnResume() {
+        val pending = pendingClip ?: return
+        if (System.currentTimeMillis() - pending.at < CLIP_CLEAR_MS) return
+        scope.launch {
+            delay(500)
+            val current = pendingClip ?: return@launch
+            if (System.currentTimeMillis() - current.at < CLIP_CLEAR_MS) return@launch
+            clearIfStillCopied(current)
         }
     }
 
@@ -404,5 +432,7 @@ class LiveSystem internal constructor(
 
     private companion object {
         const val READ_SELECTED_PHOTOS = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+        const val COPY_MARK = "io.beebeeb.drive.copy"
+        const val CLIP_CLEAR_MS = 60_000L
     }
 }
