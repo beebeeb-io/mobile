@@ -506,6 +506,7 @@ export default function SharedScreen() {
   };
 
   const linkIcon = (link: MyShareLink): IoniconName => {
+    if (link.share_type === 'folder') return 'folder';
     const mime = decryptedLinkMimes[link.id] ?? link.file.mime_type;
     return mimeIcon(mime);
   };
@@ -619,11 +620,12 @@ export default function SharedScreen() {
     ].filter(Boolean);
 
     const recoverable = canRebuildShareLink(item, isUnlocked);
+    const isFolderLink = item.share_type === 'folder';
     return (
       <View style={[styles.row, accessibilityLayout && styles.rowAccessibility, { borderBottomColor: c.line }, item.revoked && { opacity: 0.55 }]}>
         <TouchableOpacity
-          activeOpacity={item.revoked ? 1 : 0.6}
-          onPress={item.revoked ? undefined : () => openShareLinkPreview(item)}
+          activeOpacity={item.revoked || isFolderLink ? 1 : 0.6}
+          onPress={item.revoked || isFolderLink ? undefined : () => openShareLinkPreview(item)}
           accessibilityRole="button"
           accessibilityLabel={`Share link for ${name}`}
           style={[styles.rowMain, accessibilityLayout && styles.rowMainAccessibility]}
@@ -640,7 +642,7 @@ export default function SharedScreen() {
         </TouchableOpacity>
         <View style={[styles.rowTrailing, accessibilityLayout && styles.rowTrailingAccessibility]}>
           <ShareLinkBadge link={item} />
-          {!item.revoked && (
+          {!item.revoked && !isFolderLink && (
             recoverable ? (
               <TouchableOpacity
                 onPress={() => copyShareLink(item)}

@@ -3653,6 +3653,7 @@ export interface MyShareLink {
   has_passphrase: boolean;
   revoked: boolean;
   created_at: string;
+  share_type?: string;
   /**
    * 0709 A+ owner-recoverable blobs (base64). Present for shares created with
    * the owner-recoverable flow; NULL for legacy / pre-0709 shares (incl. older
