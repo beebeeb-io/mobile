@@ -179,6 +179,7 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
             strip = strip,
             active = session.current,
             bar = bar,
+            onPage = { if (it in session.entries.indices) session.current = it },
             snack = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     if (busyOriginal) ViewerProgressLine(fraction = fraction)
@@ -228,7 +229,6 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
             content = { index ->
                 val page = session.entries.getOrNull(index)
                 if (page != null) {
-                    LaunchedEffect(index) { if (index != session.current) session.current = index }
                     val pageId = page.id
                     val base = session.contents[pageId]
                     val active = if (session.showingOriginal[pageId] == true && session.originals.containsKey(pageId)) {
