@@ -140,15 +140,13 @@ private suspend fun awaitDocx(view: WebView): String? {
         val statusRaw = view.evaluateJs(
             "JSON.stringify({k: window.__officeKind || '', n: window.__officeKind === 'ok' ? String(window.__officeResult || '').length : 0})"
         ) ?: continue
-        val status = runCatching { JSONObject(statusRaw.orEmpty()) }.getOrNull()
-        if (status == null) {
-            // evaluateJavascript hands back a JSON string; unwrap it when double quoted.
-            val inner = unwrapJsonString(statusRaw)
-            val obj = inner?.let { runCatching { JSONObject(it) }.getOrNull() }
-            if (obj != null) return readDocx(view, obj)
-            continue
+        val status = runCatching { JSONObject(statusRaw) }.getOrNull()
+            ?: unwrapJsonString(statusRaw)?.let { s -> runCatching { JSONObject(s) }.getOrNull() }
+            ?: continue
+        when (status.optString("k")) {
+            "ok", "err" -> return readDocx(view, status)
+            else -> continue
         }
-        return readDocx(view, status)
     }
 }
 
