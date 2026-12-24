@@ -3,6 +3,7 @@ package io.beebeeb.drive.areas.pdf
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -169,8 +170,12 @@ fun PdfScreen(
             ABar(
                 title = item.name,
                 onBack = onBack,
-                actions = listOf(
-                    ABarAction(AkIcon.Search, label = stringResource(R.string.pdf_find), on = findOpen) { startFind() },
+                actions = listOfNotNull(
+                    if (Build.VERSION.SDK_INT >= 35) {
+                        ABarAction(AkIcon.Search, label = stringResource(R.string.pdf_find), on = findOpen) { startFind() }
+                    } else {
+                        null
+                    },
                     ABarAction(AkIcon.Share, label = stringResource(R.string.pdf_share)) {
                         router.present(Route.Share(item.id))
                     },
@@ -201,7 +206,8 @@ fun PdfScreen(
                     PdfState.Unreadable -> StatePage(
                         icon = AkIcon.Doc,
                         title = stringResource(R.string.pdf_unreadable_title),
-                        text = stringResource(R.string.pdf_unreadable_text),
+                        text = stringResource(R.string.pdf_unreadable_text) +
+                            if (Build.VERSION.SDK_INT < 35) "\n" + stringResource(R.string.pdf_needs_android_15) else "",
                         actions = {
                             StateButton(
                                 title = stringResource(R.string.kit_try_again),

@@ -219,7 +219,6 @@ class PdfEngine private constructor(
         suspend fun open(file: File, password: String?): PdfOpen = withContext(Dispatchers.IO) {
             if (!file.isFile) return@withContext PdfOpen.Unreadable
             val encrypted = looksEncrypted(file)
-            if (encrypted && Build.VERSION.SDK_INT < 35) return@withContext PdfOpen.Unreadable
             var descriptor: ParcelFileDescriptor? = null
             try {
                 val opened = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -236,6 +235,7 @@ class PdfEngine private constructor(
             } catch (_: Exception) {
                 runCatching { descriptor?.close() }
                 when {
+                    encrypted && Build.VERSION.SDK_INT < 35 -> PdfOpen.Unreadable
                     encrypted && password == null -> PdfOpen.NeedsPassword
                     encrypted -> PdfOpen.WrongPassword
                     else -> PdfOpen.Unreadable
