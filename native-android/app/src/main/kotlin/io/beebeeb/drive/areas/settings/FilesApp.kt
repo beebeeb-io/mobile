@@ -21,6 +21,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -65,7 +66,9 @@ import io.beebeeb.kit.AScreen
 import io.beebeeb.kit.ASwitchRow
 import io.beebeeb.kit.rememberSnackState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** What waits to upload when the switch is tapped, read fresh from the service. */
 private data class PendingOff(val count: Int?, val bytes: Long)
@@ -86,8 +89,11 @@ fun FilesAppScreen(services: Services, router: Router) {
     // Derives the id of the signed-in account each time: a root id of another account does not open this one.
     val rootUri = ProviderSwitch.rootDocumentUri(context)
     val openIntent = remember(rootUri) { Intent(Intent.ACTION_VIEW).setData(rootUri) }
-    val canOpen = remember(openIntent) {
-        runCatching { openIntent.resolveActivity(context.packageManager) != null }.getOrDefault(false)
+    // Asked off the main thread: the question reaches our own provider, which waits for the account's io.
+    val canOpen by produceState(false, openIntent, inFiles) {
+        value = inFiles && withContext(Dispatchers.IO) {
+            runCatching { openIntent.resolveActivity(context.packageManager) != null }.getOrDefault(false)
+        }
     }
 
     fun refresh() {

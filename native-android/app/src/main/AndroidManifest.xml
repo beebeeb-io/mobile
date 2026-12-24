@@ -19,6 +19,14 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
 
+    <!-- Which apps may open a Beebeeb root for the Open Files app button (Android 11 and newer hide them without this). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="vnd.android.document/root" />
+        </intent>
+    </queries>
+
     <!-- The account package has backup rules too. Those of this app leave out everything. -->
     <application
         android:name=".DriveApp"
