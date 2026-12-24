@@ -5,6 +5,7 @@ import android.content.Context
 import io.beebeeb.account.AccountClient
 import io.beebeeb.account.AccountState
 import io.beebeeb.account.SignedOutNotice
+import io.beebeeb.drive.areas.audio.AudioPlayer
 import io.beebeeb.drive.core.PlanInfo
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.live.backup.LiveBackup
@@ -94,8 +95,14 @@ object DriveLive {
         val c = LiveContext.get(app, account, scope)
         liveContext = c
         remembered = last(app)
-        c.onClose { planState.value = null }
-        c.onRevoked { planState.value = null }
+        c.onClose {
+            planState.value = null
+            withContext(Dispatchers.Main) { AudioPlayer.stop() }
+        }
+        c.onRevoked {
+            planState.value = null
+            withContext(Dispatchers.Main) { AudioPlayer.stop() }
+        }
         c.onRevoked { account ->
             ProviderWrites.clearAccount(account)
             ProviderWrites.forget()
