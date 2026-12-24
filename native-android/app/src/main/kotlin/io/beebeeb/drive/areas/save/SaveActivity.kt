@@ -7,9 +7,9 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.compose.setContent
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.ViewModelProvider
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,7 +22,7 @@ import io.beebeeb.kit.BeebeebTheme
  * interfaces of [io.beebeeb.drive.DriveApp].
  */
 class SaveActivity : FragmentActivity() {
-    private val vm: SaveViewModel by viewModels()
+    private val vm: SaveViewModel by lazy { ViewModelProvider(this)[SaveViewModel::class.java] }
 
     private val signIn = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         vm.onSignInResult(result.resultCode == RESULT_OK)
