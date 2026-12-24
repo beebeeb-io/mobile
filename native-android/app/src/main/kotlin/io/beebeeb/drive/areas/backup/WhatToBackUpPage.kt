@@ -1,0 +1,162 @@
+package io.beebeeb.drive.areas.backup
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import io.beebeeb.drive.R
+import io.beebeeb.drive.core.BackupSettings
+import io.beebeeb.drive.core.Permission
+import io.beebeeb.drive.core.PermissionState
+import io.beebeeb.drive.core.Router
+import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.words
+import io.beebeeb.kit.AGroup
+import io.beebeeb.kit.ANote
+import io.beebeeb.kit.ABar
+import io.beebeeb.kit.ARadioRow
+import io.beebeeb.kit.ARow
+import io.beebeeb.kit.AScreen
+import io.beebeeb.kit.AkIcon
+import io.beebeeb.kit.LocalAScreenEnd
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** DA-0738: the choice between all photos and selected photos, and Android's photo access. */
+@Composable
+internal fun WhatToBackUpPage(
+    services: Services,
+    router: Router,
+    settings: BackupSettings,
+    onBack: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var access by remember { mutableStateOf(services.system.permission(Permission.Photos)) }
+    var showAccess by remember { mutableStateOf(false) }
+    val allPhotos = stringResource(R.string.backup_all_photos)
+    val selectedPhotos = stringResource(R.string.backup_selected_photos)
+    val accessNone = stringResource(R.string.backup_access_none)
+    val errSave = stringResource(R.string.backup_error_save)
+    val optionAll = stringResource(R.string.backup_option_all_sub)
+    val optionSelected = stringResource(R.string.backup_option_selected_sub)
+    val androidNote = stringResource(R.string.backup_android_note)
+    val accessLabel = stringResource(R.string.backup_photo_access)
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            access = services.system.permission(Permission.Photos)
+            delay(1000)
+        }
+    }
+
+    fun save(next: BackupSettings) {
+        scope.launch {
+            try {
+                services.backup.update(next)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Throwable) {
+                router.toast(e.words ?: errSave)
+            }
+        }
+    }
+
+    fun chooseAll() {
+        val state = services.system.permission(Permission.Photos)
+        if (!state.allows) {
+            val result = services.system.ask(Permission.Photos)
+            access = result
+            if (!result.allows) {
+                save(settings.copy(albums = null))
+                if (result == PermissionState.Denied) showAccess = true
+                return
+            }
+            save(settings.copy(albums = null, photos = true))
+            return
+        }
+        save(settings.copy(albums = null))
+    }
+
+    fun chooseSelected() {
+        val before = settings.albums
+        services.system.pickMorePhotos()
+        val state = services.system.permission(Permission.Photos)
+        access = state
+        when {
+            state == PermissionState.Limited -> save(settings.copy(albums = before ?: listOf("selected"), photos = true))
+            state == PermissionState.Granted && before != null -> save(settings.copy(albums = before, photos = true))
+            else -> Unit // Left the picker without choosing: keep what was set.
+        }
+    }
+
+    AScreen(
+        bar = ABar(title = stringResource(R.string.backup_what_title), onBack = onBack),
+        scroll = null,
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = LocalAScreenEnd.current),
+        ) {
+            item(key = "choice") {
+                Column(Modifier.selectableGroup()) {
+                    ARadioRow(
+                        title = allPhotos,
+                        selected = settings.albums == null,
+                        sub = optionAll,
+                        onClick = { chooseAll() },
+                    )
+                    ARadioRow(
+                        title = selectedPhotos,
+                        selected = settings.albums != null,
+                        sub = optionSelected,
+                        onClick = { chooseSelected() },
+                    )
+                }
+            }
+            item(key = "note") {
+                ANote(
+                    text = androidNote,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+            item(key = "access") {
+                AGroup(first = true) {
+                    item {
+                        ARow(
+                            title = accessLabel,
+                            sub = when (access) {
+                                PermissionState.Granted -> allPhotos
+                                PermissionState.Limited -> selectedPhotos
+                                else -> accessNone
+                            },
+                            external = true,
+                            onClick = { services.system.openSettings() },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAccess) {
+        AccessNeededDialog(
+            onDismiss = { showAccess = false },
+            onOpen = {
+                showAccess = false
+                services.system.openSettings()
+            },
+        )
+    }
+}
