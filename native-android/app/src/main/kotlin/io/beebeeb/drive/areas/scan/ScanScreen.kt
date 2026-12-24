@@ -95,6 +95,7 @@ fun ScanScreen(folder: FileID?, services: Services, router: Router) {
         scope.launch {
             try {
                 val file = File(Staging.cameraDir(context), name.replace('/', '-'))
+                val before = services.transfers.conflicts.value.map { it.id }.toSet()
                 try {
                     withContext(Dispatchers.Default) { ScanPdf.build(toSave.map { it.bitmap }, file) }
                     services.transfers.add(listOf(UploadSource.File(Uri.fromFile(file))), folder)
@@ -105,7 +106,7 @@ fun ScanScreen(folder: FileID?, services: Services, router: Router) {
                 // The readable pages and the PDF are gone as soon as the encrypted copy is ready.
                 pages = emptyList()
                 close()
-                services.transfers.conflicts.value.firstOrNull()?.let { router.present(Route.Conflict(it.id)) }
+                services.transfers.conflicts.value.firstOrNull { it.id !in before }?.let { router.present(Route.Conflict(it.id)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

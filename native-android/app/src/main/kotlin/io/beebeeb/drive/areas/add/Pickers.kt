@@ -51,8 +51,8 @@ fun PickerScreen(folder: FileID?, choice: AddChoice, services: Services, router:
     val failAdd = stringResource(R.string.add_could_not_add)
     val failRead = stringResource(R.string.add_could_not_read_folder)
     val close = { closePresented(router, presented) }
-    val askAboutClash: () -> Unit = {
-        services.transfers.conflicts.value.firstOrNull()?.let { router.present(Route.Conflict(it.id)) }
+    val askAboutClash: (Set<String>) -> Unit = { before ->
+        services.transfers.conflicts.value.firstOrNull { it.id !in before }?.let { router.present(Route.Conflict(it.id)) }
     }
     val report: (Throwable, String) -> Unit = { e, fallback ->
         router.toast(e.words ?: fallback)
@@ -61,9 +61,10 @@ fun PickerScreen(folder: FileID?, choice: AddChoice, services: Services, router:
     val addAndClose: (List<UploadSource>) -> Unit = { sources ->
         scope.launch(Dispatchers.Main) {
             try {
+                val before = services.transfers.conflicts.value.map { it.id }.toSet()
                 services.transfers.add(sources, folder)
                 close()
-                askAboutClash()
+                askAboutClash(before)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -97,9 +98,10 @@ fun PickerScreen(folder: FileID?, choice: AddChoice, services: Services, router:
             scope.launch(Dispatchers.Main) {
                 try {
                     Staging.keep(context, uri)
+                    val before = services.transfers.conflicts.value.map { it.id }.toSet()
                     FolderImport.run(context, uri, folder, services)
                     close()
-                    askAboutClash()
+                    askAboutClash(before)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
