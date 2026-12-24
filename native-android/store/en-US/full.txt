@@ -1,0 +1,60 @@
+Beebeeb Drive is end-to-end encrypted cloud storage, stored in Europe. Every file, photo and folder name is encrypted on your phone before it leaves it. We store data we cannot decrypt, so only you can open your files.
+
+That also means we cannot recover your files if you lose both your password and your master key. We tell you this up front because it is what real privacy costs.
+
+STORED IN EUROPE
+
+Your vault is stored in Europe. Beebeeb is made in Europe and runs under European law.
+
+WHAT YOU CAN DO
+
+Files
+- Upload, download, rename, move and delete files and folders
+- Select several files at once to share, move or trash them
+- Preview photos, videos, PDFs, audio, text files and ZIP archives inside the app
+- Read Word, PowerPoint and Excel files, view only
+- Scan documents into encrypted PDFs with your camera
+- Create and edit text files and Markdown notes
+- Search your files, and keep files available offline
+- Deleted files go to Trash and are removed for good after 30 days
+
+Sharing
+- Share a file or folder with an encrypted link. The key sits in the part of the link that browsers never send to a server, so we cannot open what you share.
+- Add a password or an expiry date to a link, and stop sharing at any time
+- Share with people by email, with a safety number to compare
+- Ask someone to send you files with a file request link, even without a Beebeeb account
+
+Photos and backup
+- Back up your photos and videos automatically: all of them or only the ones you pick, on Wi-Fi only if you prefer
+- Everything is encrypted on this phone before it uploads
+- Deleting a photo from your phone keeps its backup
+- Back up your contacts and calendar as an encrypted copy
+- Pause and resume backups at any time
+
+Everyday
+- Save a file to Beebeeb from any app
+- See your Beebeeb files in Android's Files app and in other apps' file pickers
+- Home-screen widgets for storage and backup progress
+- Unlock the app with your fingerprint or face, and a Files app that follows your screen lock
+
+PLANS
+
+Paid plans with more storage can be bought inside the app through Google Play. One plan covers every Beebeeb app.
+
+HOW IT WORKS
+
+- Files are encrypted with AES-256-GCM on your phone, before upload
+- Your keys are made on your own devices. We never hold them in a form we can use.
+- File names are encrypted too, not only the contents
+- Your master key is the only way back in if you forget your password. Keep it somewhere safe. We cannot reset it for you.
+- Export your data and delete your account inside the app
+
+OPEN, NOT HIDDEN
+
+The source code of this app is public (AGPL-3.0), so anyone can check what it does. It has not yet been audited externally.
+
+No ads. No trackers. No data brokers. We never sell your data.
+
+You need a Beebeeb account to use the app. Questions or problems: https://beebeeb.io/support
+Privacy policy: https://beebeeb.io/privacy
+Terms: https://beebeeb.io/terms

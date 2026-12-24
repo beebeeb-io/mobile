@@ -1,0 +1,81 @@
+Data safety (Play Console, App content → Data safety) — Beebeeb Drive, io.beebeeb.app
+Checked against native-android/app/src/main/AndroidManifest.xml, the android-kit account, kit and billing modules, and the app's screen texts.
+
+OVERVIEW
+- Does your app collect or share any of the required user data types? Yes
+- Is all of the user data collected by your app encrypted in transit? Yes
+- Do you provide a way for users to request that their data is deleted? Yes
+
+DATA COLLECTED (all: not shared with third parties)
+
+Personal info → Email address
+- Collected: Yes. Required for sign-in and an account (the account cannot be used without one).
+- Purposes: App functionality; Account management.
+- Sharing: No. Not for advertising or marketing.
+
+Personal info → Name
+- Collected: Yes. Optional (a display name a person gives; shown to people they share with).
+- Purposes: App functionality; Account management.
+- Sharing: No.
+
+Financial info → Purchase history
+- Collected: Yes. Optional (only when a plan is bought in the app).
+- What: the purchase token and product id that Google Play gives the app, sent to our server so the plan is put on the account. No card or bank details reach the app.
+- Purposes: App functionality.
+- Sharing: No.
+
+Photos and videos → Photos, Videos
+- Collected: Yes. Optional (only when photo backup is turned on; all photos, selected photos, or none).
+- What: the photo and video files themselves. They are encrypted on the phone before upload; we cannot read them.
+- Purposes: App functionality.
+- Sharing: No.
+
+Contacts → Contacts
+- Collected: Yes. Optional (only when contacts backup is turned on).
+- What: contacts exported as an encrypted copy, encrypted on the phone before upload; we cannot read it.
+- Purposes: App functionality.
+- Sharing: No.
+
+Calendar → Calendar events
+- Collected: Yes. Optional (only when calendar backup is turned on).
+- What: calendars and events as an encrypted copy, encrypted on the phone before upload; we cannot read it.
+- Purposes: App functionality.
+- Sharing: No.
+
+Files and docs → Files and docs
+- Collected: Yes. Optional in what is uploaded (files, folders, PDFs, documents, scans, notes the person chooses to store).
+- What: file contents and names. Encrypted on the phone before upload; we cannot read them.
+- Purposes: App functionality.
+- Sharing: No.
+
+Device or other IDs → Device or other IDs
+- Collected: Yes. Required for the device list and sign-in alerts; a push token only when notifications are allowed and push is configured.
+- What: a per-device identifier and device name, used to list signed-in devices, to sign a phone out from another device, and to send security alerts. No advertising ID is read.
+- Purposes: App functionality; Account management; Security (fraud prevention, security, and compliance).
+- Sharing: No.
+
+NOT COLLECTED (do not tick)
+- Location (approximate or precise): no location permission; the app never reads the device's location. A photo's own embedded location stays inside the encrypted photo; we cannot read it.
+- Health and fitness: no.
+- Messages (SMS, email content, other in-app messages): no. A file request receives uploaded files, declared under Files and docs.
+- Audio (voice recordings): no. Audio playback uses no recording permission.
+- Web browsing history: no.
+- App activity (page views, in-app search history, installed apps): no.
+- App info and performance (crash logs, diagnostics, other performance data): no crash or analytics SDK is present.
+- Advertising ID: not accessed; no ads or ad SDK.
+- Financial info other than purchase history: no.
+
+NOT SHARED WITH ANYONE
+- No third-party SDK for analytics, crash reporting, advertising or attribution.
+- No data broker, no sale of data.
+- Plans are sold through Google Play; Google processes the payment as the store. Our server receives only the purchase token from the app.
+
+DELETION
+- In the app: Settings → Account → Delete account (asks for the password or two-factor, and confirms).
+- On the web: https://app.beebeeb.io/settings/delete-account (sign-in needed).
+- Public page without sign-in: see answers.md, item "Public account deletion page" (still to be made before review).
+
+ENCRYPTION
+- In transit: TLS to our servers.
+- On the device before upload: every file, file name, photo, backup, contact and calendar copy is encrypted on the phone before it leaves it. We store what we cannot decrypt.
+- Android backup: the app keeps its data out of Android's cloud and device backup.

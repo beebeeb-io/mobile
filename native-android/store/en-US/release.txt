@@ -1,0 +1,10 @@
+Beebeeb Drive is a new Android app built from scratch for Android.
+
+• Files, photos, contacts and calendar backed up, encrypted on your phone before they upload
+• Paid plans bought in the app through Google Play
+• Share encrypted links and folders, send and receive file requests
+• Preview photos, videos, PDFs, audio, text and ZIP, and read Word, PowerPoint and Excel files
+• Save to Beebeeb from any app, and see your files in Android's Files app
+• Widgets for storage and backup, and pause and resume photo backup
+• Fingerprint or face app lock, light and dark
+• Stored in Europe. We cannot read your files.
