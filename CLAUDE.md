@@ -1,10 +1,10 @@
 # beebeeb-io/mobile
 
-Beebeeb for iOS (ships at the September 2026 launch) and Android (post-launch). React Native + Expo (managed workflow) + TypeScript. Package manager: **bun**. This file is evergreen rules only; per-task incident narratives, rulings and corrections live in `docs/runbook/mobile-task-history.md` (topic headings, `#task-NNNN` anchors) — pointers below cite it as `(details: H#…)`.
+Beebeeb for iOS (live on the App Store) and Android (Google Play internal testing). React Native + Expo (managed workflow) + TypeScript. Package manager: **bun**. This file is evergreen rules only; per-task incident narratives, rulings and corrections live in `docs/runbook/mobile-task-history.md` (topic headings, `#task-NNNN` anchors) — pointers below cite it as `(details: H#…)`.
 
 ## Platform status — iOS-first (task 0711)
 
-iOS ships at launch; **Android does NOT ship September 1 — post-launch.** The Android crypto module (`modules/beebeeb-crypto/android/.../BeebeebCryptoModule.kt`) is a **stub** (every native crypto/keychain/OPAQUE call throws `NotLinkedException`); making it real (UniFFI `.so`, Keystore + BiometricPrompt, device QA) is post-launch work. **Do not represent Android as shipping at launch** in code, docs, or any outward surface. (Android *browsers* run the web app + CLI — that IS fine to say.)
+iOS is live on the App Store; **Android is in Google Play internal testing, not a public launch surface.** The Android crypto module (`modules/beebeeb-crypto/android/.../BeebeebCryptoModule.kt`) is real: 1 of 63 exports is unimplemented (`consumePendingShare`); finishing it (plus device QA) is the remaining pre-public work. **Do not represent Android as publicly shipping** in code, docs, or any outward surface until it leaves internal testing. (Android *browsers* run the web app + CLI — that IS fine to say.)
 
 ## iOS builds — always build locally on macOS (free)
 

@@ -57,7 +57,7 @@ public there, use [app.beebeeb.io](https://app.beebeeb.io) in your phone's brows
 
 | Platform | Minimum version | Launch status |
 |---|---|---|
-| iOS | 16+ | Ships at launch |
+| iOS | 16+ | Live on the App Store |
 | Android | 12+ | In testing (Google Play internal testing); native crypto via UniFFI |
 
 ## Architecture
