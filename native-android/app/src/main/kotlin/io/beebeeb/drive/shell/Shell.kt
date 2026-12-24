@@ -93,11 +93,13 @@ fun DriveShell(
                 layers.Lock { body() }
             }
         }
-        MessageHost(
-            router = router,
-            overTabs = overTabs,
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        if (!layers.locked) {
+            MessageHost(
+                router = router,
+                overTabs = overTabs,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
         if (left.isNotEmpty()) {
             ADialog(
                 title = stringResource(R.string.shell_left_behind_title),
