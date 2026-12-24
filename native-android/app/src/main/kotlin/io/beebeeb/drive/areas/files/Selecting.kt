@@ -275,10 +275,12 @@ private fun SelectionDot(chosen: Boolean) {
 internal fun FilesEmpty(
     readOnly: Boolean,
     backups: (@Composable () -> Unit)?,
+    banner: (@Composable () -> Unit)? = null,
     trash: (@Composable () -> Unit)?,
     onAdd: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
+        banner?.invoke()
         backups?.invoke()
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val add: (@Composable () -> Unit)? = if (readOnly) {

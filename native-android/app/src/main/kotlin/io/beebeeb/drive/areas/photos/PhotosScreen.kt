@@ -42,6 +42,8 @@ import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.SettingsPage
 import io.beebeeb.drive.core.ThumbSize
+import io.beebeeb.drive.kit.BannerPage
+import io.beebeeb.drive.kit.BannerStack
 import io.beebeeb.drive.kit.FileThumbnail
 import io.beebeeb.drive.kit.words
 import io.beebeeb.kit.ABar
@@ -514,6 +516,7 @@ fun PhotosScreen(services: Services, router: Router) {
     val showStrip = !selecting && !(list != null && list.isEmpty() && (denied || !backupSettings.photos))
 
     AScreen(modifier = Modifier.fillMaxSize(), bar = bar, scroll = null) {
+        BannerStack(page = BannerPage.List, services = services, router = router)
         if (notice != null) PhotosNotice(notice = notice!!, onRetry = { tick++ })
         if (chips.isNotEmpty()) PhotosChips(chips = chips, current = source, onChoose = { choose(it) })
         if (showStrip) PhotosBackupLine(services = services, denied = denied, limited = limited, onOpenBackups = openBackups)

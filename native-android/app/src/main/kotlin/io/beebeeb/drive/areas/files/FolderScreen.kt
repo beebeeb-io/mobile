@@ -49,6 +49,8 @@ import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.TrashSummary
 import io.beebeeb.drive.core.UploadState
 import io.beebeeb.drive.core.ViewMode
+import io.beebeeb.drive.kit.BannerPage
+import io.beebeeb.drive.kit.BannerStack
 import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.NameDialog
 import io.beebeeb.drive.kit.UploadBar
@@ -560,6 +562,9 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
 
                 bare -> FilesEmpty(
                     readOnly = readOnlyFolder,
+                    banner = if (folder == null) {
+                        { BannerStack(page = BannerPage.List, services = services, router = router) }
+                    } else null,
                     backups = if (b != null) {
                         {
                             ARowLine(line = false, edge = AkSize.textEdge) {
@@ -592,6 +597,9 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             if (folder == null) {
+                                item(key = "banners", span = { GridItemSpan(maxLineSpan) }) {
+                                    BannerStack(page = BannerPage.List, services = services, router = router)
+                                }
                                 item(key = "ready", span = { GridItemSpan(maxLineSpan) }) {
                                     GettingReadyStrip(services, router)
                                 }
@@ -641,6 +649,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                             contentPadding = PaddingValues(bottom = listBottom),
                         ) {
                             if (folder == null) {
+                                item(key = "banners") { BannerStack(page = BannerPage.List, services = services, router = router) }
                                 item(key = "ready") { GettingReadyStrip(services, router) }
                             }
                             if (b != null) {
