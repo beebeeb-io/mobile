@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -228,17 +229,20 @@ class LiveContext private constructor(
             userId = user
             isOpen = true
         }
-        if (switched) runClosed()
-        oldStore?.let { old -> withContext(io) { runCatching { old.close() } } }
-        if (opens) {
-            val owner = withContext(io) { owners.getString("user", null) }
-            if (owner != null && owner != user) {
-                signOut(needsServer = false)
-                removeFolder(owner)
-                removeCopies()
+        // Whole or not at all: a screen that goes away halfway may not leave the account before this one half cleared, or this one half open.
+        withContext(NonCancellable) {
+            if (switched) runClosed()
+            oldStore?.let { old -> withContext(io) { runCatching { old.close() } } }
+            if (opens) {
+                val owner = withContext(io) { owners.getString("user", null) }
+                if (owner != null && owner != user) {
+                    signOut(needsServer = false)
+                    removeFolder(owner)
+                    removeCopies()
+                }
+                withContext(io) { owners.edit().putString("user", user).commit() }
+                runOpened()
             }
-            withContext(io) { owners.edit().putString("user", user).commit() }
-            runOpened()
         }
         return true
     }
@@ -326,9 +330,10 @@ class LiveContext private constructor(
         !folder.exists() || folder.deleteRecursively()
     }
 
-    /** Readable copies outside the account's folder: exports, picked files, pictures of the camera, files of opened links. */
+    /** Readable copies outside the account's folder: exports, picked files, pictures of the camera, files of opened links, and what was shared to Beebeeb or edited in another app. */
     private suspend fun removeCopies() = withContext(Dispatchers.IO) {
         for (name in listOf("export", "add-picked", "camera", "received")) runCatching { File(app.cacheDir, name).deleteRecursively() }
+        for (name in listOf("save-staging", "provider-writes")) runCatching { File(app.filesDir, name).deleteRecursively() }
     }
 
     // Paths

@@ -125,7 +125,8 @@ object DriveLive {
     /** Runs what belongs to a device somebody signed out, then takes the session out of core. */
     suspend fun revoked(userId: String) {
         planState.value = null
-        liveContext?.revoked(userId)
+        // Not made yet: the account package hears that nothing was removed, and asks again.
+        (liveContext ?: error("DriveLive.start was not called")).revoked(userId)
     }
 
     /** Reads the plan again without holding anybody up: at opening and after the plan page. */

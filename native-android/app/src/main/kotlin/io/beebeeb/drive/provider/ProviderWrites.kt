@@ -58,6 +58,9 @@ internal object ProviderWrites {
         pendingDocs.values.filter { it.parentId == parentId }.toList()
     }
 
+    /** The account left: its new files and their names are not the next one's. The files themselves go with the account's readable copies. */
+    fun forget() = pendingDocs.clear()
+
     fun removePending(id: String): PendingDoc? = pendingDocs.remove(id)
 
     /** How many files made in Files wait here, and their size: what the Sync row and the turn-off warning count. */

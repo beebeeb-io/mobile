@@ -29,7 +29,7 @@ internal object ProviderHub {
                 if (bound !== c) {
                     bound = c
                     c.onClose { close() }
-                    c.onSignOut("file-provider", needsServer = false) { close(); true }
+                    c.onSignOut("file-provider", needsServer = false) { ProviderWrites.forget(); close(); true }
                 }
             }
             val app = context.applicationContext

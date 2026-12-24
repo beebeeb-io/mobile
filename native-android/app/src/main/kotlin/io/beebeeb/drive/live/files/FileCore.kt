@@ -193,7 +193,15 @@ class FileCore private constructor(internal val c: LiveContext) {
     /** Core's handles while the vault is open. One set per open. */
     suspend fun handles(): Handles {
         opened?.let { return it }
-        return handlesLock.withLock { opened ?: openHandles().also { opened = it } }
+        return handlesLock.withLock {
+            opened ?: run {
+                val user = c.userId
+                val made = openHandles()
+                // The account can have gone while they were opened: the next one never gets its handles.
+                if (c.userId != user || c.store !== made.store) throw DriveError(Kind.Locked, "Unlock Beebeeb first.", "locked")
+                made.also { opened = it }
+            }
+        }
     }
 
     private suspend fun openHandles(): Handles {

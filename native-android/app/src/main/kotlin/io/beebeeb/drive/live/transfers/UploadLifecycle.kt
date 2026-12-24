@@ -25,6 +25,7 @@ internal suspend fun LiveTransfers.open() {
 private suspend fun LiveTransfers.openOnce() {
     if (up != null) return
     val account = c.userId ?: return
+    val mark = clears.get()
     val dir = File(c.userDir(account), "uploads").also { it.mkdirs() }
     val records = UploadRecords(dir)
     val handles = try {
@@ -34,10 +35,13 @@ private suspend fun LiveTransfers.openOnce() {
     } catch (_: Throwable) {
         return
     }
+    if (clears.get() != mark || c.userId != account) return
     uid = account
     rec = records
     staging.sources(account)
     lookup.sweep(account, records)
+    // The account can have gone in the meantime: its queue is not the next one's.
+    if (clears.get() != mark || c.userId != account) return
     // Only now may a screen add files: the sweep would take a source that is just being staged.
     up = handles.uploads
     ev = handles.uploads.events()
