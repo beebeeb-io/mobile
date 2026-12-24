@@ -1,0 +1,187 @@
+package io.beebeeb.drive.live.system
+
+import android.app.Application
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.StatFs
+import io.beebeeb.drive.core.CacheKind
+import io.beebeeb.drive.core.CacheUse
+import io.beebeeb.drive.core.DriveError
+import io.beebeeb.drive.core.StorageLocation
+import io.beebeeb.drive.core.UsageSlice
+import io.beebeeb.drive.live.DriveLive
+import io.beebeeb.drive.live.LiveContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Whether the phone has a reachable network and whether the default one is mobile data. One monitor per process,
+ * shared by settings (speed test, upload choice) and system (the online flag of the screens).
+ */
+internal class LocalNetwork(app: Application) {
+    private val manager = app.getSystemService(ConnectivityManager::class.java)
+    private val _online = MutableStateFlow(true)
+    private val _onMobileData = MutableStateFlow(false)
+    val online: StateFlow<Boolean> = _online.asStateFlow()
+    val onMobileData: StateFlow<Boolean> = _onMobileData.asStateFlow()
+
+    private val callback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { update(network) }
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) { update(network) }
+        override fun onLost(network: Network) { update(manager?.activeNetwork) }
+    }
+
+    init {
+        update(manager?.activeNetwork)
+        try {
+            manager?.registerDefaultNetworkCallback(callback)
+        } catch (_: RuntimeException) {
+            // Without the network permission the state stays as read once.
+        }
+    }
+
+    private fun update(network: Network?) {
+        val caps = if (network == null || manager == null) null else manager.getNetworkCapabilities(network)
+        _online.value = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        _onMobileData.value = caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    }
+}
+
+internal object Networks {
+    @Volatile private var monitor: LocalNetwork? = null
+
+    fun of(app: Application): LocalNetwork {
+        monitor?.let { return it }
+        return synchronized(this) { monitor ?: LocalNetwork(app).also { monitor = it } }
+    }
+}
+
+internal object FreeSpace {
+    /** Bytes free for ordinary use on the volume that holds [dir]; null when it cannot be read. */
+    fun on(dir: File): Long? = try {
+        StatFs(dir.path).availableBytes
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
+/** The cache folders on this phone, their sizes, clearing them, and the storage locations the server lists. */
+internal class PhoneStorage(private val c: LiveContext) {
+    private fun cacheDirs(uid: String): Map<CacheKind, File> {
+        val cache = c.cacheDir(uid)
+        return linkedMapOf(
+            CacheKind.Thumbnails to File(cache, "thumbnails"),
+            CacheKind.Previews to File(cache, "previews"),
+            CacheKind.Offline to File(cache, "offline"),
+            CacheKind.Temporary to File(cache, "downloads"),
+        )
+    }
+
+    suspend fun cacheUse(): List<CacheUse> = withContext(Dispatchers.IO) {
+        val uid = c.userId ?: return@withContext CacheKind.entries.map { CacheUse(it, 0L) }
+        cacheDirs(uid).map { (kind, dir) -> CacheUse(kind, sizeOf(dir)) }
+    }
+
+    suspend fun clear(kind: CacheKind) {
+        val uid = c.userId ?: return
+        withContext(Dispatchers.IO) {
+            val dir = cacheDirs(uid).getValue(kind)
+            if (dir.exists() && !deleteChildren(dir)) {
+                throw DriveError(DriveError.Kind.Other, "Couldn't clear everything on this phone.", "cache_clear")
+            }
+        }
+    }
+
+    suspend fun downloadedBytes(): Long = withContext(Dispatchers.IO) {
+        c.userId?.let { sizeOf(cacheDirs(it).getValue(CacheKind.Temporary)) } ?: 0L
+    }
+
+    suspend fun usage(): List<UsageSlice> {
+        val used = DriveLive.plan.value?.used ?: 0L
+        val trash = trashedBytes()
+        val slices = mutableListOf<UsageSlice>()
+        val other = (used - trash).coerceAtLeast(0L)
+        if (other > 0) slices.add(UsageSlice("Other storage", other))
+        if (trash > 0) slices.add(UsageSlice("Trash", trash))
+        return slices
+    }
+
+    private suspend fun trashedBytes(): Long {
+        var total = 0L
+        var cursor: String? = null
+        val seen = mutableSetOf<String>()
+        while (true) {
+            val page = c.core { c.client.files().listPage(null, true, cursor, 500u.toUShort()) }
+            for (record in c.core { page.records() }) {
+                if (!record.isFolder) total += record.sizeBytes.toLong()
+            }
+            val next = c.core { page.nextCursor() }
+            if (next == null || !seen.add(next)) break
+            cursor = next
+        }
+        return total
+    }
+
+    suspend fun locations(): List<StorageLocation> {
+        val body = try {
+            c.http.json("GET", "/api/v1/me/region")
+        } catch (e: DriveError) {
+            if (e.kind == DriveError.Kind.NotFound) c.http.json("GET", "/api/v1/storage-regions") else throw e
+        }
+        return parseLocations(body)
+    }
+
+    private fun parseLocations(body: JSONObject): List<StorageLocation> {
+        val choices = body.optJSONArray("choices") ?: body.optJSONArray("regions") ?: JSONArray()
+        val preferred = body.optString("preferredRegion").takeIf { it.isNotEmpty() }
+            ?: body.optString("selectedRegion").takeIf { it.isNotEmpty() }
+        val strict = body.optBoolean("regionStrict", false)
+        val out = mutableListOf<StorageLocation>()
+        for (i in 0 until choices.length()) {
+            val row = choices.optJSONObject(i) ?: continue
+            val kind = row.optString("kind")
+            if (kind.isNotEmpty() && kind != "region" && kind != "country") continue
+            val id = row.optString("id")
+            if (id.isEmpty()) continue
+            val name = row.optString("name").takeIf { it.isNotEmpty() } ?: id
+            val status = row.optString("status")
+            val selectable = if (row.has("selectable")) row.optBoolean("selectable", true) else true
+            val isDefault = row.optBoolean("isDefault", false)
+            val selected = if (preferred != null) id == preferred else isDefault
+            out.add(
+                StorageLocation(
+                    id = id,
+                    name = name,
+                    selected = selected,
+                    isDefault = isDefault,
+                    comingSoon = (status.isNotEmpty() && status != "live") || !selectable,
+                    isCountry = kind == "country",
+                    note = if (selected && strict) "\"Only store in $name\" is on." else null,
+                )
+            )
+        }
+        return out
+    }
+
+    private fun sizeOf(dir: File): Long {
+        if (!dir.exists()) return 0L
+        var total = 0L
+        dir.walkTopDown().forEach { file -> if (file.isFile) total += file.length() }
+        return total
+    }
+
+    private fun deleteChildren(dir: File): Boolean {
+        val children = dir.listFiles() ?: return true
+        var ok = true
+        for (child in children) if (!child.deleteRecursively()) ok = false
+        return ok
+    }
+}
