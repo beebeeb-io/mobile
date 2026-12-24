@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -104,8 +105,10 @@ fun DocxScreen(
                 else -> DocxState.Converting(bytes)
             }
         } catch (ce: CancellationException) {
+            runCatching { services.preview.close(item.id) }
             throw ce
         } catch (_: Exception) {
+            runCatching { services.preview.close(item.id) }
             DocxState.Unreadable
         }
     }
@@ -222,6 +225,10 @@ private fun OpenElsewhereButton(onClick: () -> Unit) {
 private fun OfficeHtmlPaper(html: String, modifier: Modifier = Modifier) {
     val fontScale = LocalDensity.current.fontScale
     val shape = RoundedCornerShape(2.dp)
+    val web = remember { arrayOfNulls<WebView>(1) }
+    DisposableEffect(Unit) {
+        onDispose { web[0]?.destroy() }
+    }
     Box(
         modifier.fillMaxWidth()
             .shadow(6.dp, shape, clip = false, ambientColor = Color(0x1A000000), spotColor = Color(0x1A000000))
@@ -229,7 +236,7 @@ private fun OfficeHtmlPaper(html: String, modifier: Modifier = Modifier) {
     ) {
         AndroidView(
             modifier = Modifier.fillMaxWidth(),
-            factory = { ctx -> officeDisplayView(ctx) },
+            factory = { ctx -> officeDisplayView(ctx).also { web[0] = it } },
             update = { view ->
                 view.settings.textZoom = (100 * fontScale).roundToInt().coerceIn(100, 300)
                 if (view.tag != html) {
@@ -260,7 +267,6 @@ private fun officeDisplayView(context: android.content.Context): WebView = WebVi
     settings.setSupportMultipleWindows(false)
     settings.javaScriptCanOpenWindowsAutomatically = false
     settings.mediaPlaybackRequiresUserGesture = true
-    settings.geolocationEnabled = false
     setBackgroundColor(android.graphics.Color.WHITE)
     isNestedScrollingEnabled = true
     isVerticalScrollBarEnabled = false

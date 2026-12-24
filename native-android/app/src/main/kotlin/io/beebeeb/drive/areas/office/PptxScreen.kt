@@ -97,8 +97,10 @@ fun PptxScreen(
                 PptxRead.Unreadable -> PptxState.Unreadable
             }
         } catch (ce: CancellationException) {
+            runCatching { services.preview.close(item.id) }
             throw ce
         } catch (_: Exception) {
+            runCatching { services.preview.close(item.id) }
             PptxState.Unreadable
         }
     }

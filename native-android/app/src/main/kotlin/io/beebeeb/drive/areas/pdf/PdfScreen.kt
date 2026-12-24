@@ -131,6 +131,9 @@ fun PdfScreen(
             PdfOpen.Unreadable -> PdfState.Unreadable
         }
     }
+    DisposableEffect(item.id) {
+        onDispose { runCatching { services.preview.close(item.id) } }
+    }
 
     val ready = state as? PdfState.Ready
     val engine = ready?.engine

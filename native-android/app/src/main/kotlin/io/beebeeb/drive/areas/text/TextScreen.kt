@@ -60,6 +60,7 @@ import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.TextDocument
 import io.beebeeb.drive.kit.formatSize
 import io.beebeeb.drive.kit.opening
+import io.beebeeb.drive.kit.unlocking
 import io.beebeeb.kit.ABanner
 import io.beebeeb.kit.ABar
 import io.beebeeb.kit.ABarAction
@@ -74,9 +75,9 @@ import io.beebeeb.kit.ATextAction
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkTone
-import io.beebeeb.kit.StateButton
-import io.beebeeb.kit.StateButtonStyle
-import io.beebeeb.kit.words
+import io.beebeeb.drive.kit.StateButton
+import io.beebeeb.drive.kit.StateButtonStyle
+import io.beebeeb.drive.kit.words
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -132,9 +133,9 @@ private fun syntaxColors(): SyntaxColors {
     }
 }
 
-private fun versionTime(date: Long): String {
+private fun versionTime(date: Instant): String {
     val zone = ZoneId.systemDefault()
-    val at = Instant.ofEpochMilli(date).atZone(zone)
+    val at = date.atZone(zone)
     val pattern = if (at.toLocalDate() == LocalDate.now(zone)) "HH:mm" else "d MMM, HH:mm"
     return DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(at)
 }
@@ -190,7 +191,9 @@ fun OpenElsewhereDialog(onDismiss: () -> Unit, onOpen: () -> Unit) {
 
 /** Writes an exported copy and hands it to another app. False when nothing could take it. */
 private suspend fun openCopy(context: Context, services: Services, item: FileItem): Boolean {
-    val copies = runCatching { services.files.exportCopy(listOf(item.id), zip = false) }.getOrNull().orEmpty()
+    val copies = runCatching {
+        services.files.unlocking(item.id) { services.files.exportCopy(listOf(item.id), zip = false) }
+    }.getOrNull().orEmpty()
     val file = copies.firstOrNull() ?: return false
     val ext = item.name.substringAfterLast('.', "").lowercase()
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"

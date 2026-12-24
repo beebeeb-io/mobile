@@ -215,7 +215,7 @@ fun UnreadableState(
                         busy = true
                         scope.launch {
                             try {
-                                val copy = files.exportVersion(item.id, version.id)
+                                val copy = files.unlocking(item.id) { files.exportVersion(item.id, version.id) }
                                 busy = false
                                 onOpenCopy(copy)
                             } catch (c: CancellationException) {

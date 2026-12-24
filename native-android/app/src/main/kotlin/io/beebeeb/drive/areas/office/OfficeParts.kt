@@ -26,6 +26,7 @@ import io.beebeeb.drive.core.FileKind
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.kit.StatePage
+import io.beebeeb.drive.kit.unlocking
 import io.beebeeb.kit.ABar
 import io.beebeeb.kit.ABarAction
 import io.beebeeb.kit.ASkeleton
@@ -148,7 +149,9 @@ internal fun OfficeSkeleton(modifier: Modifier = Modifier) {
 /** Gives the system an exported copy of the file, mounted for reading only, and lets an app open it. */
 internal suspend fun openOfficeCopy(context: Context, services: Services, item: FileItem, router: Router) {
     val noApp = context.getString(R.string.text_no_app)
-    val copies = runCatching { services.files.exportCopy(listOf(item.id), zip = false) }.getOrNull().orEmpty()
+    val copies = runCatching {
+        services.files.unlocking(item.id) { services.files.exportCopy(listOf(item.id), zip = false) }
+    }.getOrNull().orEmpty()
     val file = copies.firstOrNull()
     if (file == null) {
         router.toast(noApp)

@@ -78,7 +78,9 @@ private sealed interface SheetState {
 
 /** Writes an exported copy and hands it to another app. False when nothing could take it. */
 private suspend fun openCopy(context: Context, services: Services, item: FileItem): Boolean {
-    val copies = runCatching { services.files.exportCopy(listOf(item.id), zip = false) }.getOrNull().orEmpty()
+    val copies = runCatching {
+        services.files.unlocking(item.id) { services.files.exportCopy(listOf(item.id), zip = false) }
+    }.getOrNull().orEmpty()
     val file = copies.firstOrNull() ?: return false
     val ext = item.name.substringAfterLast('.', "").lowercase()
     val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
@@ -142,7 +144,7 @@ fun SheetScreen(
         }
     }
     DisposableEffect(item.id) {
-        onDispose { services.preview.close(item.id) }
+        onDispose { runCatching { services.preview.close(item.id) } }
     }
 
     val openOther = stringResource(R.string.text_open_another_app)
