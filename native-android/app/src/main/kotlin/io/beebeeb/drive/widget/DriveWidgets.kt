@@ -12,20 +12,22 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
-import androidx.glance.action.clickable
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
-import androidx.glance.layout.defaultWeight
 import androidx.glance.layout.height
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
@@ -39,6 +41,7 @@ import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import io.beebeeb.drive.R
 
 /**
  * The two home-screen widgets (DA-1001, DA-1005 to DA-1011): a small one, 2 by 2, that shows Storage or Backup as chosen
@@ -100,19 +103,19 @@ private fun widgetRadius(): Dp {
     val context = LocalContext.current
     val id = context.resources.getIdentifier("system_app_widget_background_radius", "dimen", "android")
     if (id == 0) return 24.dp
-    return with(context.resources.displayMetrics) { context.resources.getDimensionPixelSize(id).toDp() }
+    return (context.resources.getDimensionPixelSize(id) / context.resources.displayMetrics.density).dp
 }
 
 private val titleStyle = TextStyle(
     color = WidgetPalette.ink,
     fontSize = 18.sp,
-    fontWeight = FontWeight.SemiBold,
+    fontWeight = FontWeight.Bold,
 )
 
 private val brandStyle = TextStyle(
     color = WidgetPalette.ink,
     fontSize = 14.sp,
-    fontWeight = FontWeight.SemiBold,
+    fontWeight = FontWeight.Bold,
 )
 
 private val captionStyle = TextStyle(
@@ -136,18 +139,24 @@ private fun BrandRow() {
 /** A rounded bar 0 to 1: amber for the part, line for the rest. */
 @Composable
 private fun Meter(fraction: Float) {
+    val f = fraction.coerceIn(0f, 1f)
+    val full = (LocalSize.current.width - 28.dp).coerceAtLeast(0.dp)
     Box(
         modifier = GlanceModifier.fillMaxWidth().height(4.dp).background(WidgetPalette.track).cornerRadius(2.dp),
     ) {
-        val f = fraction.coerceIn(0f, 1f)
         if (f > 0f) {
             Box(
-                modifier = GlanceModifier.fillMaxWidth(f).height(4.dp)
+                modifier = GlanceModifier.width(full * f).height(4.dp)
                     .background(WidgetPalette.amber).cornerRadius(2.dp),
-            )
+            ) {}
         }
     }
 }
+
+private val routeKey = ActionParameters.Key<String>(WidgetRouteActivity.EXTRA_ROUTE)
+
+private fun routeAction(route: WidgetRoute) =
+    actionStartActivity(WidgetRouteActivity::class.java, actionParametersOf(routeKey to route.key))
 
 /** One part of a widget: title, optional bar, lines at the bottom. Its own tap target and its own TalkBack sentence. */
 @Composable
@@ -156,8 +165,7 @@ private fun Part(
     modifier: GlanceModifier,
     titleSize: Int = 18,
 ) {
-    val context = LocalContext.current
-    val action = actionStartActivity(WidgetRouteActivity.intent(context, part.route))
+    val action = routeAction(part.route)
     Column(
         modifier = modifier
             .clickable(action)
@@ -184,8 +192,7 @@ private fun Part(
 private fun SmallFrame(part: WidgetPart) {
     val size = LocalSize.current
     val compact = size.height < 120.dp
-    val context = LocalContext.current
-    val action = actionStartActivity(WidgetRouteActivity.intent(context, part.route))
+    val action = routeAction(part.route)
     Box(
         modifier = GlanceModifier.fillMaxSize()
             .appWidgetBackground()

@@ -39,7 +39,7 @@ class WidgetRouteActivity : Activity() {
     }
 
     companion object {
-        private const val EXTRA_ROUTE = "io.beebeeb.drive.extra.WIDGET_ROUTE"
+        const val EXTRA_ROUTE = "io.beebeeb.drive.extra.WIDGET_ROUTE"
 
         fun intent(context: Context, route: WidgetRoute): Intent =
             Intent(context, WidgetRouteActivity::class.java).putExtra(EXTRA_ROUTE, route.key)

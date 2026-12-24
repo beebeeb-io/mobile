@@ -2,7 +2,7 @@ package io.beebeeb.drive.widget
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
-import androidx.glance.unit.ColorProvider
+import androidx.glance.color.ColorProvider
 import io.beebeeb.drive.R
 import io.beebeeb.drive.kit.formatSize
 import java.time.Instant
