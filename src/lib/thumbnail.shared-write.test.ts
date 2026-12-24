@@ -8,7 +8,6 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 const written: Array<{ id: string; bytes: number[]; variant?: string }> = [];
 mock.module('react-native', () => ({ Platform: { OS: 'ios' } }));
-mock.module('react-native-blurhash', () => ({ Blurhash: { encode: async () => 'hash' } }));
 mock.module('expo-image-manipulator', () => ({}));
 mock.module('expo-media-library/legacy', () => ({}));
 mock.module('expo-file-system/legacy', () => ({

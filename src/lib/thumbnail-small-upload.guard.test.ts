@@ -21,9 +21,10 @@ describe('uploads create the small thumbnail variant', () => {
     expect(engine.match(/fetchPhotoSourceImage\(phAssetId: phAssetId\)/g)?.length).toBe(1);
   });
 
-  test('small carries no blurhash', () => {
-    const block = engine.slice(engine.indexOf('variant: "small"'), engine.indexOf('config: .large)'));
-    expect(block).toContain('blurhash: nil');
+  test('an upload address carries no readable preview', () => {
+    const api = readFileSync(new URL('./api.ts', import.meta.url), 'utf8');
+    expect(engine).not.toMatch(/blurhash/i);
+    expect(api).not.toContain('?blurhash=');
   });
 
   test('every JS manual-upload site queues medium, small and large', () => {
