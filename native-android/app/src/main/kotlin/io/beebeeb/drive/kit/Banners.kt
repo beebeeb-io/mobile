@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import io.beebeeb.drive.R
+import io.beebeeb.drive.account.openPlans
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
@@ -174,6 +175,9 @@ fun BannerStack(
     val ended = inside && signedOut
     val news = announcement?.takeIf { it.id != mem.news }
     val notice = if (inside) plan?.notice else null
+    // DA-0712: the full-storage banner leads to the plans only where a plan can be bought here (the same condition as Storage).
+    val p = plan
+    val showPlans = p != null && p.name in setOf("Starter", "Basic", "Personal")
 
     when {
         ended -> ABanner(
@@ -194,7 +198,9 @@ fun BannerStack(
             text = stringResource(R.string.status_full_text),
             tone = AkTone.Red,
             icon = AkIcon.Warn,
-            action = ATextAction(label = stringResource(R.string.status_storage_action), onClick = { router.push(Route.Storage) }),
+            action = ATextAction(label = stringResource(R.string.status_storage_action), onClick = {
+                if (showPlans) router.openPlans() else router.push(Route.Storage)
+            }),
         )
         page != BannerPage.Other && !online -> OfflineBanner(
             updated = mem.updated ?: (syncState as? SyncState.Idle)?.updated,
