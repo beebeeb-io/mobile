@@ -425,7 +425,7 @@ internal object SheetReader {
         if (cleaned.length > 40) return null
         val value = runCatching { BigDecimal(cleaned) }.getOrNull() ?: return null
         val scaled = value.movePointRight(2).stripTrailingZeros()
-        if (scaled.scale < -100 || scaled.scale > 100) return null
+        if (scaled.scale() < -100 || scaled.scale() > 100) return null
         return scaled.toPlainString() + "%"
     }
 
