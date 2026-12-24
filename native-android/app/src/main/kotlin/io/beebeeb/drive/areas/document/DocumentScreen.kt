@@ -188,8 +188,10 @@ private fun DocumentBody(
     var exporting by remember(item.id) { mutableStateOf(false) }
     var newer by remember(item.id) { mutableStateOf<FileVersion?>(null) }
 
-    val freeRoom = room
-    val tooLarge = viewer != ViewerKind.None && freeRoom != null && item.size > 0 && item.size + SPARE_BYTES > freeRoom
+    val tooLarge = remember(item.id, attempt, room == null) {
+        val free = room
+        viewer != ViewerKind.None && free != null && item.size > 0 && item.size + SPARE_BYTES > free
+    }
 
     LaunchedEffect(item.id, attempt, tooLarge, viewer) {
         if (viewer == ViewerKind.None || tooLarge) return@LaunchedEffect
