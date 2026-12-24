@@ -98,6 +98,7 @@ class LiveSystem internal constructor(
         override fun onActivityStarted(activity: Activity) {}
         override fun onActivityResumed(activity: Activity) {
             if (activity is ComponentActivity) currentActivity = WeakReference(activity)
+            DriveLive.planChanged()
         }
         override fun onActivityPaused(activity: Activity) {}
         override fun onActivityStopped(activity: Activity) {}
