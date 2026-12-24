@@ -50,7 +50,7 @@ fun MediaDetailsSheet(
         var versions by remember { mutableStateOf(false) }
         ASheet(
             onDismiss = onDismiss,
-            title = if (versions) stringResource(R.string.viewer_version_history) else item.name,
+            title = if (versions) stringResource(R.string.viewer_version_history) else stringResource(R.string.viewer_details),
             sub = if (versions) item.name else item.kind.label(),
         ) {
             if (versions) {
@@ -110,7 +110,7 @@ private fun MediaDetailsRows(
     }
     val wherePath = details.path
     val whereValue = if (wherePath.isNotEmpty()) {
-        wherePath.joinToString(" / ") { it.name }
+        stringResource(R.string.viewer_files) + " / " + wherePath.joinToString(" / ") { it.name }
     } else {
         stringResource(R.string.viewer_files)
     }

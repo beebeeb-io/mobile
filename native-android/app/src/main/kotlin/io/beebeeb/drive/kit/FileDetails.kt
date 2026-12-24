@@ -95,8 +95,8 @@ private fun DetailsBody(
         if (!item.isFolder) {
             item { ARow(title = size, value = formatSize(item.size)) }
         }
-        item { ARow(title = changed, value = item.modified?.detailText() ?: stringResource(R.string.actions_no)) }
-        item { ARow(title = added, value = item.created?.detailText() ?: stringResource(R.string.actions_no)) }
+        item.modified?.detailText()?.let { when -> item { ARow(title = changed, value = when) } }
+        item.created?.detailText()?.let { when -> item { ARow(title = added, value = when) } }
         item {
             ARow(
                 title = where,
