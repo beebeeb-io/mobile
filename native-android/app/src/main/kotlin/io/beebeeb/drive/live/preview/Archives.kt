@@ -311,15 +311,17 @@ internal class Archives(
 
     private fun dateOf(time: ArchiveTime?): Instant? = when (time) {
         null -> null
-        is ArchiveTime.Utc -> Instant.ofEpochMilli(time.unixMs)
-        is ArchiveTime.Local -> LocalDateTime.of(
-            time.year.toInt(),
-            time.month.toInt(),
-            time.day.toInt(),
-            time.hour.toInt(),
-            time.minute.toInt(),
-            time.second.toInt(),
-        ).atZone(ZoneId.systemDefault()).toInstant()
+        is ArchiveTime.Utc -> runCatching { Instant.ofEpochMilli(time.unixMs) }.getOrNull()
+        is ArchiveTime.Local -> runCatching {
+            LocalDateTime.of(
+                time.year.toInt(),
+                time.month.toInt(),
+                time.day.toInt(),
+                time.hour.toInt(),
+                time.minute.toInt(),
+                time.second.toInt(),
+            ).atZone(ZoneId.systemDefault()).toInstant()
+        }.getOrNull()
     }
 
     private fun folderBase(): File = File(c.cacheDir(), "open")
