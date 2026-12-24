@@ -127,6 +127,7 @@
     <string name="backup_checking">Checking backup…</string>
     <string name="backup_backing_up_short">Backing up</string>
     <string name="backup_all_backed_up">All backed up</string>
+    <string name="backup_notify_attention">Open Beebeeb to continue</string>
     <string name="backup_failed_title">Backup failed</string>
     <string name="backup_waiting_title">Waiting to back up</string>
     <string name="backup_move_to_trash">Move to Trash</string>

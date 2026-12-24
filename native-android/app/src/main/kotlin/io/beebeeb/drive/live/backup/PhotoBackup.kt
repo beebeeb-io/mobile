@@ -1,17 +1,29 @@
 package io.beebeeb.drive.live.backup
 
+import android.Manifest
+import android.app.PendingIntent
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.database.ContentObserver
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import io.beebeeb.drive.R
 import io.beebeeb.drive.core.BackupSettings
+import io.beebeeb.drive.live.DriveLive
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.photos.PreviewJob
+import io.beebeeb.drive.live.system.NotificationChannels
 import io.beebeeb.drive.live.system.Networks
 import io.beebeeb.drive.live.toDriveError
 import io.beebeeb.drive.live.transfers.UploadBackground
+import io.beebeeb.drive.widget.WidgetRoute
+import io.beebeeb.drive.widget.WidgetRouteActivity
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -44,6 +56,12 @@ object PhotoBackup {
     private const val KEY_ENABLED = PhotoBackupWork.KEY_ENABLED
     private const val KEY_WIFI_ONLY = PhotoBackupWork.KEY_WIFI_ONLY
     private const val KEY_VIDEOS = "videos"
+    private const val KEY_NOTICE = "backup_notice_state"
+    private const val NOTICE_NONE = ""
+    private const val NOTICE_FINISHED = "finished"
+    private const val NOTICE_ATTENTION = "attention"
+    private const val ID_FINISHED = 5204
+    private const val ID_ATTENTION = 5205
     private const val MAX_PAGES = 500
 
     @Volatile
@@ -230,46 +248,136 @@ object PhotoBackup {
         val handle = backup ?: return PassResult.Done
         val src = source ?: return PassResult.Failed
         if (!passRunning.compareAndSet(false, true)) return PassResult.More
-        try {
-            src.accessLost = false
-            stoppedReason = null
-            var pages = 0
-            while (pages < MAX_PAGES) {
-                if (shouldStop()) return PassResult.More
-                if (BackupNotification.paused(c.app) || !settingsOf(c).photos) return PassResult.Done
-                val net = networkName(c)
-                if (net == "offline") return PassResult.Deferred
-                src.reachedEnd = false
-                val skipped = src.unreadable.size
-                val batch = try {
-                    // Its own thread: copying photos takes long, and the rest of the app does not wait for it.
-                    withContext(Dispatchers.IO) { handle.nextBatch(AssetKindData.PHOTO, net, System.currentTimeMillis()) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    // A photo that can't be read is passed over in the next round. Ends by itself: each round adds one.
-                    if (!src.accessLost && src.unreadable.size > skipped) continue
-                    if (e is ServiceException.SessionExpired || e is ServiceException.SessionRequired) c.refused(null)
-                    failure = e.toDriveError().text
-                    return if (src.accessLost) PassResult.NoAccess else PassResult.Failed
-                }
-                pages++
-                failure = null
-                batch.stoppedReason?.let {
-                    stoppedReason = it
-                    return PassResult.Stopped
-                }
-                if (batch.deferredForNetwork) return PassResult.Deferred
-                if (batch.checkFailed) return PassResult.Failed
-                if (batch.queued > 0u) kickUploadsFor(c)
-                if (batch.snapshotComplete || src.reachedEnd) return if (batch.queued > 0u) PassResult.More else PassResult.Done
-                if (batch.queued == 0uL && batch.alreadyBackedUp == 0uL) {
-                    return if (src.accessLost) PassResult.NoAccess else PassResult.More
-                }
-            }
-            return PassResult.More
+        val pass = try {
+            runPages(c, src, handle, shouldStop)
         } finally {
             passRunning.set(false)
+        }
+        try {
+            noteOutcome(c, src, pass.result, pass.worked)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+        return pass.result
+    }
+
+    private class PassOutcome(val result: PassResult, val worked: Boolean)
+
+    private suspend fun runPages(
+        c: LiveContext,
+        src: MediaSource,
+        handle: BackupServiceHandle,
+        shouldStop: () -> Boolean,
+    ): PassOutcome {
+        src.accessLost = false
+        stoppedReason = null
+        var pages = 0
+        while (pages < MAX_PAGES) {
+            if (shouldStop()) return PassOutcome(PassResult.More, false)
+            if (BackupNotification.paused(c.app) || !settingsOf(c).photos) return PassOutcome(PassResult.Done, false)
+            val net = networkName(c)
+            if (net == "offline") return PassOutcome(PassResult.Deferred, false)
+            src.reachedEnd = false
+            val skipped = src.unreadable.size
+            val batch = try {
+                // Its own thread: copying photos takes long, and the rest of the app does not wait for it.
+                withContext(Dispatchers.IO) { handle.nextBatch(AssetKindData.PHOTO, net, System.currentTimeMillis()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // A photo that can't be read is passed over in the next round. Ends by itself: each round adds one.
+                if (!src.accessLost && src.unreadable.size > skipped) continue
+                if (e is ServiceException.SessionExpired || e is ServiceException.SessionRequired) c.refused(null)
+                failure = e.toDriveError().text
+                return PassOutcome(if (src.accessLost) PassResult.NoAccess else PassResult.Failed, pages > 0)
+            }
+            pages++
+            failure = null
+            batch.stoppedReason?.let {
+                stoppedReason = it
+                return PassOutcome(PassResult.Stopped, true)
+            }
+            if (batch.deferredForNetwork) return PassOutcome(PassResult.Deferred, pages > 1)
+            if (batch.checkFailed) return PassOutcome(PassResult.Failed, true)
+            if (batch.queued > 0u) kickUploadsFor(c)
+            if (batch.snapshotComplete || src.reachedEnd) {
+                return PassOutcome(if (batch.queued > 0u) PassResult.More else PassResult.Done, true)
+            }
+            if (batch.queued == 0uL && batch.alreadyBackedUp == 0uL) {
+                return PassOutcome(if (src.accessLost) PassResult.NoAccess else PassResult.More, true)
+            }
+        }
+        return PassOutcome(PassResult.More, true)
+    }
+
+    /** Posts "backup finished" or "needs attention" once per change of state, when the switch and Android allow it. */
+    private suspend fun noteOutcome(c: LiveContext, src: MediaSource, result: PassResult, worked: Boolean) {
+        if (!worked && result == PassResult.Done) return
+        val app = c.app
+        val p = prefs(c)
+        val last = p.getString(KEY_NOTICE, NOTICE_NONE) ?: NOTICE_NONE
+        val counts = withContext(Dispatchers.IO) { BackupInsightsStore.counts(app) }
+        val attention = counts.failed + src.unreadable.size > 0 || stoppedReason != null || src.accessLost
+        val finished = !attention && result == PassResult.Done && worked && counts.queued == 0
+        val state = when {
+            attention -> NOTICE_ATTENTION
+            finished -> NOTICE_FINISHED
+            result == PassResult.Deferred -> last
+            else -> NOTICE_NONE
+        }
+        if (state == NOTICE_NONE) {
+            if (last != NOTICE_NONE) p.edit().putString(KEY_NOTICE, NOTICE_NONE).apply()
+            return
+        }
+        if (state == last) return
+        val wantFinished = state == NOTICE_FINISHED
+        if (!notificationsWanted(wantFinished) || !notificationAllowed(app)) return
+        postNotice(app, wantFinished)
+        p.edit().putString(KEY_NOTICE, state).apply()
+    }
+
+    private fun notificationsWanted(finished: Boolean): Boolean {
+        val s = runCatching { DriveLive.services.settings.notifications.value }.getOrNull()
+        val push = s?.push ?: true
+        if (!push) return false
+        return if (finished) s?.backupComplete ?: false else s?.needsAttention ?: true
+    }
+
+    private fun notificationAllowed(app: Context): Boolean = runCatching {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        granted && NotificationManagerCompat.from(app).areNotificationsEnabled()
+    }.getOrDefault(false)
+
+    private fun postNotice(app: Context, finished: Boolean) {
+        NotificationChannels.ensure(app)
+        val id = if (finished) ID_FINISHED else ID_ATTENTION
+        val other = if (finished) ID_ATTENTION else ID_FINISHED
+        val channel = if (finished) NotificationChannels.backupFinished else NotificationChannels.backupAttention
+        val title = app.getString(if (finished) R.string.notify_backup_done else R.string.notify_backup_attention)
+        val text = app.getString(if (finished) R.string.backup_all_backed_up else R.string.backup_notify_attention)
+        val open = PendingIntent.getActivity(
+            app,
+            id,
+            WidgetRouteActivity.intent(app, WidgetRoute.Backups),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(app, channel)
+            .setSmallIcon(R.drawable.ic_backup_status)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+        runCatching {
+            val nm = NotificationManagerCompat.from(app)
+            nm.cancel(other)
+            nm.notify(id, notification)
         }
     }
 
