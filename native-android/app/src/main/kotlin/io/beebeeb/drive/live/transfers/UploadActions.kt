@@ -59,12 +59,13 @@ internal suspend fun LiveTransfers.addAll(sources: List<UploadSource>, folder: F
             val err = e.toDriveError()
             val kept = path
             if (kept != null) {
-                // A camera photo or scan is the only copy: keep it as a failed row so Try again can send it.
-                if (err.kind == Kind.Offline || err.kind == Kind.Unreachable || err.kind is Kind.WaitSeconds) {
-                    synchronized(lock) { errors[kept] = err }
-                    runCatching { records.put(Waiting(kept, staging.nameOf(source), folder, null, null, mimeOf(staging.nameOf(source)), staging.file(account, kept).length())) }
-                } else if (clashHeld(records, kept)) {
+                if (clashHeld(records, kept)) {
                     // Held for the person's choice; the record stands.
+                } else if (source is UploadSource.Picked) {
+                    // A camera photo or scan is the only copy: keep it as a failed row so Try again can send it.
+                    val name = kept.substringAfterLast('/')
+                    synchronized(lock) { errors[kept] = err }
+                    runCatching { records.put(Waiting(kept, name, folder, null, null, mimeOf(name), staging.file(account, kept).length())) }
                 } else {
                     staging.discard(account, kept)
                 }
