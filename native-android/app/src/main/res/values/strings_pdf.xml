@@ -25,7 +25,7 @@
     <!-- Unreadable PDF (DA-0408) -->
     <string name="pdf_unreadable_title">Couldn\'t open PDF</string>
     <string name="pdf_unreadable_text">This file may be damaged or unsupported.</string>
-    <string name="pdf_needs_android_15">PDFs with a password need Android 15.</string>
+    <string name="pdf_password_open_other">This PDF has its own password. Update Android and its PDF tools to open it here, or open it in another app.</string>
 
     <!-- Links in a PDF (DA-1505) -->
     <string name="pdf_link_title">Open this link?</string>

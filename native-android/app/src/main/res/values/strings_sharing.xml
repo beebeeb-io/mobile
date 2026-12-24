@@ -2,6 +2,7 @@
 <resources>
     <!-- Share sheet (DA-0407, 0407b, 0407c, 0607) -->
     <string name="share_title">Share</string>
+    <string name="share_many_title">%1$d files</string>
     <string name="share_copy_link">Copy link</string>
     <string name="share_copy_password">Copy password</string>
     <string name="share_invite_someone">Invite someone</string>

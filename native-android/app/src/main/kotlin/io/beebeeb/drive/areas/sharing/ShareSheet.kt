@@ -4,14 +4,11 @@ import android.content.ClipData
 import android.content.Intent
 import android.os.Build
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,10 +17,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.beebeeb.drive.R
@@ -35,60 +30,45 @@ import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.ShareLink
 import io.beebeeb.drive.core.ThumbSize
 import io.beebeeb.drive.kit.FileThumbnail
+import io.beebeeb.drive.kit.formatSize
 import io.beebeeb.drive.kit.isPicture
 import io.beebeeb.drive.kit.symbol
-import io.beebeeb.kit.AActions
 import io.beebeeb.kit.ABtn
 import io.beebeeb.kit.ABtnKind
-import io.beebeeb.kit.ADialog
-import io.beebeeb.kit.ADialogAction
-import io.beebeeb.kit.AField
-import io.beebeeb.kit.AFieldKind
 import io.beebeeb.kit.AGroup
 import io.beebeeb.kit.ALead
 import io.beebeeb.kit.AList
-import io.beebeeb.kit.ARadioRow
 import io.beebeeb.kit.ARow
 import io.beebeeb.kit.ASheet
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
-import io.beebeeb.kit.AkSize
 import io.beebeeb.kit.BeebeebTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class ShareDialog { Who, Expiry, Password, Upload, Label }
-
-private data class Choice(
-    val label: String,
-    val sub: String? = null,
-    val selected: Boolean,
-    val pick: () -> Unit,
-)
-
-private const val GB = 1_000_000_000L
-
 /**
- * DA-0407, 0407b, 0407c and 0607: the share sheet of one file or folder. A picture opens dark over the viewer.
- * [folderShared] false is a server without shared folders: there is no Invite someone.
+ * DA-0407, 0407b, 0407c, 0607 and 0403: the share sheet of one file or folder, or of several files chosen together
+ * (DA-0403, DA-0602). A picture opens dark over the viewer. [folderShared] false is a server without shared folders:
+ * there is no Invite someone. Several files get one link; roles, labels, upload limits and invites are for folders.
  */
 @Composable
 fun ShareSheet(
     services: Services,
     router: Router,
     item: SharedThing,
+    others: List<SharedThing> = emptyList(),
     onDismiss: () -> Unit,
     onInvite: () -> Unit,
     folderShared: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    val dark = item.item?.isPicture == true
+    val dark = item.item?.isPicture == true && others.isEmpty()
     if (dark) {
         BeebeebTheme(dark = true) {
-            ShareSheetBody(services, router, item, onDismiss, onInvite, folderShared, modifier)
+            ShareSheetBody(services, router, item, others, onDismiss, onInvite, folderShared, modifier)
         }
     } else {
-        ShareSheetBody(services, router, item, onDismiss, onInvite, folderShared, modifier)
+        ShareSheetBody(services, router, item, others, onDismiss, onInvite, folderShared, modifier)
     }
 }
 
@@ -97,6 +77,7 @@ private fun ShareSheetBody(
     services: Services,
     router: Router,
     item: SharedThing,
+    others: List<SharedThing>,
     onDismiss: () -> Unit,
     onInvite: () -> Unit,
     folderShared: Boolean,
@@ -105,21 +86,22 @@ private fun ShareSheetBody(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val preparing by services.sharing.preparing.collectAsState()
+    val all = remember(item.id, others) { if (others.isEmpty()) listOf(item) else listOf(item) + others }
+    val many = all.size > 1
+    val key = all.map { it.id }
 
-    var role by remember(item.id) { mutableStateOf(FolderRole.View) }
-    var canDownload by remember(item.id) { mutableStateOf(false) }
-    var expiryHours by remember(item.id) { mutableStateOf<Int?>(720) }
-    var maxBytes by remember(item.id) { mutableStateOf<Long?>(null) }
-    var label by remember(item.id) { mutableStateOf("") }
-    var password by remember(item.id) { mutableStateOf<String?>(null) }
-    var made by remember(item.id) { mutableStateOf<ShareLink?>(null) }
-    var busy by remember(item.id) { mutableStateOf(false) }
-    var error by remember(item.id) { mutableStateOf<Int?>(null) }
-    var errorText by remember(item.id) { mutableStateOf<String?>(null) }
-    var tooMany by remember(item.id) { mutableStateOf(false) }
-    var dialog by remember(item.id) { mutableStateOf<ShareDialog?>(null) }
-    var pwDraft by remember(item.id) { mutableStateOf("") }
-    var labelDraft by remember(item.id) { mutableStateOf("") }
+    var role by remember(key) { mutableStateOf(FolderRole.View) }
+    var canDownload by remember(key) { mutableStateOf(false) }
+    var expiryHours by remember(key) { mutableStateOf<Int?>(720) }
+    var maxBytes by remember(key) { mutableStateOf<Long?>(null) }
+    var label by remember(key) { mutableStateOf("") }
+    var password by remember(key) { mutableStateOf<String?>(null) }
+    var made by remember(key) { mutableStateOf<ShareLink?>(null) }
+    var busy by remember(key) { mutableStateOf(false) }
+    var error by remember(key) { mutableStateOf<Int?>(null) }
+    var errorText by remember(key) { mutableStateOf<String?>(null) }
+    var tooMany by remember(key) { mutableStateOf(false) }
+    var dialog by remember(key) { mutableStateOf<ShareDialog?>(null) }
     val snack = remember { SnackbarHostState() }
 
     fun tell(res: Int) {
@@ -140,15 +122,27 @@ private fun ShareSheetBody(
         errorText = null
         scope.launch {
             try {
-                val options = LinkOptions(
-                    expiresInHours = expiryHours,
-                    passphrase = password,
-                    role = if (item.isFolder) role else null,
-                    label = if (item.isFolder) label.trim().takeIf { it.isNotEmpty() } else null,
-                    maxBytes = if (item.isFolder && role != FolderRole.View) maxBytes else null,
-                    canDownload = if (item.isFolder) true else canDownload,
-                )
-                val link = services.sharing.createLink(item.id, options)
+                val options = if (many) {
+                    LinkOptions(
+                        expiresInHours = expiryHours,
+                        passphrase = password,
+                        canDownload = canDownload,
+                    )
+                } else {
+                    LinkOptions(
+                        expiresInHours = expiryHours,
+                        passphrase = password,
+                        role = if (item.isFolder) role else null,
+                        label = if (item.isFolder) label.trim().takeIf { it.isNotEmpty() } else null,
+                        maxBytes = if (item.isFolder && role != FolderRole.View) maxBytes else null,
+                        canDownload = if (item.isFolder) true else canDownload,
+                    )
+                }
+                val link = if (many) {
+                    services.sharing.createLink(all.map { it.id }, options)
+                } else {
+                    services.sharing.createLink(item.id, options)
+                }
                 made = link
                 val url = link.url?.toString().orEmpty()
                 if (password == null) {
@@ -217,8 +211,8 @@ private fun ShareSheetBody(
 
     val rowsOn = made == null && !busy && preparing == null
     val picture = item.item
-    val isPicture = picture?.isPicture == true
-    val inviteAllowed = !isPicture && (!item.isFolder || folderShared)
+    val isPicture = picture?.isPicture == true && !many
+    val inviteAllowed = !many && !isPicture && (!item.isFolder || folderShared)
     val madeHasPassword = made?.hasPassphrase == true && password != null
 
     ASheet(
@@ -275,12 +269,14 @@ private fun ShareSheetBody(
         AList {
             item {
                 ARow(
-                    title = item.name,
-                    sub = sharingHeaderLine(item),
+                    title = if (many) stringResource(R.string.share_many_title, all.size) else item.name,
+                    sub = if (many) formatSize(all.sumOf { it.item?.size ?: 0L }) else sharingHeaderLine(item),
                     lead = if (isPicture && picture != null) {
                         ALead.Custom {
                             FileThumbnail(item = picture, size = ThumbSize.Row, files = services.files)
                         }
+                    } else if (many) {
+                        ALead.Tile(AkIcon.File)
                     } else {
                         ALead.Tile(picture?.symbol ?: if (item.isFolder) AkIcon.Folder else AkIcon.File)
                     },
@@ -292,17 +288,17 @@ private fun ShareSheetBody(
             item {
                 ARow(
                     title = stringResource(R.string.share_anyone_with_link),
-                    sub = if (item.isFolder) {
+                    sub = if (item.isFolder && !many) {
                         role.title()
                     } else {
                         stringResource(if (canDownload) R.string.share_can_download else R.string.share_can_view)
                     },
-                    sub2 = if (item.isFolder) roleSub(role) else null,
+                    sub2 = if (item.isFolder && !many) roleSub(role) else null,
                     enabled = rowsOn,
                     onClick = { dialog = ShareDialog.Who },
                 )
             }
-            if (item.isFolder && role != FolderRole.View) {
+            if (!many && item.isFolder && role != FolderRole.View) {
                 item {
                     ARow(
                         title = stringResource(R.string.share_upload_limit),
@@ -325,22 +321,16 @@ private fun ShareSheetBody(
                     title = stringResource(R.string.share_password),
                     sub = stringResource(if (password != null) R.string.share_on else R.string.share_off),
                     enabled = rowsOn,
-                    onClick = {
-                        pwDraft = password.orEmpty()
-                        dialog = ShareDialog.Password
-                    },
+                    onClick = { dialog = ShareDialog.Password },
                 )
             }
-            if (item.isFolder) {
+            if (!many && item.isFolder) {
                 item {
                     ARow(
                         title = stringResource(R.string.share_label),
                         sub = label.takeIf { it.isNotBlank() } ?: stringResource(R.string.share_none),
                         enabled = rowsOn,
-                        onClick = {
-                            labelDraft = label
-                            dialog = ShareDialog.Label
-                        },
+                        onClick = { dialog = ShareDialog.Label },
                     )
                 }
             }
@@ -349,7 +339,7 @@ private fun ShareSheetBody(
 
     when (dialog) {
         ShareDialog.Who -> {
-            val options = if (item.isFolder) {
+            val options = if (item.isFolder && !many) {
                 listOf(
                     Choice(stringResource(R.string.share_can_view), null, role == FolderRole.View) { role = FolderRole.View },
                     Choice(stringResource(R.string.share_can_add), stringResource(R.string.share_add_sub), role == FolderRole.Add) { role = FolderRole.Add },
@@ -382,132 +372,24 @@ private fun ShareSheetBody(
             onDismiss = { dialog = null },
             options = listOf(
                 Choice(stringResource(R.string.share_no_limit), selected = maxBytes == null) { maxBytes = null },
-                Choice(stringResource(R.string.share_limit_1gb), selected = maxBytes == GB) { maxBytes = GB },
-                Choice(stringResource(R.string.share_limit_5gb), selected = maxBytes == 5 * GB) { maxBytes = 5 * GB },
-                Choice(stringResource(R.string.share_limit_10gb), selected = maxBytes == 10 * GB) { maxBytes = 10 * GB },
+                Choice(stringResource(R.string.share_limit_1gb), selected = maxBytes == SHARE_GB) { maxBytes = SHARE_GB },
+                Choice(stringResource(R.string.share_limit_5gb), selected = maxBytes == 5 * SHARE_GB) { maxBytes = 5 * SHARE_GB },
+                Choice(stringResource(R.string.share_limit_10gb), selected = maxBytes == 10 * SHARE_GB) { maxBytes = 10 * SHARE_GB },
             ),
         )
-        ShareDialog.Password -> {
-            val isFolder = item.isFolder
-            val value = if (isFolder) pwDraft else pwDraft.trim()
-            val valid = value.length >= 4 && value.isNotBlank()
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { focus.requestFocus() }
-            fun setPassword() {
-                password = value
-                pwDraft = value
-                dialog = null
-            }
-            val actions = buildList {
-                add(ADialogAction(label = stringResource(R.string.share_cancel), onClick = { dialog = null }))
-                if (password != null) {
-                    add(ADialogAction(label = stringResource(R.string.share_remove_password), onClick = {
-                        password = null
-                        pwDraft = ""
-                        dialog = null
-                    }))
-                }
-                add(ADialogAction(
-                    label = stringResource(R.string.share_set_password),
-                    enabled = valid,
-                    onClick = { setPassword() },
-                ))
-            }
-            ADialog(
-                title = stringResource(R.string.share_password_title),
-                text = stringResource(R.string.share_password_text),
-                onDismiss = { dialog = null },
-                actions = actions,
-            ) {
-                AField(
-                    value = pwDraft,
-                    onValueChange = { pwDraft = it },
-                    label = stringResource(R.string.share_password),
-                    kind = AFieldKind.Password,
-                    hint = stringResource(R.string.share_password_hint),
-                    imeAction = ImeAction.Done,
-                    onImeAction = { if (valid) setPassword() },
-                    focusRequester = focus,
-                    autofill = false,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-        ShareDialog.Label -> {
-            val actions = listOf(
-                ADialogAction(label = stringResource(R.string.share_cancel), onClick = { dialog = null }),
-                ADialogAction(label = stringResource(R.string.share_save), onClick = {
-                    label = labelDraft.trim().take(60)
-                    dialog = null
-                }),
-            )
-            ADialog(
-                title = stringResource(R.string.share_label),
-                onDismiss = { dialog = null },
-                actions = actions,
-            ) {
-                AField(
-                    value = labelDraft,
-                    onValueChange = { labelDraft = it.take(60) },
-                    label = stringResource(R.string.share_label),
-                    maxLength = 60,
-                    imeAction = ImeAction.Done,
-                    onImeAction = {
-                        label = labelDraft.trim().take(60)
-                        dialog = null
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+        ShareDialog.Password -> SharePasswordDialog(
+            canRemove = password != null,
+            initial = password.orEmpty(),
+            trim = !item.isFolder || many,
+            onSet = { password = it; dialog = null },
+            onRemove = { password = null; dialog = null },
+            onDismiss = { dialog = null },
+        )
+        ShareDialog.Label -> ShareLabelDialog(
+            initial = label,
+            onSet = { label = it; dialog = null },
+            onDismiss = { dialog = null },
+        )
         null -> Unit
     }
-}
-
-@Composable
-private fun RadioDialog(title: String, onDismiss: () -> Unit, options: List<Choice>) {
-    ADialog(
-        title = title,
-        onDismiss = onDismiss,
-        actions = listOf(
-            ADialogAction(
-                label = stringResource(R.string.share_cancel),
-                onClick = onDismiss,
-            ),
-        ),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            for (option in options) {
-                ARadioRow(
-                    title = option.label,
-                    sub = option.sub,
-                    selected = option.selected,
-                    onClick = {
-                        option.pick()
-                        onDismiss()
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun expiryTitle(hours: Int?): String = stringResource(expiryRes(hours))
-
-private fun expiryRes(hours: Int?): Int = when (hours) {
-    24 -> R.string.share_in_1_day
-    168 -> R.string.share_in_7_days
-    null -> R.string.share_never
-    else -> R.string.share_in_30_days
-}
-
-@Composable
-private fun uploadLimitTitle(bytes: Long?): String = stringResource(uploadRes(bytes))
-
-private fun uploadRes(bytes: Long?): Int = when (bytes) {
-    GB -> R.string.share_limit_1gb
-    5 * GB -> R.string.share_limit_5gb
-    10 * GB -> R.string.share_limit_10gb
-    else -> R.string.share_no_limit
 }

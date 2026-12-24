@@ -279,6 +279,7 @@ class LiveSharing(c: LiveContext) : SharingService {
     override suspend fun byMe(after: String?): Page<ShareLink> = links.byMe(after)
     override suspend fun links(of: FileID): List<ShareLink> = links.links(of)
     override suspend fun createLink(id: FileID, options: LinkOptions): ShareLink = links.createLink(id, options)
+    override suspend fun createLink(ids: List<FileID>, options: LinkOptions): ShareLink = links.createLink(ids, options)
     override suspend fun setPaused(link: ShareLink, on: Boolean) = links.setPaused(link, on)
     override suspend fun revoke(link: ShareLink) = links.revoke(link)
     override suspend fun setExpiry(link: ShareLink, hours: Int?) = links.setExpiry(link, hours)

@@ -28,7 +28,8 @@ import java.time.Instant
  */
 class LiveLinks(private val c: LiveContext) {
     private val core: FileCore = FileCore.of(c)
-    private val preparingFlow = MutableStateFlow<LinkPreparing?>(null)
+    internal val preparingFlow = MutableStateFlow<LinkPreparing?>(null)
+    internal val bundler = LinkBundler(c, this)
     val preparing: StateFlow<LinkPreparing?> = preparingFlow.asStateFlow()
 
     suspend fun byMe(@Suppress("UNUSED_PARAMETER") after: String?): Page<ShareLink> {
@@ -115,7 +116,7 @@ class LiveLinks(private val c: LiveContext) {
                 } finally { preparingFlow.value = null }
             } else if (file.isFolder) {
                 preparingFlow.value = LinkPreparing(0, 0)
-                try { snapshot(id, hours, opens, passphrase) } finally { preparingFlow.value = null }
+                try { bundler.snapshot(id, hours, opens, passphrase) } finally { preparingFlow.value = null }
             } else {
                 c.shares { it.createLink(app, id, hours, opens, passphrase) }
             }
@@ -157,6 +158,10 @@ class LiveLinks(private val c: LiveContext) {
         )
     }
 
+    /** One link for several files chosen together (DA-0403, DA-0602). A folder among them is refused. */
+    suspend fun createLink(ids: List<FileID>, options: LinkOptions): ShareLink =
+        if (ids.size == 1) createLink(ids.single(), options) else bundler.several(ids, options)
+
     suspend fun setPaused(link: ShareLink, on: Boolean) {
         c.http.json("PATCH", "/api/v1/shares/folder-links/${link.id}", JSONObject().put("paused", on))
     }
@@ -195,7 +200,7 @@ class LiveLinks(private val c: LiveContext) {
      * A file sent in by someone else is sealed under a key of its own, and an older one under another form of its id.
      * Core would hand on the key derived from the id as it is now, and the other person could not open it.
      */
-    private suspend fun shareable(file: FileData) {
+    internal suspend fun shareable(file: FileData) {
         val master = c.masterKeyOrLocked()
         try {
             if (!file.isFolder) {
@@ -224,7 +229,7 @@ class LiveLinks(private val c: LiveContext) {
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
     }
 
-    private fun unshareable(): DriveError = DriveError(
+    internal fun unshareable(): DriveError = DriveError(
         Kind.Refused, "This folder has files that can't be shared yet, such as files received through a file request.", "unshareable",
     )
 
@@ -250,10 +255,10 @@ class LiveLinks(private val c: LiveContext) {
         return found
     }
 
-    private data class ListedFile(val id: String, val nameEncrypted: String)
+    internal data class ListedFile(val id: String, val nameEncrypted: String)
 
     /** Every file in a folder and in the folders below it, as the server has them now. */
-    private suspend fun eachFile(folder: FileID, run: suspend (ListedFile) -> Unit) {
+    internal suspend fun eachFile(folder: FileID, run: suspend (ListedFile) -> Unit) {
         val folders = ArrayDeque<FileID>()
         folders.addLast(folder)
         while (folders.isNotEmpty()) {
@@ -328,72 +333,4 @@ class LiveLinks(private val c: LiveContext) {
         return chain
     }
 
-    /**
-     * Where shared folders are off, a folder link is what the old app made: one bundle of the files in it now.
-     * The key handles stay inside core's create-link flow; the master key handle is closed after the flow is done.
-     */
-    private suspend fun snapshot(folder: FileID, hours: UInt?, opens: UInt?, passphrase: String?): CreatedLinkData {
-        val master = c.masterKeyOrLocked()
-        val items = mutableListOf<BundleItemFfi>()
-        val owners = mutableListOf<OwnerFileKey>()
-        try {
-            eachFile(folder) { row ->
-                if (items.size >= 256) {
-                    throw DriveError(Kind.Refused, "A link covers up to 256 files. This folder has more.", "too_many_files")
-                }
-                // A name from before names were sealed has no key convention to find.
-                val key: FileKeyHandle = if (row.nameEncrypted.startsWith("{")) {
-                    val owner: OwnerFileKey = try {
-                        master.ownerFileKeyForName(row.id, row.nameEncrypted)
-                    } catch (e: CancellationException) { throw e } catch (_: Throwable) { throw unshareable() }
-                    owners += owner
-                    owner.key
-                } else {
-                    try {
-                        master.deriveFileKey(row.id.toByteArray(Charsets.UTF_8))
-                    } catch (e: CancellationException) { throw e } catch (_: Throwable) { throw unshareable() }
-                }
-                items += BundleItemFfi(row.id, items.size.toUInt(), key)
-            }
-            if (items.isEmpty()) throw DriveError(Kind.Refused, "Nothing to share yet.", "empty")
-            return runBundle(master, items, hours, opens, passphrase)
-        } finally {
-            for (item in items) runCatching { item.destroy() }
-            for (owner in owners) runCatching { owner.destroy() }
-            runCatching { master.close() }
-        }
-    }
-
-    private suspend fun runBundle(
-        master: MasterKeyHandle, items: List<BundleItemFfi>, hours: UInt?, opens: UInt?, passphrase: String?,
-    ): CreatedLinkData {
-        val flow = try {
-            CreateLinkFlow.bundle(c.webApp, items, master, hours, opens, passphrase)
-        } catch (e: CancellationException) { throw e } catch (e: Throwable) { throw shareError(e) }
-        try {
-            var request = try {
-                flow.start()
-            } catch (e: CancellationException) { throw e } catch (e: Throwable) { throw shareError(e) }
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val answer = c.send(request)
-                val step = try {
-                    flow.onResponse(answer)
-                } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                    if (answer.status.toInt() in 200..299) throw shareError(e)
-                    throw shareError(answer.toDriveError())
-                }
-                when (step) {
-                    is LinkStepFfi.Send -> request = step.request
-                    is LinkStepFfi.Created -> return CreatedLinkData(step.shareId, step.link, step.display, 0u)
-                }
-            }
-        } finally { runCatching { flow.close() } }
-    }
-
-    /** The share mark in the file lists, fetched without holding up the screen that made the change. */
-    private fun marksChanged(@Suppress("UNUSED_PARAMETER") id: FileID) {
-        core.announce()
-        c.filesChanged()
-    }
 }

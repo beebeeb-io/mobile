@@ -400,13 +400,18 @@ fun PhotosScreen(services: Services, router: Router) {
             PhotosSelectBar(
                 count = picked,
                 sub = photoPickedText(picked, bytes),
-                canShare = picked == 1,
+                canShare = picked > 0,
                 onClose = {
                     selecting = false
                     selection = emptySet()
                 },
                 onShare = {
-                    selection.firstOrNull()?.let { router.present(Route.Share(it)) }
+                    val ids = selection.toList()
+                    if (ids.isNotEmpty()) {
+                        selecting = false
+                        selection = emptySet()
+                        router.present(Route.Share(ids))
+                    }
                 },
                 onOffline = {
                     val ids = selection.toList()

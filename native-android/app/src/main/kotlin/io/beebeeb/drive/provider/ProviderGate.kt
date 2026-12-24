@@ -1,6 +1,7 @@
 package io.beebeeb.drive.provider
 
 import android.app.AuthenticationRequiredException
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -14,8 +15,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Who may read or write through the file picker: only a signed-in account whose app lock is not engaged.
- * The Files app shows the unlock or sign-in screen through the exception's pending intent.
+ * Who may read or write through the file picker: only a signed-in account on an unlocked phone (DA-0746: it
+ * follows the phone's own lock, never Beebeeb's app lock). The Files app shows the unlock or sign-in screen
+ * through the exception's pending intent.
  */
 internal object ProviderGate {
     private val unlockAsked = AtomicBoolean(false)
@@ -52,10 +54,9 @@ internal object ProviderGate {
         }
         val state = runCatching { c.account.state.value }.getOrNull()
         if (c.userId == null || state !is AccountState.SignedIn) authRequired(context)
-        val lock = c.account.lock
-        val lockOn = runCatching { lock.settings.value.on }.getOrDefault(false)
-        val locked = runCatching { lock.locked.value }.getOrDefault(true)
-        if (lockOn && locked) authRequired(context)
+        // DA-0746: the Files app follows the phone's own lock, never Beebeeb's app lock.
+        val keyguard = runCatching { context.getSystemService(KeyguardManager::class.java) }.getOrNull()
+        if (keyguard?.isDeviceLocked == true) authRequired(context)
     }
 
     /** True once since the last call if the picker asked for unlock or sign-in. */
@@ -65,7 +66,7 @@ internal object ProviderGate {
         unlockAsked.set(true)
         runCatching { onUnlockAsked?.invoke() }
         throw AuthenticationRequiredException(
-            SecurityException("Unlock Beebeeb to open these files."),
+            SecurityException("Unlock your phone to open these files."),
             pendingIntent(context),
         )
     }

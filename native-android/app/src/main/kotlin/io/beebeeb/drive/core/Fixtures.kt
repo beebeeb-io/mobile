@@ -514,6 +514,14 @@ object Fixtures {
         override suspend fun createLink(id: FileID, options: LinkOptions): ShareLink =
             ShareLink(id = "new-link", item = Fixtures.itemIn(id), url = null)
 
+        override suspend fun createLink(ids: List<FileID>, options: LinkOptions): ShareLink = ShareLink(
+            id = "new-link",
+            item = if (ids.size == 1) Fixtures.itemIn(ids.single()) else null,
+            url = null,
+            isBundle = ids.size > 1,
+            label = if (ids.size > 1) "Shared files" else null,
+        )
+
         override suspend fun setPaused(link: ShareLink, on: Boolean) {}
 
         override suspend fun revoke(link: ShareLink) {}

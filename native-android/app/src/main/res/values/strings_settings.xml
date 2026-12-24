@@ -261,4 +261,22 @@
     <string name="licences_unavailable">Couldn\'t load the licences.</string>
     <string name="licences_empty">No open-source licences are listed.</string>
     <string name="licences_back">Back</string>
+    <!-- Trial ended (DA-D06, DA-D06b) and the plan sheet (DA-D07, DA-D07b) -->
+    <string name="plan_ended_brand">Beebeeb Drive</string>
+    <string name="plan_ended_title">Your trial has ended</string>
+    <string name="plan_ended_text">Your files are safe and you can still open and download them. Uploads and sharing are off until you choose a plan.</string>
+    <string name="plan_ended_text_free">Your files are safe and you can still open and download them. Uploads and sharing are off.</string>
+    <string name="plan_ended_no_buy">You can\'t buy a plan in this app.</string>
+    <string name="plan_ended_free_up">See what takes space</string>
+    <string name="plan_ended_not_now">Not now</string>
+    <string name="plan_ended_storage">Storage</string>
+    <string name="plan_ended_used">%1$s of %2$s</string>
+    <string name="plan_ended_delete_with_plan">Files above %1$s are deleted on %2$s unless you choose a plan or free up space.</string>
+    <string name="plan_ended_delete_free">Files above %1$s are deleted on %2$s unless you free up space.</string>
+    <string name="plan_ended_delete_plain">Files are deleted on %1$s.</string>
+    <string name="plan_stopped_title">An upload or the photo backup stopped because the storage is full</string>
+    <string name="plan_stopped_text_plan">Uploads and photo backup are paused. Your files are safe. A bigger plan turns them back on.</string>
+    <string name="plan_stopped_text_free">Uploads and photo backup are paused. Your files are safe, and new ones wait until there is space.</string>
+    <string name="plan_stopped_used">%1$s of %2$s</string>
+    <string name="plan_stopped_trial">Trial</string>
 </resources>

@@ -37,6 +37,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
+import io.beebeeb.drive.account.openPlanStopped
+import io.beebeeb.drive.account.rememberPlanState
+import io.beebeeb.drive.account.uploadsOff
 import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileID
@@ -373,13 +376,14 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
             FilesSelectBar(
                 count = picked.size,
                 single = single,
-                canShare = picked.size == 1,
+                canShare = picked.isNotEmpty() && picked.none { it.isFolder },
                 scrolled = scrolled,
                 onClose = { stopSelecting() },
                 onShare = {
-                    single?.let {
+                    val ids = picked.map { it.id }
+                    if (ids.isNotEmpty()) {
                         stopSelecting()
-                        router.present(Route.Share(it.id))
+                        router.present(Route.Share(ids))
                     }
                 },
                 onOffline = {
@@ -486,7 +490,15 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
         }
     }
 
-    val openAdd = { router.present(Route.AddMenu(folder)) }
+    val plan by services.plan.collectAsState()
+    val planState = rememberPlanState()
+    val openAdd = {
+        if (plan?.mayUpload == false || plan?.readOnly == true || planState?.uploadsOff() == true) {
+            router.openPlanStopped(planState)
+        } else {
+            router.present(Route.AddMenu(folder))
+        }
+    }
     val navSlot: (@Composable () -> Unit)? = if (folder == null) {
         {
             Column {

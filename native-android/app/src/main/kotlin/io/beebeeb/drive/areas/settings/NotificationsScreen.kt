@@ -33,7 +33,6 @@ import io.beebeeb.kit.AGroup
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
-import io.beebeeb.kit.ARow
 import io.beebeeb.kit.AScreen
 import io.beebeeb.kit.ASwitchRow
 import io.beebeeb.kit.ATextAction
@@ -138,50 +137,7 @@ fun NotificationsScreen(services: Services, router: Router) {
                 }
             }
         }
-        AGroup(
-            title = stringResource(R.string.notify_security),
-            footer = stringResource(
-                if (androidOn) R.string.notify_security_footer else R.string.notify_security_footer_off,
-            ),
-            first = !androidOn,
-        ) {
-            item {
-                ARow(
-                    title = stringResource(R.string.notify_security_title),
-                    sub = stringResource(if (androidOn) R.string.notify_always_on else R.string.notify_off_in_android),
-                )
-            }
-        }
-        AGroup(title = stringResource(R.string.notify_account)) {
-            item {
-                NotifySwitch(
-                    title = stringResource(R.string.notify_shared),
-                    sub = stringResource(R.string.notify_shared_sub),
-                    checked = settings.shareReceived,
-                    enabled = enabled,
-                    onChange = { want -> save(settings.copy(shareReceived = want), askFirst = false) },
-                )
-            }
-            item {
-                NotifySwitch(
-                    title = stringResource(R.string.notify_updates),
-                    sub = stringResource(R.string.notify_updates_sub),
-                    checked = settings.fileUpdated,
-                    enabled = enabled,
-                    onChange = { want -> save(settings.copy(fileUpdated = want), askFirst = false) },
-                )
-            }
-            item {
-                NotifySwitch(
-                    title = stringResource(R.string.notify_storage),
-                    sub = stringResource(R.string.notify_storage_sub),
-                    checked = settings.storageWarning,
-                    enabled = enabled,
-                    onChange = { want -> save(settings.copy(storageWarning = want), askFirst = false) },
-                )
-            }
-        }
-        AGroup(title = stringResource(R.string.notify_backups)) {
+        AGroup(title = stringResource(R.string.notify_backups), first = !androidOn) {
             item {
                 NotifySwitch(
                     title = stringResource(R.string.notify_backup_done),
@@ -189,6 +145,15 @@ fun NotificationsScreen(services: Services, router: Router) {
                     checked = settings.backupComplete,
                     enabled = enabled,
                     onChange = { want -> save(settings.copy(backupComplete = want), askFirst = false) },
+                )
+            }
+            item {
+                NotifySwitch(
+                    title = stringResource(R.string.notify_backup_attention),
+                    sub = stringResource(R.string.notify_backup_attention_sub),
+                    checked = settings.needsAttention,
+                    enabled = enabled,
+                    onChange = { want -> save(settings.copy(needsAttention = want), askFirst = false) },
                 )
             }
         }

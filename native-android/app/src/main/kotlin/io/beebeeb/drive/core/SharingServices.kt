@@ -22,6 +22,15 @@ interface SharingService {
 
     suspend fun createLink(id: FileID, options: LinkOptions): ShareLink
 
+    /**
+     * One link for several files (DA-0403, DA-0602). A folder among them is refused; the caller disables Share when
+     * one is chosen.
+     */
+    suspend fun createLink(ids: List<FileID>, options: LinkOptions): ShareLink {
+        if (ids.size == 1) return createLink(ids.single(), options)
+        throw DriveError(DriveError.Kind.Refused, "A link for several files isn't available yet.", "multi_not_supported")
+    }
+
     suspend fun setPaused(link: ShareLink, on: Boolean)
 
     suspend fun revoke(link: ShareLink)

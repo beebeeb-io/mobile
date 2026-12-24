@@ -136,21 +136,23 @@ fun shareErrorRes(e: Throwable): Int {
 /**
  * The share flow of one file or folder: the sheet (DA-0407, 0407b, 0407c, 0607), People (DA-0511), a person
  * (DA-0512), the safety number (DA-0513) and the invite sheet (DA-0514). People and the comparison are states of
- * this flow, because the router has no route for them.
+ * this flow, because the router has no route for them. With [ids] holding several files, the sheet makes one link
+ * for all of them (DA-0403, DA-0602); a folder among them leaves Share off, and a folder on its own keeps People.
  */
 @Composable
-fun ShareFlow(services: Services, router: Router, id: FileID) {
-    var thing by remember(id) { mutableStateOf<SharedThing?>(null) }
-    var failed by remember(id) { mutableStateOf(false) }
-    var tick by remember(id) { mutableStateOf(0) }
-    var people by remember(id) { mutableStateOf(false) }
-    var inviteNow by remember(id) { mutableStateOf(false) }
-    var folderOn by remember(id) { mutableStateOf<Boolean?>(null) }
+fun ShareFlow(services: Services, router: Router, ids: List<FileID>) {
+    val key = ids.distinct()
+    var things by remember(key) { mutableStateOf<List<SharedThing>?>(null) }
+    var failed by remember(key) { mutableStateOf(false) }
+    var tick by remember(key) { mutableStateOf(0) }
+    var people by remember(key) { mutableStateOf(false) }
+    var inviteNow by remember(key) { mutableStateOf(false) }
+    var folderOn by remember(key) { mutableStateOf<Boolean?>(null) }
 
-    LaunchedEffect(id, tick) {
+    LaunchedEffect(key, tick) {
         failed = false
         try {
-            thing = SharedThing.of(services.files.unlocking(id) { services.files.item(id) })
+            things = key.map { id -> SharedThing.of(services.files.unlocking(id) { services.files.item(id) }) }
         } catch (c: CancellationException) {
             throw c
         } catch (_: Throwable) {
@@ -158,10 +160,10 @@ fun ShareFlow(services: Services, router: Router, id: FileID) {
         }
     }
 
-    val loaded = thing
-    LaunchedEffect(loaded) {
-        val t = loaded ?: return@LaunchedEffect
-        if (t.isFolder && folderOn == null) {
+    val loaded = things
+    val single = loaded?.singleOrNull()
+    LaunchedEffect(single) {
+        if (single != null && single.isFolder && folderOn == null) {
             val on = try {
                 services.sharing.folderSharing()
             } catch (c: CancellationException) {
@@ -177,13 +179,12 @@ fun ShareFlow(services: Services, router: Router, id: FileID) {
         }
     }
 
-    val t = thing
-    val waitingFolder = t?.isFolder == true && folderOn == null
+    val waitingFolder = single?.isFolder == true && folderOn == null
     when {
-        people && t != null -> PeopleScreen(
+        people && single != null -> PeopleScreen(
             services = services,
             router = router,
-            thing = t,
+            thing = single,
             initialInvite = inviteNow,
             onBack = {
                 people = false
@@ -192,11 +193,12 @@ fun ShareFlow(services: Services, router: Router, id: FileID) {
             onChanged = { tick++ },
         )
         failed -> ShareNoticeSheet(retry = { tick++ }, onDismiss = { router.dismiss() })
-        t == null || waitingFolder -> ShareNoticeSheet(retry = null, onDismiss = { router.dismiss() })
+        loaded == null || waitingFolder -> ShareNoticeSheet(retry = null, onDismiss = { router.dismiss() })
         else -> ShareSheet(
             services = services,
             router = router,
-            item = t,
+            item = loaded.first(),
+            others = loaded.drop(1),
             onDismiss = { router.dismiss() },
             onInvite = {
                 inviteNow = true
@@ -228,6 +230,6 @@ private fun ShareNoticeSheet(retry: (() -> Unit)?, onDismiss: () -> Unit) {
 fun NavGraphBuilder.sharingPages(services: Services, router: Router) {
     composable<Route.Share> { entry ->
         val route = entry.toRoute<Route.Share>()
-        ShareFlow(services = services, router = router, id = route.id)
+        ShareFlow(services = services, router = router, ids = route.ids)
     }
 }

@@ -28,6 +28,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.account.openPlans
+import io.beebeeb.drive.account.rememberPlanState
+import io.beebeeb.drive.account.showsSeePlans
 import io.beebeeb.drive.areas.setup.formatBytes
 import io.beebeeb.drive.areas.setup.setupMessage
 import io.beebeeb.drive.core.AppTab
@@ -65,6 +67,7 @@ fun StorageScreen(services: Services, router: Router) {
     val scope = rememberCoroutineScope()
     val snack = rememberSnackState()
     val plan by services.plan.collectAsState()
+    val planState = rememberPlanState()
     val undoLabel = stringResource(R.string.actions_undo)
     val loadFailed = stringResource(R.string.storage_load_failed)
 
@@ -266,9 +269,8 @@ fun StorageScreen(services: Services, router: Router) {
                             }
                         }
                     }
-                    // DA-0712: only for a trial and for Starter or Basic bought in Drive through Google Play. PlanInfo has no trial or
-                    // source yet, so the plans that can be in a trial and have the row are all that can be told apart here.
-                    val showPlans = p != null && p.name in setOf("Starter", "Basic", "Personal")
+                    // DA-0712: a trial, or Starter/Basic bought here through Google Play (see showsSeePlans).
+                    val showPlans = showsSeePlans(planState)
                     if (showPlans) {
                         item {
                             AGroup {

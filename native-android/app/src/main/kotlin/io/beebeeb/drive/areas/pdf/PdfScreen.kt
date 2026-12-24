@@ -3,7 +3,6 @@ package io.beebeeb.drive.areas.pdf
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -47,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.areas.text.NewerVersionBanner
+import io.beebeeb.drive.areas.viewer.mimeOf
+import io.beebeeb.drive.areas.viewer.openWith
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.FileVersion
 import io.beebeeb.drive.core.PreviewContent
@@ -75,6 +76,7 @@ private sealed interface PdfState {
     data object Loading : PdfState
     data object Unreadable : PdfState
     data object Locked : PdfState
+    data object NoPassword : PdfState
     class Ready(val engine: PdfEngine, val sizes: List<PdfPageSize>) : PdfState
 }
 
@@ -136,6 +138,7 @@ fun PdfScreen(
                 wrong = true
                 PdfState.Locked
             }
+            PdfOpen.NoPasswordSupport -> PdfState.NoPassword
             PdfOpen.Unreadable -> PdfState.Unreadable
         }
     }
@@ -178,13 +181,13 @@ fun PdfScreen(
                 title = item.name,
                 onBack = onBack,
                 actions = listOfNotNull(
-                    if (Build.VERSION.SDK_INT >= 35) {
+                    if (PdfCapability.rich) {
                         ABarAction(AkIcon.Search, label = stringResource(R.string.pdf_find), on = findOpen) { startFind() }
                     } else {
                         null
                     },
                     ABarAction(AkIcon.Share, label = stringResource(R.string.pdf_share)) {
-                        router.present(Route.Share(item.id))
+                        router.present(Route.Share(listOf(item.id)))
                     },
                     ABarAction(AkIcon.More, label = stringResource(R.string.pdf_more)) {
                         actions = true
@@ -214,8 +217,7 @@ fun PdfScreen(
                     PdfState.Unreadable -> StatePage(
                         icon = AkIcon.Doc,
                         title = stringResource(R.string.pdf_unreadable_title),
-                        text = stringResource(R.string.pdf_unreadable_text) +
-                            if (Build.VERSION.SDK_INT < 35) "\n" + stringResource(R.string.pdf_needs_android_15) else "",
+                        text = stringResource(R.string.pdf_unreadable_text),
                         actions = {
                             StateButton(
                                 title = stringResource(R.string.kit_try_again),
@@ -234,6 +236,28 @@ fun PdfScreen(
                                 title = stringResource(R.string.pdf_enter_password),
                                 style = StateButtonStyle.Amber,
                                 onClick = { asking = true },
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    PdfState.NoPassword -> StatePage(
+                        icon = AkIcon.Lock,
+                        title = stringResource(R.string.pdf_password_title),
+                        text = stringResource(R.string.pdf_password_open_other),
+                        actions = {
+                            StateButton(
+                                title = stringResource(R.string.viewer_open_other),
+                                style = StateButtonStyle.Amber,
+                                onClick = {
+                                    scope.launch {
+                                        val file = runCatching {
+                                            services.files.exportCopy(listOf(item.id), zip = false).firstOrNull()
+                                        }.getOrNull()
+                                        if (file == null || !openWith(context, file, mimeOf(item.name))) {
+                                            router.toast(context.getString(R.string.viewer_could_not_open_other))
+                                        }
+                                    }
+                                },
                             )
                         },
                         modifier = Modifier.fillMaxSize(),

@@ -4,8 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.RectF
-import android.graphics.pdf.PdfRenderer
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -35,6 +33,8 @@ sealed interface PdfOpen {
     class Ready(val engine: PdfEngine) : PdfOpen
     data object NeedsPassword : PdfOpen
     data object WrongPassword : PdfOpen
+    /** Locked, and this phone's reader has no password support; the PDF opens in another app. */
+    data object NoPasswordSupport : PdfOpen
     data object Unreadable : PdfOpen
 }
 
@@ -43,12 +43,12 @@ sealed interface PdfOpen {
  * most five draws in memory.
  *
  * The file is the decrypted copy the preview service gave; it is opened as a descriptor and never as a path another
- * app could open. Text, links and password unlock exist only where the phone's own reader has them; elsewhere text
- * and links come back empty.
+ * app could open. Passwords, text, links and Find exist where the phone's own reader has them (Android 15 and newer,
+ * and Android 11 to 14 with PDF extension 13); elsewhere the PDF is pages only.
  */
 class PdfEngine private constructor(
     private val descriptor: ParcelFileDescriptor,
-    private val renderer: PdfRenderer,
+    private val reader: PdfReader,
 ) {
     private val lock = Mutex()
     @Volatile private var released = false
@@ -57,7 +57,11 @@ class PdfEngine private constructor(
     private var linkCache: Array<List<PdfLink>?>? = null
 
     val pageCount: Int
-        get() = if (released) 0 else renderer.pageCount
+        get() = if (released) 0 else reader.pageCount
+
+    /** Whether this phone's reader gives text, links, Find and passwords. */
+    val rich: Boolean
+        get() = PdfCapability.rich
 
     /** Every page's width and height in points, read once. */
     suspend fun sizes(): List<PdfPageSize> = withContext(Dispatchers.IO) {
@@ -65,10 +69,10 @@ class PdfEngine private constructor(
         lock.withLock {
             sizeCache ?: run {
                 if (released) return@withLock emptyList()
-                val out = ArrayList<PdfPageSize>(renderer.pageCount)
-                for (i in 0 until renderer.pageCount) {
+                val out = ArrayList<PdfPageSize>(reader.pageCount)
+                for (i in 0 until reader.pageCount) {
                     currentCoroutineContext().ensureActive()
-                    val page = renderer.openPage(i)
+                    val page = reader.openPage(i)
                     try {
                         out.add(PdfPageSize(page.width, page.height))
                     } finally {
@@ -84,9 +88,9 @@ class PdfEngine private constructor(
     /** Draws [index] at [widthPx] wide, keeping the page's shape; null when it cannot be drawn. */
     suspend fun render(index: Int, widthPx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         lock.withLock {
-            if (released || index < 0 || index >= renderer.pageCount) return@withLock null
+            if (released || index < 0 || index >= reader.pageCount) return@withLock null
             try {
-                val page = renderer.openPage(index)
+                val page = reader.openPage(index)
                 try {
                     val aspect = page.height.toFloat() / page.width.coerceAtLeast(1).toFloat()
                     var w = widthPx.coerceIn(1, MAX_SIDE)
@@ -100,7 +104,7 @@ class PdfEngine private constructor(
                     bitmap.eraseColor(Color.WHITE)
                     val matrix = Matrix()
                     matrix.setScale(w.toFloat() / page.width.coerceAtLeast(1), h.toFloat() / page.height.coerceAtLeast(1))
-                    page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    page.render(bitmap, matrix)
                     bitmap.asImageBitmap()
                 } finally {
                     page.close()
@@ -115,17 +119,17 @@ class PdfEngine private constructor(
 
     /** The words of [index], or null when the phone's reader cannot give them or the page has none. */
     suspend fun text(index: Int): String? {
-        if (Build.VERSION.SDK_INT < 35) return null
+        if (!PdfCapability.rich) return null
         return withContext(Dispatchers.IO) {
             lock.withLock {
                 if (released) return@withLock null
-                val cache = textCache ?: arrayOfNulls<String>(renderer.pageCount).also { textCache = it }
+                val cache = textCache ?: arrayOfNulls<String>(reader.pageCount).also { textCache = it }
                 if (index !in cache.indices) return@withLock null
                 cache[index]?.let { return@withLock it }
                 try {
-                    val page = renderer.openPage(index)
+                    val page = reader.openPage(index)
                     val body = try {
-                        PlatformPdf.text(page)
+                        page.text()
                     } finally {
                         page.close()
                     }
@@ -142,17 +146,17 @@ class PdfEngine private constructor(
 
     /** The web links on [index], with the place each one covers; empty where the reader has none. */
     suspend fun links(index: Int): List<PdfLink> {
-        if (Build.VERSION.SDK_INT < 35) return emptyList()
+        if (!PdfCapability.rich) return emptyList()
         return withContext(Dispatchers.IO) {
             lock.withLock {
                 if (released) return@withLock emptyList()
-                val cache = linkCache ?: arrayOfNulls<List<PdfLink>>(renderer.pageCount).also { linkCache = it }
+                val cache = linkCache ?: arrayOfNulls<List<PdfLink>>(reader.pageCount).also { linkCache = it }
                 if (index !in cache.indices) return@withLock emptyList()
                 cache[index]?.let { return@withLock it }
                 val out = try {
-                    val page = renderer.openPage(index)
+                    val page = reader.openPage(index)
                     try {
-                        PlatformPdf.links(page)
+                        page.links()
                     } finally {
                         page.close()
                     }
@@ -169,7 +173,7 @@ class PdfEngine private constructor(
 
     /** Whether any page holds words a search could look through. */
     suspend fun hasText(): Boolean {
-        if (Build.VERSION.SDK_INT < 35) return false
+        if (!PdfCapability.rich) return false
         val count = pageCount
         for (i in 0 until count) {
             currentCoroutineContext().ensureActive()
@@ -180,14 +184,14 @@ class PdfEngine private constructor(
 
     /** Every match of [query] on [index], with the places each one covers in points from the top left. */
     suspend fun find(index: Int, query: String): List<List<RectF>> {
-        if (query.isEmpty() || Build.VERSION.SDK_INT < 35) return emptyList()
+        if (query.isEmpty() || !PdfCapability.rich) return emptyList()
         return withContext(Dispatchers.IO) {
             lock.withLock {
                 if (released) return@withLock emptyList()
                 try {
-                    val page = renderer.openPage(index)
+                    val page = reader.openPage(index)
                     try {
-                        PlatformPdf.find(page, query)
+                        page.find(query)
                     } finally {
                         page.close()
                     }
@@ -202,7 +206,7 @@ class PdfEngine private constructor(
 
     /** Every place [query] stands in the file, any case, page by page, without overlap. */
     suspend fun search(query: String): List<PdfHit> = withContext(Dispatchers.IO) {
-        if (query.isEmpty() || Build.VERSION.SDK_INT < 35) return@withContext emptyList()
+        if (query.isEmpty() || !PdfCapability.rich) return@withContext emptyList()
         val out = ArrayList<PdfHit>()
         val count = pageCount
         for (i in 0 until count) {
@@ -218,7 +222,7 @@ class PdfEngine private constructor(
         lock.withLock {
             if (released) return@withLock
             released = true
-            runCatching { renderer.close() }
+            runCatching { reader.close() }
             runCatching { descriptor.close() }
         }
     }
@@ -229,28 +233,27 @@ class PdfEngine private constructor(
 
         /**
          * Opens [file], with the password typed for this opening when there is one. The password is used once to
-         * open and is kept nowhere.
+         * open and is kept nowhere. A locked PDF on a phone without password support gives [PdfOpen.NoPasswordSupport].
          */
         suspend fun open(file: File, password: String?): PdfOpen = withContext(Dispatchers.IO) {
             if (!file.isFile) return@withContext PdfOpen.Unreadable
             val encrypted = looksEncrypted(file)
+            if (encrypted && !PdfCapability.rich) return@withContext PdfOpen.NoPasswordSupport
             var descriptor: ParcelFileDescriptor? = null
             try {
                 val opened = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
                 descriptor = opened
-                val renderer = if (password != null) {
-                    PlatformPdf.openLocked(opened, password) ?: throw IOException()
-                } else {
-                    PdfRenderer(opened)
-                }
-                PdfOpen.Ready(PdfEngine(opened, renderer))
+                val reader = PlatformPdf.open(opened, password)
+                PdfOpen.Ready(PdfEngine(opened, reader))
             } catch (c: CancellationException) {
                 runCatching { descriptor?.close() }
                 throw c
+            } catch (_: UnsupportedOperationException) {
+                runCatching { descriptor?.close() }
+                PdfOpen.NoPasswordSupport
             } catch (_: Exception) {
                 runCatching { descriptor?.close() }
                 when {
-                    encrypted && Build.VERSION.SDK_INT < 35 -> PdfOpen.Unreadable
                     encrypted && password == null -> PdfOpen.NeedsPassword
                     encrypted -> PdfOpen.WrongPassword
                     else -> PdfOpen.Unreadable
