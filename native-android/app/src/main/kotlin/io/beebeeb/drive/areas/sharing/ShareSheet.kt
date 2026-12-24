@@ -33,6 +33,8 @@ import io.beebeeb.drive.core.LinkOptions
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.ShareLink
+import io.beebeeb.drive.core.ThumbSize
+import io.beebeeb.drive.kit.FileThumbnail
 import io.beebeeb.drive.kit.isPicture
 import io.beebeeb.drive.kit.symbol
 import io.beebeeb.kit.AActions
@@ -149,7 +151,15 @@ private fun ShareSheetBody(
                 val link = services.sharing.createLink(item.id, options)
                 made = link
                 val url = link.url?.toString().orEmpty()
-                if (url.isNotEmpty()) copyText(url, R.string.share_link_copied)
+                if (password == null) {
+                    if (url.isNotEmpty()) services.system.copySecret(url)
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        router.toast(context.getString(R.string.share_link_copied))
+                    }
+                    onDismiss()
+                } else if (url.isNotEmpty()) {
+                    copyText(url, R.string.share_link_copied)
+                }
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Throwable) {
@@ -206,7 +216,8 @@ private fun ShareSheetBody(
     }
 
     val rowsOn = made == null && !busy && preparing == null
-    val isPicture = item.item?.isPicture == true
+    val picture = item.item
+    val isPicture = picture?.isPicture == true
     val inviteAllowed = !isPicture && (!item.isFolder || folderShared)
     val madeHasPassword = made?.hasPassphrase == true && password != null
 
@@ -266,7 +277,13 @@ private fun ShareSheetBody(
                 ARow(
                     title = item.name,
                     sub = sharingHeaderLine(item),
-                    lead = ALead.Tile(item.item?.symbol ?: if (item.isFolder) AkIcon.Folder else AkIcon.File),
+                    lead = if (isPicture && picture != null) {
+                        ALead.Custom {
+                            FileThumbnail(item = picture, size = ThumbSize.Row, files = services.files)
+                        }
+                    } else {
+                        ALead.Tile(picture?.symbol ?: if (item.isFolder) AkIcon.Folder else AkIcon.File)
+                    },
                 )
             }
         }
@@ -376,6 +393,11 @@ private fun ShareSheetBody(
             val valid = value.length >= 4 && value.isNotBlank()
             val focus = remember { FocusRequester() }
             LaunchedEffect(Unit) { focus.requestFocus() }
+            fun setPassword() {
+                password = value
+                pwDraft = value
+                dialog = null
+            }
             val actions = buildList {
                 add(ADialogAction(label = stringResource(R.string.share_cancel), onClick = { dialog = null }))
                 if (password != null) {
@@ -388,11 +410,7 @@ private fun ShareSheetBody(
                 add(ADialogAction(
                     label = stringResource(R.string.share_set_password),
                     enabled = valid,
-                    onClick = {
-                        password = value
-                        pwDraft = value
-                        dialog = null
-                    },
+                    onClick = { setPassword() },
                 ))
             }
             ADialog(
@@ -406,7 +424,9 @@ private fun ShareSheetBody(
                     onValueChange = { pwDraft = it },
                     label = stringResource(R.string.share_password),
                     kind = AFieldKind.Password,
-                    placeholder = stringResource(R.string.share_password_hint),
+                    hint = stringResource(R.string.share_password_hint),
+                    imeAction = ImeAction.Done,
+                    onImeAction = { if (valid) setPassword() },
                     focusRequester = focus,
                     autofill = false,
                     modifier = Modifier.fillMaxWidth(),
