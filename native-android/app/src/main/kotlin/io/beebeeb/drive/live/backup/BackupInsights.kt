@@ -27,7 +27,7 @@ import java.util.Locale
 internal object BackupInsightsStore {
     private const val DB = "beebeeb-backup.db"
     private const val DAYS_RECENT = 7
-    private const val RETRY_LIMIT = 10L
+    private const val RETRY_LIMIT = 3L
     private const val FAILURE_REASON = "Upload failed"
     private const val LOG_NAME = "beebeeb-backup-log.txt"
 
@@ -144,7 +144,7 @@ internal object BackupInsightsStore {
     fun resetAllFailures(app: Context): Int {
         val db = open(app, SQLiteDatabase.OPEN_READWRITE) ?: return 0
         return try {
-            val v = ContentValues().apply { put("retry_count", 0); put("status", "queued") }
+            val v = ContentValues().apply { put("retry_count", 0); put("status", "queued"); put("copy_state", "queued") }
             db.update(
                 "backup_assets",
                 v,
@@ -162,7 +162,7 @@ internal object BackupInsightsStore {
     fun resetFailure(app: Context, id: String): Int {
         val db = open(app, SQLiteDatabase.OPEN_READWRITE) ?: return 0
         return try {
-            val v = ContentValues().apply { put("retry_count", 0); put("status", "queued") }
+            val v = ContentValues().apply { put("retry_count", 0); put("status", "queued"); put("copy_state", "queued") }
             db.update("backup_assets", v, "local_asset_id = ?", arrayOf(id))
         } catch (_: RuntimeException) {
             0
