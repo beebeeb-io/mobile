@@ -34,7 +34,7 @@ class SaveActivity : FragmentActivity() {
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         enableEdgeToEdge()
         vm.onFinish = { finish() }
-        vm.start(this, intent, savedInstanceState?.getString(SaveViewModel.KEY_PHASE))
+        vm.start(this, intent)
         setContent {
             BeebeebTheme {
                 ASecureWindow()
@@ -48,11 +48,6 @@ class SaveActivity : FragmentActivity() {
                 )
             }
         }
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString(SaveViewModel.KEY_PHASE, vm.phaseKey())
     }
 
     /** Android's screen lock settings, as for the app lock (DA-0716). */

@@ -80,7 +80,7 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
     internal var job: Job? = null
     internal var dismissed = false
 
-    fun start(activity: FragmentActivity, intent: Intent, savedPhase: String?) {
+    fun start(activity: FragmentActivity, intent: Intent) {
         if (started) return
         viewModelScope.launch(Dispatchers.IO) { SaveCache.sweep(app) }
         val shared = ShareIn.read(app, intent)
@@ -91,31 +91,8 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
         }
         items = shared
         _ui.update { it.copy(items = shared) }
-        when (savedPhase) {
-            PHASE_SIGNIN -> {
-                started = true
-                // Signed in since, elsewhere in the app: with the app lock on, the folders show only after unlocking.
-                if (account.lock.settings.value.on) {
-                    begin(activity)
-                } else {
-                    _ui.update { it.copy(phase = SavePhase.SignIn) }
-                    afterAuthIfSignedIn()
-                }
-            }
-            else -> {
-                started = true
-                begin(activity)
-            }
-        }
-    }
-
-    /** The name the activity puts in its saved state. */
-    fun phaseKey(): String = when (_ui.value.phase) {
-        SavePhase.SignIn -> PHASE_SIGNIN
-        SavePhase.Saving -> PHASE_SAVING
-        SavePhase.Picker -> if (authed) PHASE_AUTHED else PHASE_PICKER
-        SavePhase.Saved, SavePhase.Failed, SavePhase.StorageFull -> PHASE_SAVING
-        else -> PHASE_PICKER
+        started = true
+        begin(activity)
     }
 
     private fun begin(activity: FragmentActivity) {
@@ -223,11 +200,4 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
         _ui.update { it.copy(phase = SavePhase.Picker, folderName = app.getString(R.string.actions_files)) }
     }
 
-    companion object {
-        const val KEY_PHASE = "save_phase"
-        const val PHASE_AUTHED = "authed"
-        const val PHASE_PICKER = "picker"
-        const val PHASE_SIGNIN = "signin"
-        const val PHASE_SAVING = "saving"
-    }
 }
