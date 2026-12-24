@@ -159,7 +159,18 @@ internal class ScanCamera {
                     }
                     if (page != null) {
                         if (page !== upright) upright.recycle()
-                        onPage(ScanPage(page, page.asImageBitmap()))
+                        val fit = minOf(1f, 1654f / page.width)
+                        val small = if (fit < 1f) {
+                            Bitmap.createScaledBitmap(
+                                page,
+                                (page.width * fit).toInt().coerceAtLeast(1),
+                                (page.height * fit).toInt().coerceAtLeast(1),
+                                true,
+                            ).also { if (it !== page) page.recycle() }
+                        } else {
+                            page
+                        }
+                        onPage(ScanPage(small, small.asImageBitmap()))
                     } else {
                         upright.recycle()
                         failed = true
@@ -383,8 +394,8 @@ private fun ScanCaptureView(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .padding(start = 40.dp, end = 40.dp, top = 48.dp, bottom = 64.dp)
-                        .onGloballyPositioned { origin = it.positionInRoot() },
+                        .onGloballyPositioned { origin = it.positionInRoot() }
+                        .padding(start = 40.dp, end = 40.dp, top = 48.dp, bottom = 64.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -543,13 +554,13 @@ private fun cropToFrame(source: Bitmap, viewW: Int, viewH: Int, frame: RectF?): 
     if (frame != null && viewW > 0 && viewH > 0 && frame.width() > 1f && frame.height() > 1f) {
         val vw = viewW.toFloat()
         val vh = viewH.toFloat()
-        val scale = maxOf(bw / vw, bh / vh)
+        val scale = minOf(bw / vw, bh / vh)
         val offX = (bw - vw * scale) / 2f
         val offY = (bh - vh * scale) / 2f
-        val left = (frame.left * scale - offX).coerceIn(0f, bw - 1f)
-        val top = (frame.top * scale - offY).coerceIn(0f, bh - 1f)
-        val right = (frame.right * scale - offX).coerceIn(left + 1f, bw)
-        val bottom = (frame.bottom * scale - offY).coerceIn(top + 1f, bh)
+        val left = (frame.left * scale + offX).coerceIn(0f, bw - 1f)
+        val top = (frame.top * scale + offY).coerceIn(0f, bh - 1f)
+        val right = (frame.right * scale + offX).coerceIn(left + 1f, bw)
+        val bottom = (frame.bottom * scale + offY).coerceIn(top + 1f, bh)
         val x = left.toInt()
         val y = top.toInt()
         val w = (right - left).toInt().coerceIn(1, source.width - x)
