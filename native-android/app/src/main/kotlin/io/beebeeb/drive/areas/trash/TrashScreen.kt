@@ -13,13 +13,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.beebeeb.account.AccountClient
+import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileID
@@ -49,6 +50,7 @@ import io.beebeeb.kit.ATextAction
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.LocalAScreenEnd
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
@@ -60,7 +62,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifier, account: AccountClient? = null) {
     val files = services.files
-    val scope = rememberCoroutineScope()
+    val app = LocalContext.current.applicationContext as DriveApp
+    val scope = app.scope
     val emptying by files.emptying.collectAsState()
 
     var items by remember { mutableStateOf<List<FileItem>?>(null) }
@@ -147,7 +150,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
     fun restoreIds(ids: List<FileID>) {
         if (busy || ids.isEmpty()) return
         busy = true
-        scope.launch {
+        scope.launch(Dispatchers.Main) {
             try {
                 files.restore(ids)
                 selection = emptySet()
@@ -164,7 +167,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
     }
 
     fun openDetails(item: FileItem) {
-        scope.launch {
+        scope.launch(Dispatchers.Main) {
             val ok = if (!item.locked) {
                 true
             } else {
@@ -193,7 +196,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
 
     fun act(chosen: TrashConfirm) {
         confirm = null
-        scope.launch {
+        scope.launch(Dispatchers.Main) {
             try {
                 if (chosen.empty) {
                     files.emptyTrash()
@@ -226,7 +229,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
         val cursor = next ?: return
         if (loadingMore) return
         loadingMore = true
-        scope.launch {
+        scope.launch(Dispatchers.Main) {
             try {
                 val page = files.trashed(after = cursor)
                 val known = origins.toMutableMap()
