@@ -36,6 +36,7 @@ import io.beebeeb.kit.ARadioRow
 import io.beebeeb.kit.ARow
 import io.beebeeb.kit.ATextAction
 import io.beebeeb.kit.Ak
+import java.text.NumberFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -65,7 +66,7 @@ internal fun NewRequestScreen(services: Services, router: Router) {
     var maxBytes by remember { mutableStateOf<Long?>(null) }
     var picker by remember { mutableStateOf<String?>(null) }
     var editingFiles by remember { mutableStateOf(false) }
-    var filesText by remember { mutableStateOf("") }
+    var filesText by remember { mutableStateOf(NO_LIMIT_FILES.toString()) }
     var filesError by remember { mutableStateOf<Int?>(null) }
     var confirmDiscard by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -215,14 +216,17 @@ internal fun NewRequestScreen(services: Services, router: Router) {
                 item {
                     ARow(
                         title = stringResource(R.string.shared_most_files),
-                        sub = if (maxFiles >= NO_LIMIT_FILES) {
-                            stringResource(R.string.shared_no_limit)
+                        sub = if (maxFiles == 1) {
+                            stringResource(R.string.shared_one_file)
                         } else {
-                            stringResource(R.string.shared_up_to_files, maxFiles.toString())
+                            stringResource(
+                                R.string.shared_up_to_files,
+                                NumberFormat.getIntegerInstance().format(maxFiles),
+                            )
                         },
                         enabled = !busy,
                         onClick = {
-                            filesText = if (maxFiles >= NO_LIMIT_FILES) "" else maxFiles.toString()
+                            filesText = maxFiles.toString()
                             filesError = null
                             editingFiles = true
                         },
@@ -279,6 +283,7 @@ internal fun NewRequestScreen(services: Services, router: Router) {
     if (editingFiles) {
         val bad = filesError
         val numError = if (bad != null) stringResource(bad) else null
+        val validCount = filesText.trim().toIntOrNull().let { it != null && it in 1..NO_LIMIT_FILES }
         ADialog(
             title = stringResource(R.string.shared_most_files),
             onDismiss = { editingFiles = false },
@@ -286,19 +291,15 @@ internal fun NewRequestScreen(services: Services, router: Router) {
                 ADialogAction(label = stringResource(R.string.shared_cancel)) { editingFiles = false },
                 ADialogAction(
                     label = stringResource(R.string.shared_save),
+                    enabled = validCount,
                     onClick = {
                         val typed = filesText.trim()
-                        if (typed.isEmpty()) {
-                            maxFiles = NO_LIMIT_FILES
-                            editingFiles = false
+                        val n = typed.toIntOrNull()
+                        if (n == null || n !in 1..NO_LIMIT_FILES) {
+                            filesError = R.string.shared_most_files_error
                         } else {
-                            val n = typed.toIntOrNull()
-                            if (n == null || n !in 1..NO_LIMIT_FILES) {
-                                filesError = R.string.shared_most_files_error
-                            } else {
-                                maxFiles = n
-                                editingFiles = false
-                            }
+                            maxFiles = n
+                            editingFiles = false
                         }
                     },
                 ),
@@ -315,6 +316,7 @@ internal fun NewRequestScreen(services: Services, router: Router) {
                     hint = stringResource(R.string.shared_most_files_hint),
                     error = numError,
                     kind = AFieldKind.Number,
+                    selectAll = true,
                     maxLength = 4,
                 )
             }

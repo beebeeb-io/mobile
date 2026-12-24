@@ -130,13 +130,13 @@ internal fun LinkSheet(
                 enabled = link.url != null && !expired && !busy,
                 onClick = { state.copyLink(link) },
             )
-            SheetAction(
-                icon = AkIcon.Calendar,
-                label = stringResource(R.string.shared_change_expiry),
-                enabled = folder && !expired && !busy,
-                onClick = { state.startExpiry(link) },
-            )
             if (folder) {
+                SheetAction(
+                    icon = AkIcon.Calendar,
+                    label = stringResource(R.string.shared_change_expiry),
+                    enabled = !expired && !busy,
+                    onClick = { state.startExpiry(link) },
+                )
                 SheetAction(
                     icon = if (link.paused) AkIcon.Play else AkIcon.Pause,
                     label = stringResource(if (link.paused) R.string.shared_resume else R.string.shared_pause),
