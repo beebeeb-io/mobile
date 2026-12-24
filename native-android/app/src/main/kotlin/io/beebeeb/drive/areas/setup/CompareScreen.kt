@@ -118,7 +118,10 @@ private fun CompareBody(services: Services, router: Router, onClose: (() -> Unit
     }
 
     LaunchedEffect(Unit) {
-        val initial = router.comparedPreviews.value
+        val start = router.compareStart.value
+        router.setCompareStart(null)
+        val initial = start
+            ?: router.comparedPreviews.value
             ?: try {
                 services.photos.previewSettings()
             } catch (e: CancellationException) {

@@ -188,7 +188,7 @@ internal fun PreviewsStep(
     }
 
     fun openCompare() {
-        router.setComparedPreviews(chosen)
+        router.setCompareStart(chosen)
         router.push(Route.PhotoCompare)
     }
 
@@ -238,7 +238,7 @@ internal fun PreviewsStep(
         onMain = { saveAndGo() },
         mainBusy = busy,
         onNotNow = {
-            SetupMemory.savePreviews(context, chosen)
+            SetupMemory.savePreviews(context, defaultPreviews(canHeic))
             onNext()
         },
         onSkip = onSkip,

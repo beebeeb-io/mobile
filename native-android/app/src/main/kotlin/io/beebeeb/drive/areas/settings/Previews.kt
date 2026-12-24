@@ -244,7 +244,7 @@ fun PreviewsScreen(services: Services, router: Router) {
                                     ),
                                     compareEnabled = !saving,
                                     onCompare = {
-                                        router.setComparedPreviews(current)
+                                        router.setCompareStart(current)
                                         router.push(Route.PhotoCompare)
                                     },
                                 )

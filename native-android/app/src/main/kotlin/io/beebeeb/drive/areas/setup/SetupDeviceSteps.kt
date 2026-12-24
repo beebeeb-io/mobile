@@ -2,9 +2,13 @@ package io.beebeeb.drive.areas.setup
 
 import android.content.Context
 import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -14,7 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -203,6 +209,10 @@ internal fun FilesStep(
 @Composable
 private fun FilesPlacesPicture(modifier: Modifier = Modifier) {
     val description = stringResource(R.string.setup_files_picture)
+    val context = LocalContext.current
+    val phoneName = remember {
+        Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
+    }
     io.beebeeb.kit.ACard(
         modifier = modifier.semantics {
             contentDescription = description
@@ -216,16 +226,31 @@ private fun FilesPlacesPicture(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(bottom = 4.dp),
         )
         PlaceRow(AkIcon.Download, stringResource(R.string.setup_files_downloads))
-        PlaceRow(AkIcon.Phone, stringResource(R.string.setup_files_phone))
-        PlaceRow(AkIcon.Folder, stringResource(R.string.setup_files_drive), on = true)
+        PlaceRow(AkIcon.Phone, phoneName)
+        PlaceRow(
+            ALead.Custom {
+                Image(
+                    painter = painterResource(R.drawable.app_mark),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)),
+                )
+            },
+            stringResource(R.string.setup_files_drive),
+            on = true,
+        )
     }
 }
 
 @Composable
 private fun PlaceRow(icon: AkIcon, title: String, on: Boolean = false) {
+    PlaceRow(ALead.Icon(icon), title, on)
+}
+
+@Composable
+private fun PlaceRow(lead: ALead, title: String, on: Boolean = false) {
     ARow(
         title = title,
-        lead = ALead.Icon(icon),
+        lead = lead,
         selected = on,
     )
 }

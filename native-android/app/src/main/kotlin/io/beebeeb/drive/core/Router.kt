@@ -27,6 +27,8 @@ class Router {
         val id: String = UUID.randomUUID().toString(),
         val text: String,
         val undo: (() -> Unit)? = null,
+        /** What the action is called; "Undo" when null. */
+        val action: String? = null,
     )
 
     private val _tab = MutableStateFlow(AppTab.Files)
@@ -55,8 +57,13 @@ class Router {
 
     private val _comparedPreviews = MutableStateFlow<PreviewSettings?>(null)
 
-    /** The preview choice the setup takes into the compare screen; its Done writes the picked one back. */
+    /** The preview choice the compare screen's Done writes back. */
     val comparedPreviews: StateFlow<PreviewSettings?> = _comparedPreviews.asStateFlow()
+
+    private val _compareStart = MutableStateFlow<PreviewSettings?>(null)
+
+    /** The preview choice the compare screen opens on; it takes it and sets it back to null. */
+    val compareStart: StateFlow<PreviewSettings?> = _compareStart.asStateFlow()
 
     private val _leftBehind = MutableStateFlow<List<String>>(emptyList())
 
@@ -93,6 +100,8 @@ class Router {
     fun setGuideRequested(on: Boolean) { _guideRequested.value = on }
 
     fun setComparedPreviews(settings: PreviewSettings?) { _comparedPreviews.value = settings }
+
+    fun setCompareStart(settings: PreviewSettings?) { _compareStart.value = settings }
 
     fun setLeftBehind(lines: List<String>) { _leftBehind.value = lines }
 
@@ -163,8 +172,8 @@ class Router {
         closePick(id)
     }
 
-    fun toast(text: String, undo: (() -> Unit)? = null) {
-        setMessage(Toast(text = text, undo = undo))
+    fun toast(text: String, undo: (() -> Unit)? = null, action: String? = null) {
+        setMessage(Toast(text = text, undo = undo, action = action))
     }
 
     private fun closePick(id: String) {
