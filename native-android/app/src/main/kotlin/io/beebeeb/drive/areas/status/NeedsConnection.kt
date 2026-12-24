@@ -6,7 +6,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Modifier
@@ -39,8 +38,6 @@ fun NeedsConnection(
 ) {
     val files = services.files
     val online by services.system.online.collectAsState()
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
     var live by remember(item.id) { mutableStateOf(item) }
     val name = live.name
     BackHandler(onBack = onBack)
@@ -58,15 +55,9 @@ fun NeedsConnection(
         }
     }
 
+    // DA-0121: it opens by itself once the connection returns; nothing is kept on the phone without asking.
     LaunchedEffect(online, live.offline) {
-        if (online && live.offline !is OfflineState.Ready) {
-            try {
-                files.setOffline(item.id, true)
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Throwable) {
-            }
-        }
+        if (online && live.offline !is OfflineState.Ready) onOpen()
     }
 
     LaunchedEffect(live.offline) {
@@ -85,20 +76,7 @@ fun NeedsConnection(
                 StateButton(
                     title = stringResource(R.string.status_offline_try_again),
                     style = StateButtonStyle.Plain,
-                    busy = busy,
-                    onClick = {
-                        busy = true
-                        scope.launch {
-                            try {
-                                files.setOffline(item.id, true)
-                            } catch (c: CancellationException) {
-                                busy = false
-                                throw c
-                            } catch (_: Throwable) {
-                            }
-                            busy = false
-                        }
-                    },
+                    onClick = onOpen,
                 )
             },
         )

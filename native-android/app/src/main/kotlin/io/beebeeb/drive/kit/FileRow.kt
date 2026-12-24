@@ -53,8 +53,8 @@ import java.util.Locale
 
 /**
  * One file in a list: a 40 px thumbnail or a check when selecting, the name
- * cut in the middle with its badge, a second line (upload, conflict, state or
- * size and time), and the progress bar when it is moving. At least 68 high.
+ * cut in the middle for a file and at the end for a folder (DA-0420b), with its badge, a second line (upload,
+ * conflict, state or size and time), and the progress bar when it is moving. At least 68 high.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -153,7 +153,7 @@ fun FileRow(
                     color = Ak.colors.ink,
                     maxLines = 1,
                     softWrap = false,
-                    overflow = TextOverflow.MiddleEllipsis,
+                    overflow = if (item.isFolder) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
                 )
                 FileBadges(item)
             }

@@ -25,6 +25,7 @@ import io.beebeeb.kit.ADialogAction
 import io.beebeeb.kit.AField
 import io.beebeeb.kit.ALead
 import io.beebeeb.kit.AList
+import io.beebeeb.kit.ANote
 import io.beebeeb.kit.ARow
 import io.beebeeb.kit.ASheet
 import io.beebeeb.kit.AkIcon
@@ -47,9 +48,17 @@ fun closePresented(router: Router, id: String?) {
 fun AddRows(
     modifier: Modifier = Modifier,
     blocked: Boolean = false,
+    offline: Boolean = false,
+    blockedReason: String? = null,
     hasCamera: Boolean = true,
     onChoose: (AddChoice) -> Unit,
 ) {
+    val off = blocked || offline
+    val why = when {
+        blocked -> blockedReason
+        offline -> stringResource(R.string.add_needs_connection)
+        else -> null
+    }
     AList(modifier) {
         item {
             ARow(
@@ -58,50 +67,60 @@ fun AddRows(
                 onClick = { onChoose(AddChoice.NewFolder) },
             )
         }
-        if (!blocked) {
-            item {
-                ARow(
-                    title = stringResource(R.string.add_new_file),
-                    lead = ALead.Tile(AkIcon.Doc),
-                    onClick = { onChoose(AddChoice.NewFile) },
-                )
-            }
-            item {
-                ARow(
-                    title = stringResource(R.string.add_upload_photos),
-                    lead = ALead.Tile(AkIcon.Photo),
-                    onClick = { onChoose(AddChoice.UploadPhotos) },
-                )
-            }
-            item {
-                ARow(
-                    title = stringResource(R.string.add_upload_files),
-                    lead = ALead.Tile(AkIcon.File),
-                    onClick = { onChoose(AddChoice.UploadFiles) },
-                )
-            }
-            item {
-                ARow(
-                    title = stringResource(R.string.add_upload_folder),
-                    lead = ALead.Tile(AkIcon.Folder),
-                    onClick = { onChoose(AddChoice.UploadFolder) },
-                )
-            }
+        item {
+            ARow(
+                title = stringResource(R.string.add_new_file),
+                lead = ALead.Tile(AkIcon.Doc),
+                sub = why,
+                enabled = !off,
+                onClick = if (off) null else { { onChoose(AddChoice.NewFile) } },
+            )
+        }
+        item {
+            ARow(
+                title = stringResource(R.string.add_upload_photos),
+                lead = ALead.Tile(AkIcon.Photo),
+                sub = why,
+                enabled = !off,
+                onClick = if (off) null else { { onChoose(AddChoice.UploadPhotos) } },
+            )
+        }
+        item {
+            ARow(
+                title = stringResource(R.string.add_upload_files),
+                lead = ALead.Tile(AkIcon.File),
+                sub = why,
+                enabled = !off,
+                onClick = if (off) null else { { onChoose(AddChoice.UploadFiles) } },
+            )
+        }
+        item {
+            ARow(
+                title = stringResource(R.string.add_upload_folder),
+                lead = ALead.Tile(AkIcon.Folder),
+                sub = why,
+                enabled = !off,
+                onClick = if (off) null else { { onChoose(AddChoice.UploadFolder) } },
+            )
+        }
+        if (hasCamera) {
             item {
                 ARow(
                     title = stringResource(R.string.add_scan_document),
                     lead = ALead.Tile(AkIcon.Scan),
-                    onClick = { onChoose(AddChoice.ScanDocument) },
+                    sub = why,
+                    enabled = !off,
+                    onClick = if (off) null else { { onChoose(AddChoice.ScanDocument) } },
                 )
             }
-            if (hasCamera) {
-                item {
-                    ARow(
-                        title = stringResource(R.string.add_take_photo),
-                        lead = ALead.Tile(AkIcon.Camera),
-                        onClick = { onChoose(AddChoice.TakePhoto) },
-                    )
-                }
+            item {
+                ARow(
+                    title = stringResource(R.string.add_take_photo),
+                    lead = ALead.Tile(AkIcon.Camera),
+                    sub = why,
+                    enabled = !off,
+                    onClick = if (off) null else { { onChoose(AddChoice.TakePhoto) } },
+                )
             }
         }
     }
@@ -112,11 +131,13 @@ fun AddRows(
 fun AddSheet(
     onDismiss: () -> Unit,
     blocked: Boolean = false,
+    offline: Boolean = false,
+    blockedReason: String? = null,
     hasCamera: Boolean = true,
     onChoose: (AddChoice) -> Unit,
 ) {
     ASheet(onDismiss = onDismiss, title = stringResource(R.string.add_title)) {
-        AddRows(blocked = blocked, hasCamera = hasCamera, onChoose = onChoose)
+        AddRows(blocked = blocked, offline = offline, blockedReason = blockedReason, hasCamera = hasCamera, onChoose = onChoose)
     }
 }
 
@@ -125,12 +146,20 @@ fun AddSheet(
 fun AddMenuScreen(folder: FileID?, services: Services, router: Router) {
     val id = rememberPresentedId(router)
     val plan by services.plan.collectAsState()
+    val online by services.system.online.collectAsState()
     val blocked = plan?.mayUpload == false
+    val blockedReason = if (blocked) {
+        plan?.notice?.takeIf { it.isNotBlank() } ?: stringResource(
+            if (plan?.readOnly == true) R.string.storage_plan_read_only else R.string.storage_plan_full,
+        )
+    } else null
     val context = LocalContext.current
     val hasCamera = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     AddSheet(
         onDismiss = { closePresented(router, id) },
         blocked = blocked,
+        offline = !online,
+        blockedReason = blockedReason,
         hasCamera = hasCamera,
         onChoose = { choice ->
             closePresented(router, id)
@@ -265,5 +294,6 @@ fun NewFolderDialog(folder: FileID?, services: Services, router: Router) {
             onImeAction = submit,
             selectAll = true,
         )
+        if (!online) ANote(stringResource(R.string.add_needs_connection), follows = true)
     }
 }

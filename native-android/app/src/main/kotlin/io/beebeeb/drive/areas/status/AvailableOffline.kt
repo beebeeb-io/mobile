@@ -30,6 +30,7 @@ import io.beebeeb.drive.core.OfflineState
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.FileRow
 import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
@@ -42,14 +43,9 @@ import io.beebeeb.kit.ABar
 import io.beebeeb.kit.ABtn
 import io.beebeeb.kit.ABtnKind
 import io.beebeeb.kit.ABtnSize
-import io.beebeeb.kit.AIcon
-import io.beebeeb.kit.ALead
-import io.beebeeb.kit.AList
-import io.beebeeb.kit.ARow
 import io.beebeeb.kit.ARowLine
 import io.beebeeb.kit.AScreen
 import io.beebeeb.kit.ASelBar
-import io.beebeeb.kit.ASheet
 import io.beebeeb.kit.ASkeleton
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
@@ -132,18 +128,6 @@ fun AvailableOfflineScreen(services: Services, router: Router, modifier: Modifie
             router.cover(opening(item, items.orEmpty()))
         } else {
             needs = item
-        }
-    }
-
-    fun retryOne(item: FileItem) {
-        scope.launch {
-            try {
-                files.setOffline(item.id, true)
-            } catch (c: CancellationException) {
-                throw c
-            } catch (_: Throwable) {
-            }
-            fetch()
         }
     }
 
@@ -299,37 +283,15 @@ fun AvailableOfflineScreen(services: Services, router: Router, modifier: Modifie
 
     val sheet = menuItem
     if (sheet != null) {
-        val askFail = sheet.offline is OfflineState.Failed
-        ASheet(
+        FileActionsSheet(
+            item = sheet,
+            services = services,
+            router = router,
             onDismiss = { menuItem = null },
-            title = sheet.name,
+            scope = scope,
             sub = offlineSubtitle(sheet),
-        ) {
-            AList {
-                if (askFail) {
-                    item {
-                        ARow(
-                            title = tryAgain,
-                            lead = ALead.Icon(AkIcon.Refresh),
-                            onClick = {
-                                menuItem = null
-                                retryOne(sheet)
-                            },
-                        )
-                    }
-                }
-                item {
-                    ARow(
-                        title = removeText,
-                        lead = ALead.Icon(AkIcon.CloudOff),
-                        onClick = {
-                            menuItem = null
-                            removeIds(listOf(sheet.id), all = false)
-                        },
-                    )
-                }
-            }
-        }
+            onOpen = { openItem(sheet) },
+        )
     }
 
     if (confirmAll) {

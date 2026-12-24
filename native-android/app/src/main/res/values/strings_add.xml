@@ -12,6 +12,7 @@
 
     <!-- New folder (DA-0417), the name rules of DA-0410b. -->
     <string name="add_untitled_folder">Untitled folder</string>
+    <string name="add_needs_connection">Needs a connection</string>
     <string name="add_name">Name</string>
     <string name="add_goes_into">Goes into %1$s. The name is encrypted too.</string>
     <string name="add_place_files">Files</string>

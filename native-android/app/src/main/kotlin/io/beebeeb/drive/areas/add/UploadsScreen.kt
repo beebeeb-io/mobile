@@ -21,6 +21,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -134,10 +135,17 @@ fun UploadsSheet(services: Services, router: Router) {
     val scope = rememberCoroutineScope()
     var busyAll by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var wasPaused by remember { mutableStateOf(emptySet<String>()) }
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val stopped = stringResource(R.string.add_upload_stopped)
     val fail = stringResource(R.string.add_could_not_add)
     val tryAgain = stringResource(R.string.add_try_again)
+
+    LaunchedEffect(items) {
+        val active = items.filter { it.state !is UploadState.Done && it.state !is UploadState.Failed }.map { it.id }.toSet()
+        val next = wasPaused.intersect(active) + items.filter { it.state is UploadState.Paused }.map { it.id }
+        if (next != wasPaused) wasPaused = next
+    }
 
     val dismiss = {
         if (UploadStops.pending.value != null) router.toast(stopped, undo = { UploadStops.undo() })
@@ -241,6 +249,7 @@ fun UploadsSheet(services: Services, router: Router) {
                                 item = item,
                                 services = services,
                                 tryAgain = tryAgain,
+                                wasPaused = item.id in wasPaused,
                                 onRetry = { retryItem(item) },
                                 onStop = { UploadStops.stop(item, services) },
                             )
@@ -312,11 +321,12 @@ private fun UploadRow(
     item: UploadItem,
     services: Services,
     tryAgain: String,
+    wasPaused: Boolean,
     onRetry: () -> Unit,
     onStop: () -> Unit,
 ) {
     val place = rememberPlace(services, item.folder)
-    val line = stateLine(item, place)
+    val line = stateLine(item, place, wasPaused)
     val failed = item.state is UploadState.Failed
     val removable = failed || item.state is UploadState.Done
     val percent = stringResource(R.string.kit_percent, (item.progress.coerceIn(0.0, 1.0) * 100.0).toInt())
@@ -348,7 +358,7 @@ private fun UploadRow(
 }
 
 @Composable
-private fun stateLine(item: UploadItem, place: String): String {
+private fun stateLine(item: UploadItem, place: String, wasPaused: Boolean): String {
     val to = stringResource(R.string.add_to, place)
     return when (val s = item.state) {
         is UploadState.Failed -> stringResource(R.string.add_stopped_after, s.error.text)
@@ -359,7 +369,7 @@ private fun stateLine(item: UploadItem, place: String): String {
                 stringResource(R.string.add_preparing)
             } else {
                 val (sent, whole) = uploadParts(item.progress, size)
-                if (item.progress > 0.0) {
+                if (wasPaused) {
                     stringResource(R.string.add_continuing, sent, whole)
                 } else {
                     stringResource(R.string.add_of, sent, whole)
