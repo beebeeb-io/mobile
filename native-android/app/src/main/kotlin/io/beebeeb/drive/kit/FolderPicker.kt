@@ -124,10 +124,11 @@ fun FolderPickerSheet(
                 AList {
                     if (!atRoot) {
                         item {
+                            val parent = levels.dropLast(1).lastOrNull()
                             ARow(
-                                title = rootName,
+                                title = parent?.let { if (it.id == null) rootName else it.name } ?: rootName,
                                 lead = ALead.Icon(AkIcon.ArrowUp),
-                                onClick = { levels = listOf(root.copy(name = rootName)) },
+                                onClick = { levels = levels.dropLast(1) },
                             )
                         }
                     }
@@ -163,7 +164,7 @@ fun FolderPickerSheet(
             }
             ABtn(
                 label = "$verb $hereName",
-                onClick = { onPick(FolderPick(here.id), hereName) },
+                onClick = { onPick(FolderPick(here.id, hereName), hereName) },
                 enabled = !allHere,
                 full = true,
             )

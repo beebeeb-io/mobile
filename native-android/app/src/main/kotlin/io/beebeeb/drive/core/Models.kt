@@ -92,7 +92,7 @@ data class FileItem(
 )
 
 /** What `Router.pickFolder` gives back. A null [id] is My files. */
-data class FolderPick(val id: FileID?)
+data class FolderPick(val id: FileID?, val name: String = "")
 
 data class FileVersion(
     val id: String,
