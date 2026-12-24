@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Excel, to read (P42: DA-1508, DA-1508b, DA-1510, old .xls) -->
+    <string name="sheet_view_only">View only on your phone</string>
+    <string name="sheet_cell_name">%1$s</string>
+    <string name="sheet_cell_a11y">%1$s, %2$s</string>
+    <string name="sheet_showing_first">Showing the first %1$s rows</string>
+    <string name="sheet_empty_title">Empty spreadsheet</string>
+    <string name="sheet_empty_sheet_text">This sheet has no data.</string>
+    <string name="sheet_empty_book_text">This file has no data.</string>
+    <string name="sheet_older_title">No preview for older Excel files</string>
+    <string name="sheet_older_body">%1$s · %2$s, a %3$s. Open it in another app, or open it in Beebeeb on your computer.</string>
+    <string name="sheet_older_kind">Excel 97–2003 workbook</string>
+    <string name="sheet_too_large_title">Too large to preview here</string>
+    <string name="sheet_too_large_text">%1$s unpacks to more than 200 MB, more than this phone reads here. Nothing was downloaded. Open it in another app, or open it on your computer.</string>
+    <string name="sheet_unreadable_title">Couldn\'t show this document</string>
+    <string name="sheet_unreadable_text">Nothing was changed: the copy in Beebeeb is untouched. It may be damaged or not a spreadsheet. Open it in another app to see it.</string>
+</resources>
