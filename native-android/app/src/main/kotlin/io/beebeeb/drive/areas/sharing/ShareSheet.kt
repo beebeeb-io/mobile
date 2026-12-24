@@ -113,6 +113,7 @@ private fun ShareSheetBody(
     var made by remember(item.id) { mutableStateOf<ShareLink?>(null) }
     var busy by remember(item.id) { mutableStateOf(false) }
     var error by remember(item.id) { mutableStateOf<Int?>(null) }
+    var errorText by remember(item.id) { mutableStateOf<String?>(null) }
     var tooMany by remember(item.id) { mutableStateOf(false) }
     var dialog by remember(item.id) { mutableStateOf<ShareDialog?>(null) }
     var pwDraft by remember(item.id) { mutableStateOf("") }
@@ -134,6 +135,7 @@ private fun ShareSheetBody(
         if (busy || made != null || tooMany || preparing != null) return
         busy = true
         error = null
+        errorText = null
         scope.launch {
             try {
                 val options = LinkOptions(
@@ -153,6 +155,11 @@ private fun ShareSheetBody(
             } catch (e: Throwable) {
                 val res = shareErrorRes(e)
                 error = res
+                errorText = if (res == R.string.share_err_generic) {
+                    (e as? DriveError)?.text?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
                 if (res == R.string.share_err_too_many) tooMany = true
             } finally {
                 busy = false
@@ -174,6 +181,7 @@ private fun ShareSheetBody(
         if (busy) return
         busy = true
         error = null
+        errorText = null
         scope.launch {
             try {
                 val file = services.files.exportCopy(listOf(item.id), zip = false).firstOrNull()
@@ -188,8 +196,9 @@ private fun ShareSheetBody(
                 context.startActivity(Intent.createChooser(send, null))
             } catch (c: CancellationException) {
                 throw c
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
                 error = R.string.share_err_send_copy
+                errorText = (e as? DriveError)?.text?.takeIf { it.isNotBlank() }
             } finally {
                 busy = false
             }
@@ -261,7 +270,7 @@ private fun ShareSheetBody(
                 )
             }
         }
-        SharingErrorLine(error)
+        SharingErrorLine(error, errorText)
         AGroup {
             item {
                 ARow(

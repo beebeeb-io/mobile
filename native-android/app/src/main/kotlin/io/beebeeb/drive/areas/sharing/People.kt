@@ -284,9 +284,12 @@ private fun PersonScreen(
                 onChanged()
             } catch (c: CancellationException) {
                 throw c
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
                 role = old
-                router.toast(context.getString(R.string.person_cant_change_access))
+                router.toast(
+                    (e as? DriveError)?.text?.takeIf { it.isNotBlank() }
+                        ?: context.getString(R.string.person_cant_change_access),
+                )
             } finally {
                 changing = false
             }
@@ -412,6 +415,7 @@ private fun InviteSheet(
     var found by remember { mutableStateOf<ShareMember?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
     var warning by remember { mutableStateOf<KeyWarning?>(null) }
     var comparing by remember { mutableStateOf<KeyWarning?>(null) }
     val focus = remember { FocusRequester() }
@@ -421,6 +425,7 @@ private fun InviteSheet(
     fun sendInvite(address: String) {
         busy = true
         error = null
+        errorText = null
         scope.launch {
             try {
                 services.files.unlocking(thing.id) {
@@ -441,6 +446,7 @@ private fun InviteSheet(
                     comparing = KeyWarning(email = address.trim(), now = "")
                 } else {
                     error = R.string.invite_cant_send
+                    errorText = (e as? DriveError)?.text?.takeIf { it.isNotBlank() }
                 }
             }
         }
@@ -452,6 +458,7 @@ private fun InviteSheet(
         if (address.isEmpty()) return
         busy = true
         error = null
+        errorText = null
         scope.launch {
             try {
                 val existing = if (thing.isFolder) {
@@ -482,6 +489,7 @@ private fun InviteSheet(
                     comparing = KeyWarning(email = address, now = "")
                 } else {
                     error = R.string.invite_cant_send
+                    errorText = (e as? DriveError)?.text?.takeIf { it.isNotBlank() }
                 }
             }
         }
@@ -492,6 +500,7 @@ private fun InviteSheet(
         if (busy || role == m.role) return
         busy = true
         error = null
+        errorText = null
         scope.launch {
             try {
                 services.sharing.setRole(m, role)
@@ -499,9 +508,10 @@ private fun InviteSheet(
                 onSent()
             } catch (c: CancellationException) {
                 throw c
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
                 busy = false
                 error = R.string.person_cant_change_access
+                errorText = (e as? DriveError)?.text?.takeIf { it.isNotBlank() }
             }
         }
     }
@@ -553,7 +563,7 @@ private fun InviteSheet(
                 focusRequester = focus,
                 modifier = Modifier.padding(horizontal = AkSize.gutter),
             )
-            SharingErrorLine(error)
+            SharingErrorLine(error, errorText)
             val member = found
             if (thing.isFolder) {
                 Text(
@@ -603,10 +613,11 @@ private fun InviteSheet(
                             sendInvite(w.email)
                         } catch (c: CancellationException) {
                             throw c
-                        } catch (_: Throwable) {
+                        } catch (e: Throwable) {
                             warning = null
                             busy = false
                             error = R.string.invite_cant_send
+                            errorText = (e as? DriveError)?.text?.takeIf { it.isNotBlank() }
                         }
                     }
                 }

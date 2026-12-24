@@ -101,12 +101,17 @@ fun sharingHeaderLine(thing: SharedThing): String {
     }
 }
 
-/** A red line under a sheet or group; [message] is a string resource. */
+/** A red line under a sheet or group; [message] is a string resource and [text] a reason from the server that wins. */
 @Composable
-fun SharingErrorLine(message: Int?, modifier: Modifier = Modifier) {
-    if (message != null) {
+fun SharingErrorLine(message: Int?, text: String? = null, modifier: Modifier = Modifier) {
+    val shown = when {
+        text != null -> text
+        message != null -> stringResource(message)
+        else -> null
+    }
+    if (shown != null) {
         Text(
-            text = stringResource(message),
+            text = shown,
             modifier = modifier.fillMaxWidth().padding(horizontal = AkSize.gutter, vertical = 8.dp),
             style = Ak.type.sub,
             color = Ak.colors.red,
