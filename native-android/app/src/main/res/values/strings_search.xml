@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Search: the field, filters, recents, results and the empty message (P31) -->
+
+    <string name="search_placeholder">Search names</string>
+    <string name="search_all">All</string>
+    <string name="search_folders">Folders</string>
+    <string name="search_photos">Photos</string>
+    <string name="search_documents">Documents</string>
+
+    <string name="search_recent">Recent</string>
+    <string name="search_note">Searches file and folder names on this phone, even offline. It doesn\'t look inside files.</string>
+    <string name="search_remove">Remove</string>
+
+    <string name="search_incomplete_title">Still getting your files ready.</string>
+    <!-- The count stays together on one line. -->
+    <string name="search_incomplete_text">Results may be incomplete until the list has loaded: %1$s&#160;of&#160;%2$s.</string>
+
+    <string name="search_no_results">No results for “%1$s”</string>
+    <string name="search_no_results_text">Check the spelling, or try fewer letters. Search only looks at names, not inside files.</string>
+    <string name="search_root_place">Files</string>
+
+    <plurals name="search_results_count">
+        <item quantity="one">%1$s result</item>
+        <item quantity="other">%1$s results</item>
+    </plurals>
+
+    <string name="search_share">Share</string>
+    <string name="search_offline">Offline</string>
+    <string name="search_trash">Trash</string>
+    <string name="search_move_title">Move to</string>
+    <string name="search_select_all">Select all</string>
+    <string name="search_details">Details</string>
+    <string name="search_rename">Rename</string>
+    <string name="search_duplicate">Duplicate</string>
+    <string name="search_save">Save</string>
+    <string name="search_duplicated">Duplicated</string>
+    <string name="search_moved_trash">Moved to Trash</string>
+    <string name="search_undo">Undo</string>
+    <string name="search_kept_on_phone">Kept on this phone</string>
+    <string name="search_error">Something went wrong. Try again.</string>
+</resources>
