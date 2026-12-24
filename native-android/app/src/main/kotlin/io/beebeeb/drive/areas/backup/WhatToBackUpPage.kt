@@ -1,5 +1,6 @@
 package io.beebeeb.drive.areas.backup
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +51,7 @@ internal fun WhatToBackUpPage(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    BackHandler(onBack = onBack)
     var access by remember { mutableStateOf(PermissionState.Granted) }
     var showAccess by remember { mutableStateOf(false) }
     val allPhotos = stringResource(R.string.backup_all_photos)

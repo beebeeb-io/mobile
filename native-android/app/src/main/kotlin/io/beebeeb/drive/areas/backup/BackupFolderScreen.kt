@@ -1,5 +1,6 @@
 package io.beebeeb.drive.areas.backup
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -246,6 +247,8 @@ fun BackupFolderScreen(
             selected = emptySet()
         } else onExit()
     }
+
+    BackHandler(onBack = back)
 
     AScreen(
         bar = {
