@@ -1,6 +1,8 @@
 package io.beebeeb.drive.areas.document
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -307,7 +309,9 @@ private fun DocumentBody(
                     onRetry = retry,
                     onCopy = { services.system.copySecret(it) },
                     onToast = { router.toast(it) },
-                    onOpenSupport = { router.push(Route.SyncProblems) },
+                    onOpenSupport = {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://beebeeb.io/support"))) }
+                    },
                     onOpenCopy = { file ->
                         askCopy = {
                             if (!openWith(context, file, mimeOf(item.name))) {
