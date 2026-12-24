@@ -309,6 +309,29 @@ internal fun SharedScreen(services: Services, router: Router, start: Int = 0) {
         )
     }
 
+    val decliningInvite = controller.declining
+    if (decliningInvite != null) {
+        val who = inviteWho(decliningInvite)
+        ADialog(
+            title = stringResource(R.string.shared_decline_title),
+            text = if (decliningInvite.incoming) {
+                stringResource(R.string.shared_decline_incoming, who)
+            } else {
+                stringResource(R.string.shared_decline_outgoing, who, decliningInvite.name)
+            },
+            onDismiss = { controller.declining = null },
+            actions = listOf(
+                ADialogAction(label = stringResource(R.string.shared_cancel)) { controller.declining = null },
+                ADialogAction(
+                    label = stringResource(R.string.shared_decline),
+                    danger = true,
+                    busy = ("inv:" + decliningInvite.id) in controller.busy,
+                    onClick = { controller.decline(decliningInvite) },
+                ),
+            ),
+        )
+    }
+
     val stopGroup = controller.stoppingGroup
     if (stopGroup != null) {
         ADialog(

@@ -135,7 +135,7 @@ internal fun NewRequestScreen(services: Services, router: Router) {
                     try {
                         context.startActivity(Intent.createChooser(send, null))
                     } catch (_: Exception) {
-                        router.toast(res.getString(R.string.shared_link_couldnt_copy))
+                        router.toast(res.getString(R.string.shared_could_not_share))
                     }
                     busy = false
                     router.dismiss()

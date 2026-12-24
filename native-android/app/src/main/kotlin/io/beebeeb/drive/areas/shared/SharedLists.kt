@@ -83,7 +83,7 @@ internal fun WithMePage(
                             invite = invite,
                             busy = ("inv:" + invite.id) in controller.busy,
                             onAccept = { controller.accept(invite) },
-                            onDecline = { controller.decline(invite) },
+                            onDecline = { controller.declining = invite },
                         )
                     }
                 }
@@ -172,7 +172,7 @@ internal fun ByMePage(
                             invite = invite,
                             busy = ("inv:" + invite.id) in controller.busy,
                             onApprove = { controller.approveInvite(invite) },
-                            onDecline = { controller.decline(invite) },
+                            onDecline = { controller.declining = invite },
                         )
                     }
                 }

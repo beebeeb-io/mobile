@@ -51,6 +51,7 @@ class SharedController(
     var linkSheet by mutableStateOf<ShareLink?>(null)
     var groupSheet by mutableStateOf<SharedGroup?>(null)
     var expiring by mutableStateOf<ShareLink?>(null)
+    var declining by mutableStateOf<Invite?>(null)
     var stoppingLink by mutableStateOf<ShareLink?>(null)
     var stoppingGroup by mutableStateOf<SharedGroup?>(null)
     var renaming by mutableStateOf<FileItem?>(null)
@@ -230,6 +231,7 @@ class SharedController(
     }
 
     fun decline(invite: Invite) {
+        declining = null
         act("inv:" + invite.id, R.string.shared_cant_decline) {
             services.sharing.answer(invite, false)
             tick += 1

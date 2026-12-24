@@ -105,7 +105,12 @@
     <string name="shared_size_5_gb">5 GB</string>
     <string name="shared_people">People</string>
     <string name="shared_copy_link">Copy link</string>
+    <string name="shared_share_link">Share link</string>
     <string name="shared_change_expiry">Change expiry</string>
+    <string name="shared_pause">Pause</string>
+    <string name="shared_resume">Resume</string>
+    <string name="shared_couldnt_pause">Couldn\'t pause the link.</string>
+    <string name="shared_could_not_share">Couldn\'t share the link.</string>
     <string name="shared_password">Password</string>
     <string name="shared_link_copied">Link copied</string>
     <string name="shared_in_1_day">In 1 day</string>

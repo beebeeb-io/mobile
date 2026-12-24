@@ -111,7 +111,8 @@ internal fun LinkSheet(
     now: Instant,
     zone: ZoneId,
 ) {
-    val res = LocalContext.current.resources
+    val context = LocalContext.current
+    val res = context.resources
     val busy = state.busy.isNotEmpty()
     val expired = linkExpired(link)
     val folder = linkIsFolder(link)
@@ -134,6 +135,22 @@ internal fun LinkSheet(
                 enabled = folder && !expired && !busy,
                 onClick = { state.startExpiry(link) },
             )
+            if (folder) {
+                SheetAction(
+                    icon = if (link.paused) AkIcon.Play else AkIcon.Pause,
+                    label = stringResource(if (link.paused) R.string.shared_resume else R.string.shared_pause),
+                    enabled = !expired && !busy,
+                    onClick = { state.togglePause(link) },
+                )
+            }
+            if (link.url != null && !expired) {
+                SheetAction(
+                    icon = AkIcon.Send,
+                    label = stringResource(R.string.shared_share_link),
+                    enabled = !busy,
+                    onClick = { state.shareLink(link, context) },
+                )
+            }
             SheetAction(
                 icon = if (folder) AkIcon.Folder else AkIcon.File,
                 label = stringResource(R.string.shared_open),

@@ -1,5 +1,7 @@
 package io.beebeeb.drive.areas.shared
 
+import android.content.Context
+import android.content.Intent
 import io.beebeeb.drive.R
 import io.beebeeb.drive.areas.sharing.SharedThing
 import io.beebeeb.drive.core.FileID
@@ -137,6 +139,31 @@ fun SharedController.copyLink(link: ShareLink) {
         } catch (e: Throwable) {
             router.toast(errorLine(e, res.getString(R.string.shared_link_couldnt_copy)))
         }
+    }
+}
+
+/** DA-0506: pause or resume a folder link; the server keeps the open count and the row updates in place. */
+fun SharedController.togglePause(link: ShareLink) {
+    linkSheet = null
+    val next = !link.paused
+    act("pause:" + link.id, R.string.shared_couldnt_pause) {
+        services.sharing.setPaused(link, next)
+        links = links?.map { if (it.id == link.id) it.copy(paused = next) else it }
+    }
+}
+
+/** DA-0506: hand the link to another app through the system chooser, as the iPhone app does. */
+fun SharedController.shareLink(link: ShareLink, context: Context) {
+    linkSheet = null
+    val url = link.url?.toString() ?: return
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, url)
+    }
+    try {
+        context.startActivity(Intent.createChooser(send, null))
+    } catch (e: Throwable) {
+        router.toast(errorLine(e, res.getString(R.string.shared_could_not_share)))
     }
 }
 
