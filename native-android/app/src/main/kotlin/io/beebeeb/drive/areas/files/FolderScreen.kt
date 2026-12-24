@@ -117,6 +117,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     val couldNotKeep = stringResource(R.string.files_could_not_keep)
     val keptPhone = stringResource(R.string.files_kept_phone)
     val couldNotTrash = stringResource(R.string.actions_could_not_trash)
+    val couldNotRestore = stringResource(R.string.actions_could_not_restore)
     val movedTrash = stringResource(R.string.actions_moved_trash)
     val moveTo = stringResource(R.string.actions_move_to)
     val couldNotMove = stringResource(R.string.actions_could_not_move)
@@ -361,7 +362,8 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                                                 files.restore(ids)
                                             } catch (c: CancellationException) {
                                                 throw c
-                                            } catch (_: Exception) {
+                                            } catch (e: Exception) {
+                                                router.toast(e.words ?: couldNotRestore)
                                             }
                                         }
                                     },

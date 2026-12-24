@@ -22,7 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,6 +53,7 @@ internal fun MessageHost(
     val paths by router.paths.collectAsState()
     val presented by router.presented.collectAsState()
     var shown by remember { mutableStateOf<Router.Toast?>(null) }
+    val accessibility = LocalAccessibilityManager.current
 
     LaunchedEffect(message?.id) {
         val toast = message
@@ -58,11 +63,14 @@ internal fun MessageHost(
             return@LaunchedEffect
         }
         shown = toast
-        val millis = when {
-            toast.undo != null -> 5_000L
-            toast.text.length > 40 -> 4_000L
-            else -> 2_000L
-        }
+        val hasAction = toast.undo != null
+        val base = if (hasAction) 10_000L else 4_000L
+        val millis = accessibility?.calculateRecommendedTimeoutMillis(
+            base,
+            containsIcons = false,
+            containsText = true,
+            containsControls = hasAction,
+        ) ?: base
         delay(millis)
         if (router.message.value?.id == toast.id) router.setMessage(null)
         if (shown?.id == toast.id) shown = null
@@ -97,6 +105,7 @@ internal fun MessageHost(
                 .widthIn(max = 608.dp)
                 .shadow(elevation = 8.dp, shape = shape)
                 .background(background, shape)
+                .semantics { liveRegion = LiveRegionMode.Polite }
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
