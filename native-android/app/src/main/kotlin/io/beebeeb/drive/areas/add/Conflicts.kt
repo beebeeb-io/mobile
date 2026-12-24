@@ -55,7 +55,7 @@ private data class Clash(
  * the kit's TwoVersionsSheet; this only finds the clash and sends the choice on.
  */
 @Composable
-fun TwoVersionsSheet(id: String, services: Services, router: Router) {
+fun ConflictSheet(id: String, services: Services, router: Router) {
     val presented = rememberPresentedId(router)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

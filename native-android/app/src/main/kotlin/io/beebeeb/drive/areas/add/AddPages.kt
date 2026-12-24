@@ -73,7 +73,7 @@ fun NavGraphBuilder.addPages(services: Services, router: Router) {
     }
     composable<Route.Conflict> { entry ->
         val route = entry.toRoute<Route.Conflict>()
-        TwoVersionsSheet(id = route.id, services = services, router = router)
+        ConflictSheet(id = route.id, services = services, router = router)
     }
 }
 
