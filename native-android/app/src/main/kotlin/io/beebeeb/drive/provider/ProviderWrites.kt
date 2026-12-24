@@ -32,10 +32,7 @@ internal data class PendingDoc(
     val account: String,
     val replacing: String? = null,
     val base: Int? = null,
-) {
-    /** Set once a close has begun handing this file over; a second close listener does nothing. */
-    @Volatile internal var running: Boolean = false
-}
+)
 
 /**
  * Writing into a private file, then sealing and queueing on close. Per account the readable files and their sidecar
@@ -48,6 +45,9 @@ internal object ProviderWrites {
         Collections.synchronizedMap(LinkedHashMap<String, PendingDoc>())
 
     private const val DETACH_POLL_MS = 5_000L
+
+    /** Pending ids whose close is already handing the file over; a second close listener or poll does nothing. */
+    private val handingOver: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
     private val handler: Handler by lazy {
         val thread = HandlerThread("beebeeb-provider-writes")
@@ -149,7 +149,10 @@ internal object ProviderWrites {
     }
 
     /** The account left: its new files and their names are not the next one's. The files themselves go with the account's readable copies. */
-    fun forget() = pendingDocs.clear()
+    fun forget() {
+        pendingDocs.clear()
+        handingOver.clear()
+    }
 
     /** Deletes the account's readable copies and drops its pending files from memory. */
     suspend fun clearAccount(accountId: String) {
@@ -166,7 +169,10 @@ internal object ProviderWrites {
     fun removePending(id: String): PendingDoc? = pendingDocs.remove(id)
 
     /** Takes a pending file out of the list and deletes its readable copy and sidecar. */
-    fun deletePending(id: String): PendingDoc? = pendingDocs.remove(id)?.also { discard(it.file) }
+    fun deletePending(id: String): PendingDoc? = pendingDocs.remove(id)?.also {
+        handingOver.remove(id)
+        discard(it.file)
+    }
 
     /** How many files made in Files wait here, and their size: what the Sync row and the turn-off warning count. */
     fun pendingSummary(): Pair<Int, Long> {
@@ -257,6 +263,7 @@ internal object ProviderWrites {
 
     /** Called when another app closes the file it wrote. A file that could not be handed over stays for [restore]. */
     fun onClosed(context: Context, c: LiveContext, doc: PendingDoc, error: IOException?, unchanged: Boolean = false) {
+        if (pendingDocs[doc.id] == null || !handingOver.add(doc.id)) return
         when {
             error == null -> if (unchanged) deletePending(doc.id) else finish(context, c, doc)
             error is ParcelFileDescriptor.FileDescriptorDetachedException -> awaitStable(context, c, doc)
@@ -265,8 +272,6 @@ internal object ProviderWrites {
     }
 
     private fun finish(context: Context, c: LiveContext, doc: PendingDoc) {
-        if (doc.running) return
-        doc.running = true
         if (c.userId != doc.account) return
         try {
             runBlocking {
@@ -276,11 +281,13 @@ internal object ProviderWrites {
                 } else {
                     queueReplacement(c, replacing, doc.name, doc.parentId, doc.file, doc.base ?: 1)
                 }
+                deletePending(doc.id)
+                ProviderContract.notifyChildren(context, doc.parentId)
             }
-            deletePending(doc.id)
-            ProviderContract.notifyChildren(context, doc.parentId)
         } catch (_: Throwable) {
             // Kept with its sidecar: queued again at the next opening.
+        } finally {
+            handingOver.remove(doc.id)
         }
     }
 
@@ -293,6 +300,7 @@ internal object ProviderWrites {
                 val now = stampOf(doc.file)
                 if (now == null) {
                     deletePending(doc.id)
+                    handingOver.remove(doc.id)
                     return
                 }
                 if (now == last) {
