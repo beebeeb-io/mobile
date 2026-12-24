@@ -96,6 +96,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             if (ProviderContract.isRoot(documentId)) {
                 return@live cursorOf(rootDocumentRow())
             }
+            if (ProviderContract.staleRoot(documentId)) throw FileNotFoundException("No such document")
             ProviderWrites.pending(documentId)?.let { p ->
                 return@live cursorOf(
                     pendingRow(p.id, p.name, p.mime)
@@ -126,6 +127,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
     private fun queryChildren(parentDocumentId: String): Cursor {
         val context = ctx()
         return live { c, service ->
+            if (ProviderContract.staleRoot(parentDocumentId)) throw FileNotFoundException("No such document")
             val parent = ProviderContract.parentIdOf(parentDocumentId)
             val items = c.core { service.children(parent) }
             val cursor = MatrixCursor(DOC_PROJECTION)
@@ -175,6 +177,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
         mode: String,
         cancellationSignal: CancellationSignal?,
     ): ParcelFileDescriptor = guarded {
+        if (ProviderContract.staleRoot(documentId)) throw FileNotFoundException("No such document")
         val context = ctx()
         val write = mode.contains('w')
         val truncate = mode.contains('t') || mode == "w"
@@ -425,6 +428,9 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             ProviderGate.ready(context)
             val c = DriveLive.context
             withContext(c.io) {
+                if (ProviderContract.staleRoot(parentDocumentId) || ProviderContract.staleRoot(documentId)) {
+                    return@withContext false
+                }
                 if (ProviderContract.isRoot(parentDocumentId)) return@withContext true
                 ProviderWrites.pending(documentId)?.let { p ->
                     return@withContext p.parentId == parentDocumentId

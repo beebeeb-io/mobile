@@ -83,7 +83,8 @@ fun FilesAppScreen(services: Services, router: Router) {
     val failedMsg = stringResource(R.string.filesapp_unavailable)
     val openFailed = stringResource(R.string.settings_could_not_open)
 
-    val rootUri = remember { ProviderSwitch.rootDocumentUri(context) }
+    // Derives the id of the signed-in account each time: a root id of another account does not open this one.
+    val rootUri = ProviderSwitch.rootDocumentUri(context)
     val openIntent = remember(rootUri) { Intent(Intent.ACTION_VIEW).setData(rootUri) }
     val canOpen = remember(openIntent) {
         runCatching { openIntent.resolveActivity(context.packageManager) != null }.getOrDefault(false)

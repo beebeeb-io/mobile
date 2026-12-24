@@ -1,6 +1,8 @@
 package io.beebeeb.drive.provider
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.provider.DocumentsContract
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.SyncDevice
@@ -38,12 +40,14 @@ internal object ProviderHub {
                         ProviderWrites.clearAccount(currentUser)
                         ProviderWrites.forget()
                         close()
+                        revokeGrants(app)
                         app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null)
                         true
                     }
                     c.onRevoked { account ->
                         ProviderWrites.clearAccount(account)
                         close()
+                        revokeGrants(app)
                         app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null)
                     }
                 }
@@ -77,6 +81,14 @@ internal object ProviderHub {
             return created
         } finally {
             gate.release()
+        }
+    }
+
+    /** Takes back every folder and file grant another app was given under the account that is leaving. */
+    private fun revokeGrants(app: Context) {
+        runCatching {
+            val base = Uri.parse("content://" + ProviderContract.authority(app) + "/")
+            app.revokeUriPermission(base, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
     }
 

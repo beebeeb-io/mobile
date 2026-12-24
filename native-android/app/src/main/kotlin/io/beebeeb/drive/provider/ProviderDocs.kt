@@ -2,6 +2,7 @@ package io.beebeeb.drive.provider
 
 import android.content.Context
 import android.provider.DocumentsContract
+import io.beebeeb.drive.live.DriveLive
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.transfers.foldName
@@ -13,11 +14,23 @@ import uniffi.beebeeb_uniffi.FileProviderServiceHandle
 /** The provider's identity in the manifest and the document id of its single root. */
 internal object ProviderContract {
     const val ROOT_ID = "beebeeb"
-    const val ROOT_DOC_ID = "root"
+
+    /**
+     * The document id of the root, different for every account so a folder grant given under one account does not open
+     * the next. Only a short hash of the account id leaves the app, never the id itself.
+     */
+    val ROOT_DOC_ID: String
+        get() {
+            val user = runCatching { DriveLive.context.userId }.getOrNull()
+            return if (user == null) "root:none" else "root:" + Integer.toHexString(user.hashCode())
+        }
 
     fun authority(context: Context): String = context.packageName + ".documents"
 
     fun isRoot(documentId: String): Boolean = documentId == ROOT_DOC_ID
+
+    /** A root id of another account or none: read as a document it does not exist. */
+    fun staleRoot(documentId: String): Boolean = documentId.startsWith("root") && !isRoot(documentId)
 
     fun parentIdOf(documentId: String): String? = if (isRoot(documentId)) null else documentId
 
