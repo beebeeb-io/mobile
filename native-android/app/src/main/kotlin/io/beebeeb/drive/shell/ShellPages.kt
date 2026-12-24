@@ -5,6 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.navigation.NavGraphBuilder
@@ -29,6 +33,7 @@ import io.beebeeb.drive.areas.shared.sharedPages
 import io.beebeeb.drive.areas.sharing.sharingPages
 import io.beebeeb.drive.areas.speed.speedPages
 import io.beebeeb.drive.areas.status.statusPages
+import io.beebeeb.drive.areas.text.OpenElsewhereDialog
 import io.beebeeb.drive.areas.text.textPages
 import io.beebeeb.drive.areas.trash.trashPages
 import io.beebeeb.drive.areas.viewer.viewerPages
@@ -94,6 +99,7 @@ private fun NavGraphBuilder.kitPages(services: Services, router: Router) {
 @Composable
 private fun DetailsRoute(id: String, services: Services, router: Router) {
     val context = LocalContext.current
+    var ask by remember { mutableStateOf<(() -> Unit)?>(null) }
     LoadView(
         online = services.system.online,
         rows = 6,
@@ -104,9 +110,10 @@ private fun DetailsRoute(id: String, services: Services, router: Router) {
             services = services,
             router = router,
             onDismiss = { router.dismiss() },
-            onOpenVersion = { file -> openExported(context, router, file) },
+            onOpenVersion = { file -> ask = { openExported(context, router, file) } },
         )
     }
+    ask?.let { go -> OpenElsewhereDialog(onDismiss = { ask = null }, onOpen = { ask = null; go() }) }
 }
 
 /** Versions are exported to a private cache file; hand that copy to the app the person picks. */

@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.R
+import io.beebeeb.drive.areas.text.OpenElsewhereDialog
 import io.beebeeb.drive.areas.viewer.mimeOf
 import io.beebeeb.drive.areas.viewer.openWith
 import io.beebeeb.drive.core.FileID
@@ -83,6 +84,7 @@ fun AudioScreen(files: List<FileItem>, start: FileID, services: Services, router
     val state = AudioPlayer.state
     val track = state.track
     var actionsOpen by remember { mutableStateOf(false) }
+    var ask by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     LaunchedEffect(state.gone) {
         if (state.gone) router.dismiss()
@@ -125,7 +127,7 @@ fun AudioScreen(files: List<FileItem>, start: FileID, services: Services, router
                     StateButton(
                         title = context.getString(R.string.audio_open_other),
                         style = StateButtonStyle.Glass,
-                        onClick = { scope.launch { openOther(context, track, services, router) } },
+                        onClick = { ask = { scope.launch { openOther(context, track, services, router) } } },
                     )
                     StateButton(
                         title = context.getString(R.string.audio_try_again),
@@ -174,6 +176,7 @@ fun AudioScreen(files: List<FileItem>, start: FileID, services: Services, router
             },
         )
     }
+    ask?.let { go -> OpenElsewhereDialog(onDismiss = { ask = null }, onOpen = { ask = null; go() }) }
 }
 
 @Composable

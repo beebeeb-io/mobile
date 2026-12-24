@@ -9,14 +9,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.beebeeb.drive.R
 import io.beebeeb.drive.areas.audio.AudioRoute
+import io.beebeeb.drive.areas.text.OpenElsewhereDialog
 import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileKind
@@ -43,6 +46,7 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
     val session = remember(items, start) {
         ViewerSession(context, services, router, scope, snack, items, start)
     }
+    var ask by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     LaunchedEffect(items, start, session.entryAttempt) { session.loadEntries() }
     DisposableEffect(session) { onDispose { session.dispose() } }
@@ -196,8 +200,10 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
                     protectedText = protectedText,
                     onDetailsDismiss = { session.detailsFor = null },
                     onOpenVersion = { file ->
-                        if (!openWith(context, file, mimeOf(file.name))) {
-                            snack.show(context.getString(R.string.viewer_could_not_open_version))
+                        ask = {
+                            if (!openWith(context, file, mimeOf(file.name))) {
+                                snack.show(context.getString(R.string.viewer_could_not_open_version))
+                            }
                         }
                     },
                     onRenameDismiss = { session.renameFor = null },
@@ -241,7 +247,7 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
                             session.errors.remove(pageId)
                             session.contentTick += 1
                         },
-                        onOpenOther = { session.openOther(page) },
+                        onOpenOther = { ask = { session.openOther(page) } },
                         onKeepOffline = { session.keepOnPhone(page) },
                         onSwipeDown = { router.dismiss() },
                         onSwipeUp = { session.detailsFor = pageId },
@@ -250,4 +256,5 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
             },
         )
     }
+    ask?.let { go -> OpenElsewhereDialog(onDismiss = { ask = null }, onOpen = { ask = null; go() }) }
 }
