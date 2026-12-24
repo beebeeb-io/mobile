@@ -781,15 +781,14 @@ import UIKit
             state = .open(account)
             return
         }
-        // Making the engine can block for seconds, so the first use of it is never on the main thread.
-        await Task.detached { _ = NativeBackupEngine.shared }.value
+        // Making the engine and opening its list can block for seconds, so the first use of both is never on the main thread.
+        await Task.detached { _ = NativeBackupEngine.shared.expireKeptPendingMarks(trigger: "sign_in") }.value
         // Locked, ended or another unlock meanwhile: that one decides what is open.
         guard c.vaultKey === key, c.userID == account.userID, c.token != nil else { return }
         BeebeebCryptoBridge.setCachedMasterKey(key, ownerId: account.userID)
         let engine = NativeBackupEngine.shared
         engine.clearAccountMismatchStopReasonOnNewAuthentication()
         engine.clearOwnerUnconfirmedStopReasonOnNewAuthentication()
-        _ = engine.expireKeptPendingMarks(trigger: "sign_in")
         engine.noteSignedInAccount(account.userID)
         await planFirst()
         // Ended or another account's meanwhile: what did that has set the screen.

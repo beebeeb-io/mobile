@@ -176,7 +176,8 @@ private struct Tree {
                 } else {
                     children[parent, default: []].append(entry)
                     files += 1
-                    bytes += entry.size
+                    // The archive says these sizes itself: a damaged one can claim more than fits in the sum.
+                    bytes += min(entry.size, .max - bytes)
                 }
                 parent = path
             }

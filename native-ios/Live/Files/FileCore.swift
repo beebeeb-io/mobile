@@ -1218,7 +1218,9 @@ import UniformTypeIdentifiers
         if LiveDefaults.shared.offlineFolders.contains(id) {
             guard let files = members[id]?.filter({ !isUnchecked($0) }) else { return .queued }
             if files.contains(where: failed.contains) { return .failed }
-            return files.allSatisfy { hasCopy($0) && !queue.contains($0) } ? .ready : .queued
+            // Asked after every file that came in: a big folder's files are never each looked up in the whole queue.
+            let waiting = Set(queue)
+            return !files.contains(where: waiting.contains) && files.allSatisfy(hasCopy) ? .ready : .queued
         }
         return LiveDefaults.shared.offlineFiles[id] == nil ? .no : .ready
     }
@@ -1245,7 +1247,7 @@ import UniformTypeIdentifiers
         // Still known as somebody else's while the app is open.
         for id in ids where sharedIn[id] == nil { sharedIn[id] = LiveDefaults.shared.offlineShared[id] }
         LiveDefaults.shared.update { for id in ids { $0.offlineFiles[id] = nil; $0.offlineFolders.remove(id); $0.offlineShared[id] = nil } }
-        queue.removeAll(where: ids.contains)
+        queue.removeAll(where: Set(ids).contains)
         failed.subtract(ids)
         for id in ids {
             members[id] = nil
@@ -1359,7 +1361,8 @@ import UniformTypeIdentifiers
 
     private func fetch(_ ids: [FileID]) {
         failed.subtract(ids)
-        queue += ids.filter { !queue.contains($0) }
+        let waiting = Set(queue)
+        queue += ids.filter { !waiting.contains($0) }
         guard fetching == nil, !queue.isEmpty else { return }
         fetching = Task { [weak self] in await self?.drain() }
     }

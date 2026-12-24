@@ -87,6 +87,10 @@ final class ShareUploader {
     /// "backup".
     private static let chunkProfile = "mobile"
 
+    /// iOS ends a share extension at about 120 MB, and a chunk is in memory four times while it is sealed. The plan
+    /// gives a file over 512 MB chunks of 32 MiB; a smaller chunk than planned is always accepted.
+    private static let maxChunkSizeBytes: UInt64 = 4 * 1024 * 1024
+
     init(apiUrl: String, sessionToken: String, masterKey: MasterKeyHandle, expectedUser: String?) {
         self.apiUrl = apiUrl
         self.sessionToken = sessionToken
@@ -121,11 +125,12 @@ final class ShareUploader {
         let plan: ChunkPlanResult
         do {
             encryptedName = try masterKey.encryptName(fileId: fileId, filename: fileName, mimeType: nil)
-            encryptor = try ChunkEncryptorHandle.fromFile(
-                masterKey: masterKey,
+            let planned = try planChunks(fileSizeBytes: UInt64(fileSize), profile: Self.chunkProfile)
+            encryptor = try ChunkEncryptorHandle.fromFileWithFileKey(
+                fileKey: try masterKey.deriveFileKey(fileId: Data(fileId.utf8)),
                 fileId: fileId,
                 inputPath: fileURL.path,
-                profile: Self.chunkProfile
+                chunkSizeBytes: min(planned.chunkSizeBytes, Self.maxChunkSizeBytes)
             )
             plan = try encryptor.chunkPlan()
         } catch {

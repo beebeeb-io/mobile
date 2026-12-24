@@ -91,7 +91,7 @@ struct Scan: View {
             made = true
         }
         // Cancel on the name throws the scan away and closes; a swipe does not. After Save the cover is already gone.
-        .sheet(item: $pdf, onDismiss: { router.close(cover) }) { pdf in
+        .sheet(item: $pdf, onDismiss: { router.remove(cover) }) { pdf in
             NameCard("Name the scan", action: "Save", name: pdf.name, in: folder, isFolder: false,
                      note: "Goes into \(pdf.place) as one PDF. The name is encrypted too.") { name in
                 let file = name.lowercased().hasSuffix(".pdf") ? name : name + ".pdf"

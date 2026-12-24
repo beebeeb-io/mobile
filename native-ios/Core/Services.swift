@@ -29,11 +29,19 @@ import SwiftUI
 }
 
 private struct ServicesKey: EnvironmentKey {
-    static var defaultValue: Services { fatalError("\\.services is not set") }
+    static var defaultValue: Services? { nil }
 }
 
 public extension EnvironmentValues {
+    /// What a screen reads. It has no setter on purpose: SwiftUI reads a value before it sets it, and on the first
+    /// screen there is none yet.
     var services: Services {
+        guard let services = appServices else { fatalError("\\.appServices is not set") }
+        return services
+    }
+
+    /// What the root of the app, and of a window of its own, sets.
+    var appServices: Services? {
         get { self[ServicesKey.self] }
         set { self[ServicesKey.self] = newValue }
     }

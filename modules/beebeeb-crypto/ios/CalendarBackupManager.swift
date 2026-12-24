@@ -102,13 +102,22 @@ final class CalendarBackupManager {
   }
 
   private let store = EKEventStore()
-  private var authToken: String?
+  /// Written and read on several threads, like the state above.
+  private var _authToken: String?
+  private var _accountId: String?
+  private var authToken: String? {
+    get { stateLock.lock(); defer { stateLock.unlock() }; return _authToken }
+    set { stateLock.lock(); _authToken = newValue; stateLock.unlock() }
+  }
   /// Task 1531 [P0]: the account `authToken` belongs to. Set alongside
   /// `authToken` by `enable(authToken:userId:)`, cleared alongside it by
   /// `disable()`. Passed to `NativeEncryptedBackupUploader` on every upload
   /// so a stale in-flight export can't land in the wrong account's vault
   /// after an account switch — see `NativeEncryptedBackupUploader.upload`.
-  private var accountId: String?
+  private var accountId: String? {
+    get { stateLock.lock(); defer { stateLock.unlock() }; return _accountId }
+    set { stateLock.lock(); _accountId = newValue; stateLock.unlock() }
+  }
 
   /// Whether this manager currently believes Calendar backup is enabled
   /// (has a bound account). Read by `disablePhotoBackup`

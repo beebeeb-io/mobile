@@ -32,7 +32,7 @@ import Tools
     var body: some Scene {
         WindowGroup {
             ShellScreens.root()
-                .environment(\.services, DriveLive.services)
+                .environment(\.appServices, DriveLive.services)
                 .environment(\.purchaseAccess, DriveLive.purchase.map { PurchaseAccess(store: $0.store, billing: $0.billing) })
                 .environment(router)
         }

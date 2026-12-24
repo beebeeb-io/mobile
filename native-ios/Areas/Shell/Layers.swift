@@ -95,7 +95,7 @@ struct Relock: ViewModifier {
 
     private func screen(_ phase: ScenePhase) -> AnyView {
         AnyView(Themed { router.screen(.lock) }
-            .environment(\.services, services).environment(spare).environment(\.scenePhase, phase))
+            .environment(\.appServices, services).environment(spare).environment(\.scenePhase, phase))
     }
 
     private func cover() {
@@ -132,7 +132,7 @@ struct PasswordQuestion: ViewModifier {
             window = nil
             guard let reason else { return }
             window = overlayWindow(.alert, services.settings.theme, AnyView(Themed { PasswordHost(reason: reason) }
-                .environment(\.services, services).environment(router)))
+                .environment(\.appServices, services).environment(router)))
             window?.rootViewController?.view.backgroundColor = .clear
         }
     }

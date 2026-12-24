@@ -281,20 +281,23 @@ import Observation
         let made = Set((index.files ?? []).filter {
             $0.hasPreview == true && $0.previewFormat == encoder(settings.format).rawValue && $0.previewPx == settings.pixels
         }.map(\.id))
-        return uploadedPhotos().filter { !made.contains($0) }
+        return await uploadedPhotos().filter { !made.contains($0) }
     }
 
-    private func uploadedPhotos() -> [String] {
-        Manifest.rows("""
-            SELECT remote_file_id FROM backup_assets
-            WHERE status = 'uploaded' AND asset_type = 'photo' AND remote_file_id IS NOT NULL
-            """).map { $0[0] }
+    /// A row for every photo of the library: never read on the main thread.
+    private func uploadedPhotos() async -> [String] {
+        await Task.detached {
+            Manifest.rows("""
+                SELECT remote_file_id FROM backup_assets
+                WHERE status = 'uploaded' AND asset_type = 'photo' AND remote_file_id IS NOT NULL
+                """).map { $0[0] }
+        }.value
     }
 
     /// `all`: also the ones that have a preview with these settings (Rebuild).
     private func start(_ settings: PreviewSettings, all: Bool = false) async throws {
         run?.cancel()
-        let ids = all ? uploadedPhotos() : try await missing(settings)
+        let ids = all ? await uploadedPhotos() : try await missing(settings)
         run = Task { await make(ids, settings) }
     }
 
@@ -308,7 +311,7 @@ import Observation
     private func make(_ ids: [String], _ settings: PreviewSettings) async {
         guard let user = c.userID, let key = c.vaultKey, let token = c.token else { return }
         let base = c.apiBase.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let local = Manifest.uploaded(), format = encoder(settings.format), px = settings.pixels
+        let format = encoder(settings.format), px = settings.pixels
         var left = ids, failed = 0
         rebuildState = RebuildState(phase: .running, total: ids.count)
         func save() {
@@ -316,6 +319,7 @@ import Observation
             LiveDefaults.shared.previewApply = left.isEmpty ? nil : (try? JSONEncoder().encode(saved)).map { String(decoding: $0, as: UTF8.self) }
         }
         save()
+        let local = await Task.detached { Manifest.uploaded() }.value
         while !left.isEmpty, !Task.isCancelled {
             // Two at a time: a full-size original is large.
             let results = await withTaskGroup(of: Error?.self) { group in
@@ -371,7 +375,8 @@ import Observation
         var used = settings
         if used == nil { used = try await previewSettings() }
         let s = used!, format = encoder(s.format)
-        let source = try await photoPreviewImageSource(localIdentifier: Manifest.uploaded()[id]?.asset ?? "")
+        let asset = await Task.detached { Manifest.uploaded()[id]?.asset }.value
+        let source = try await photoPreviewImageSource(localIdentifier: asset ?? "")
         return try await Task.detached {
             (try PhotoPreviewEncoder.encode(source: source, format: .jpeg, longEdge: 3840, quality: 1).data,
              try PhotoPreviewEncoder.encode(source: source, format: format, longEdge: s.pixels).data)

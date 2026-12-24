@@ -98,7 +98,10 @@ struct AppLockView: View {
             .buttonStyle(.glassProminent).controlSize(.large).tint(t.accent).foregroundStyle(t.accentTextOn)
             Button("Use master password") { usePassword = true; error = nil }
         }
-        if prompted && !busy { buttons } else { buttons.hidden() }
+        if prompted && !busy { buttons } else {
+            // The prompt is gone and the server is asked whose key this is: up to half a minute on a weak connection.
+            buttons.hidden().overlay { if busy && phase == .active { ProgressView() } }
+        }
     }
 
     /// Only asks what this iPhone offers; the prompt itself is the service's.

@@ -98,8 +98,12 @@ struct PDFScreen: View {
     }
 
     private func find() {
-        // Stops at the first page with text; the whole document's text would be read on every tap otherwise.
-        guard let document = view.document, (0..<document.pageCount).contains(where: { (document.page(at: $0)?.numberOfCharacters ?? 0) > 0 }) else {
+        // Stops at the first page with text, or after a moment in a long scan without any: the find bar then says itself
+        // that there is nothing.
+        let end = ContinuousClock.now + .milliseconds(300)
+        guard let document = view.document, (0..<document.pageCount).contains(where: {
+            (document.page(at: $0)?.numberOfCharacters ?? 0) > 0 || ContinuousClock.now > end
+        }) else {
             router.toast("No text to search in this PDF.")
             return
         }

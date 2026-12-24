@@ -264,7 +264,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         // A trashed item is cached as `trash:<server id>`; the server and the key derivation know
         // it by the server id.
         let serverId = FilesTrash.serverId(cached.id)
-        let encrypted = try await ApiClient.shared.downloadEncrypted(fileId: serverId)
+        let encrypted = try await ApiClient.shared.downloadEncrypted(
+          fileId: serverId, maxChunkSize: cached.sizeBytes > Self.downloadChunkSizeCapBytes ? Self.downloadChunkSizeCapBytes : .max)
         // Ciphertext only, but it is ours to delete once decrypted.
         defer { try? FileManager.default.removeItem(at: encrypted.url) }
         progress.completedUnitCount = 70
@@ -986,10 +987,16 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
   /// Ceiling on the core-planned plaintext chunk size. iOS gives File Provider
   /// extensions ~50 MB of resident memory; each chunk lives as plaintext,
   /// ciphertext and a URLSession copy, so 4 MiB (the core ladder's minimum)
-  /// stays well under that. The download side already decrypts 4 MiB chunks
-  /// the same way. Chunks go up one at a time: concurrent PUTs to one upload
-  /// session were seen to go unanswered by the server.
+  /// stays well under that. The download side takes the chunks as they were
+  /// uploaded, up to `downloadChunkSizeCapBytes`. Chunks go up one at a time:
+  /// concurrent PUTs to one upload session were seen to go unanswered by the
+  /// server.
   private static let uploadChunkSizeCapBytes = 4 * 1024 * 1024
+
+  /// Largest plaintext chunk opened here: it is in memory four to five times
+  /// meanwhile. Over it (a file over 256 MB) iOS ends the process, and Files
+  /// starts the same download again, without end.
+  private static let downloadChunkSizeCapBytes = 8 * 1024 * 1024
 
   /// Attempts per chunk PUT, as in the app's own uploader. Without a retry one
   /// dropped request threw away the whole upload and Files restarted it from
@@ -1302,6 +1309,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         .cannotSynchronize,
         userInfo: [NSLocalizedDescriptionKey: mismatch.errorDescription ?? UploadItemIdEcho.message]
       )
+    }
+    if error is ChunkTooLarge {
+      return Self.refusal("This file is too large to open in Files. Open it in the Beebeeb app instead.")
     }
     if error is ClientUpgradeRequired {
       // Dead end on purpose: retrying cannot succeed until the app is updated.

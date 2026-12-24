@@ -9,7 +9,7 @@ settings:
   base:
     # The one place for the version. The build is above every upload (266).
     MARKETING_VERSION: "1.1.0"
-    CURRENT_PROJECT_VERSION: "267"
+    CURRENT_PROJECT_VERSION: "268"
     # YES: Core/FirstBuild.swift. The build for the App Store has NO.
     BB_FIRST_BUILD: "YES"
     # An archive builds in another folder: scripts/release.sh gives its own path.

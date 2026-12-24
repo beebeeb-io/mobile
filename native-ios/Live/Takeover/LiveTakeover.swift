@@ -16,7 +16,10 @@ import Security
 
     /// The final mark is written with everything else at once, so a start that was cut off begins again.
     func run() async throws -> [String] {
-        try takeOver()
+        if let done = try takeOver() {
+            // Reads both copies of every shared file in full, seconds for a long video: never on the main thread.
+            await Task.detached(priority: .userInitiated) { Self.clean(done.copied, waiting: done.waiting) }.value
+        }
         // Told once, and only when there is a screen to tell it on.
         guard c.userID != nil else { return [] }
         let unread = LiveDefaults.shared.unread
@@ -24,12 +27,13 @@ import Security
         return unread
     }
 
-    private func takeOver() throws {
+    /// Everything is saved: the shares that are here twice now, and the files that still wait to be sent.
+    private func takeOver() throws -> (copied: [(from: URL, note: URL, to: URL)], waiting: [String])? {
         let marked = ((try? AppKeychain.read(AppKeychain.takenOver)) ?? nil) != nil
         guard !LiveDefaults.shared.takenOver else {
             // Only once the values are really on disk.
             if !marked, LiveDefaults.shared.update({ _ in }) { try? AppKeychain.write(AppKeychain.takenOver, "1") }
-            return
+            return nil
         }
         var old = try OldApp()
         let user = c.userID ?? BeebeebKeychainCore.loadString(key: BeebeebKeychainCore.sessionUserIdKey)
@@ -140,13 +144,13 @@ import Security
             d.reconcileHash = keys["beebeeb_reconcile_index_hash"]
             d.previewApply = previewApply
         }
-        guard saved, user != nil else { return }
+        guard saved, user != nil else { return nil }
         try? AppKeychain.write(AppKeychain.takenOver, "1")
-        clean(old.copied, waiting: waiting.map(\.path))
+        return (old.copied, waiting.map(\.path))
     }
 
     /// What is readable twice now: the share inbox's originals with a good copy, and the old app's caches of opened files.
-    private func clean(_ copied: [(from: URL, note: URL, to: URL)], waiting: [String]) {
+    private nonisolated static func clean(_ copied: [(from: URL, note: URL, to: URL)], waiting: [String]) {
         let files = FileManager.default
         for share in copied where files.contentsEqual(atPath: share.from.path, andPath: share.to.path) {
             if (try? files.removeItem(at: share.from)) != nil { try? files.removeItem(at: share.note) }

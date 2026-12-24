@@ -33,6 +33,10 @@ extension Router {
         dismiss()
         return true
     }
+    /// Closes `sheet` wherever it stands, also when something else came on top of it meanwhile.
+    func remove(_ sheet: UUID?) {
+        presented.removeAll { $0.id == sheet }
+    }
 }
 
 struct AddSheet: ViewModifier {

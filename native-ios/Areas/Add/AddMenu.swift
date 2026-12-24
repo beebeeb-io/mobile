@@ -73,7 +73,7 @@ struct AddMenu: View {
                         guard !shown else { return }
                         Task {
                             try? await Task.sleep(for: .milliseconds(500))
-                            if photos.isEmpty { router.close(sheet) }
+                            if photos.isEmpty { router.remove(sheet) }
                         }
                     }
             } else {
@@ -102,13 +102,13 @@ struct AddMenu: View {
             case .failure(let failure): router.fail(failure)
             }
         } onCancellation: {
-            router.close(sheet)
+            router.remove(sheet)
         }
-        .fullScreenCover(isPresented: $camera, onDismiss: { router.close(sheet) }) {
+        .fullScreenCover(isPresented: $camera, onDismiss: { router.remove(sheet) }) {
             // The picker does not close itself after "Use Photo".
             CameraPicker { camera = false; upload(photo: $0) }.ignoresSafeArea()
         }
-        .sheet(item: $naming, onDismiss: { router.close(sheet) }) { naming in
+        .sheet(item: $naming, onDismiss: { router.remove(sheet) }) { naming in
             NameCard("New folder", action: "Create", name: naming.name, in: folder,
                      note: "Goes into \(naming.place). The name is encrypted too.") { name in
                 let made = try await services.files.newFolder(name, in: folder, trail: trail)
@@ -116,8 +116,8 @@ struct AddMenu: View {
             }
         }
         .alert("Camera access needed", isPresented: $cameraDenied) {
-            Button("Open Settings") { services.system.openSettings(); if direct { router.close(sheet) } }
-            Button("Cancel", role: .cancel) { if direct { router.close(sheet) } }
+            Button("Open Settings") { services.system.openSettings(); if direct { router.remove(sheet) } }
+            Button("Cancel", role: .cancel) { if direct { router.remove(sheet) } }
         } message: {
             Text("Allow camera access to take a photo for this folder.")
         }
@@ -162,7 +162,7 @@ struct AddMenu: View {
     /// Back to the folder (0426): the bar above the tabs shows the progress. Name clashes are asked afterwards.
     private func upload(_ work: @escaping @MainActor (Services) async throws -> Void) {
         let services = services, router = router
-        router.close(sheet)
+        router.remove(sheet)
         // Goes on for a while when the person leaves the app.
         var background = UIBackgroundTaskIdentifier.invalid
         background = UIApplication.shared.beginBackgroundTask { UIApplication.shared.endBackgroundTask(background) }

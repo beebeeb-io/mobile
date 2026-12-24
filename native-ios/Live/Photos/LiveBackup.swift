@@ -33,6 +33,10 @@ import UIKit
     @ObservationIgnored private var compared = Date.distantPast
     /// A pause is being put in place: the item on its way is finished first.
     @ObservationIgnored private var pausing = false
+    /// The last of the calls that wait for the engine's list (`offMain`).
+    @ObservationIgnored private var atWork: Task<Void, Never>?
+    /// Goes up at every stop of the engine: a start asked for before it does not count.
+    @ObservationIgnored private var stops = 0
 
     private enum Part { case photos, contacts, calendar }
 
@@ -68,8 +72,8 @@ import UIKit
             // The engine holds a key of its own, so behind the lock it only goes on where that was allowed. And when the
             // server ended the session it has nothing to upload with until a new sign-in.
             if built, locked || self.c.token == nil {
-                engine.stop()
-                (started, heldForWifi) = (false, false)
+                // A start that was on its way may have read the key again.
+                await halt { if locked { BeebeebCryptoBridge.clearCachedMasterKey() } }
             }
         }
         c.onSignOut("camera roll, contacts and calendar backup", needsServer: true) { [weak self] in try await self?.signOut() }
@@ -79,6 +83,28 @@ import UIKit
         guard !built else { return }
         await Task.detached { _ = NativeBackupEngine.shared }.value
         built = true
+    }
+
+    /// The engine's calls that wait for its list, one after another and never on the main thread: a scan of the whole
+    /// library holds that list for a second or more. After sign-out began nothing more of this runs.
+    @discardableResult private func offMain(if wanted: @escaping @MainActor () -> Bool = { true },
+                                            _ work: @escaping @Sendable () -> Void) -> Task<Void, Never> {
+        let before = atWork
+        let task = Task {
+            await before?.value
+            guard !signedOut, wanted() else { return }
+            await Task.detached(operation: work).value
+        }
+        atWork = task
+        return task
+    }
+
+    /// Stops the engine, also when its start is still on the way.
+    private func halt(then after: @escaping @Sendable () -> Void) async {
+        stops += 1
+        (started, heldForWifi) = (false, false)
+        let engine = engine
+        await offMain { engine.stop(); after() }.value
     }
 
     // MARK: Settings
@@ -150,7 +176,8 @@ import UIKit
                 try? await Task.sleep(for: .milliseconds(250))
             }
             guard settings.paused else { return }
-            engine.pause()
+            let engine = engine
+            await offMain { engine.pause() }.value
         }
         engine.photosOff = !settings.photos || settings.paused
         // Contacts and calendar: a run on its way ends, then none starts by itself.
@@ -160,8 +187,14 @@ import UIKit
             try? await Task.sleep(for: .milliseconds(250))
         }
         guard settings.paused else { return }
-        stop(.contacts)
-        stop(.calendar)
+        problems[.contacts] = nil
+        problems[.calendar] = nil
+        // Both at once: resuming meanwhile starts them after this.
+        await offMain {
+            ContactsBackupManager.shared.disable()
+            CalendarBackupManager.shared.disable()
+        }.value
+        guard settings.paused else { return }
         pausing = false
     }
 
@@ -211,8 +244,11 @@ import UIKit
             $0.accounts[user] = a
             $0.keepUnlocked = new.whileLocked
         }
-        if new.videos != old.videos { engine.includeVideos = new.videos }
         read()
+        if new.videos != old.videos {
+            let engine = engine
+            await offMain { engine.includeVideos = new.videos }.value
+        }
         network(expensive: expensive)
         if new.photos == old.photos, new.albums != old.albums || new.videos != old.videos { await rescan() }
         let paused = settings.paused
@@ -220,18 +256,18 @@ import UIKit
         if new.photos {
             // Also when it was on and never started: asking again tries again. A paused backup starts nothing.
             if !paused, !old.photos || !started { failure = await begin(.photos) { try await self.startPhotos() } }
-        } else if old.photos { stopPhotos() }
+        } else if old.photos { await stopPhotos() }
         if new.contacts != old.contacts {
             if new.contacts {
                 let failed = paused ? nil : await begin(.contacts) { try await self.startContacts(runNow: true) }
                 failure = failure ?? failed
-            } else { stop(.contacts) }
+            } else { await stop(.contacts) }
         }
         if new.calendar != old.calendar {
             if new.calendar {
                 let failed = paused ? nil : await begin(.calendar) { try await self.startCalendar(runNow: true) }
                 failure = failure ?? failed
-            } else { stop(.calendar) }
+            } else { await stop(.calendar) }
         }
         // Starting one kind can release a pause that mobile data needs.
         network(expensive: expensive)
@@ -259,9 +295,12 @@ import UIKit
         }
     }
 
-    private func stop(_ part: Part) {
+    private func stop(_ part: Part) async {
         problems[part] = nil
-        if part == .contacts { ContactsBackupManager.shared.disable() } else { CalendarBackupManager.shared.disable() }
+        // After a start that is still on its way.
+        await offMain {
+            if part == .contacts { ContactsBackupManager.shared.disable() } else { CalendarBackupManager.shared.disable() }
+        }.value
     }
 
     /// Everything that is on. Returns the first reason something did not start.
@@ -324,16 +363,17 @@ import UIKit
 
     private func startPhotos() async throws {
         guard !settings.paused else { return }
-        let (user, token) = try account()
+        let (user, token) = try account(), engine = engine
         engine.token = token
-        engine.bindAccount(userId: user)
+        await offMain { engine.bindAccount(userId: user) }.value
+        guard c.userID == user, settings.photos, !signedOut else { return }
         engine.apiBaseUrl = c.apiBase.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let device = LiveDefaults.shared.syncDeviceID ?? LiveDefaults.oldBackupDeviceID ?? UUID().uuidString.lowercased()
         LiveDefaults.shared.syncDeviceID = device
         _ = engine.acceptBackupDeviceId(device, persisted: true)
         // Writing it drops the engine's list of the library, so only a change is written, and then scanned again.
-        let videosChanged = engine.includeVideos != settings.videos
-        if videosChanged { engine.includeVideos = settings.videos }
+        let videos = settings.videos, videosChanged = engine.includeVideos != videos
+        if videosChanged { await offMain { engine.includeVideos = videos }.value }
         engine.backupClientSessionId = LiveDefaults.shared.backupClientSessionID ?? engine.backupClientSessionId
         engine.onBatchComplete = { [weak self] _, _, _ in Task { @MainActor in await self?.refresh() } }
         starting = true
@@ -341,12 +381,20 @@ import UIKit
         // The folder first: nothing is sent towards one that is gone.
         let folder = try await c.backupFolder("Camera Roll", current: engine.parentFolderId)
         // Turned off, locked or signed out while the server was asked.
-        guard c.userID == user, settings.photos else { return }
+        guard c.userID == user, settings.photos, !signedOut else { return }
         engine.parentFolderId = folder
         if !started {
-            engine.start()
+            let asked = stops, hold = expensive && settings.wifiOnly && !mobileAllowed
+            await offMain(if: { [weak self] in self?.stops == asked }) {
+                engine.start()
+                if hold { engine.pause() }
+            }.value
+            // Locked, signed out or turned off meanwhile: that stops the engine after this start.
+            guard asked == stops, !signedOut else { return }
             // It refuses without a key or its list; the next open tries again.
             started = engine.isRunning
+            // Paused with that start for mobile data: when Wi-Fi came meanwhile, `network` lets it go on.
+            if hold, !settings.paused { heldForWifi = true }
             network(expensive: expensive)
         } else if videosChanged {
             await rescan()
@@ -392,14 +440,15 @@ import UIKit
         }
     }
 
-    private func stopPhotos() {
-        engine.stop()
-        engine.clearBackupStatus()
-        (started, heldForWifi) = (false, false)
+    private func stopPhotos() async {
         (problems[.photos], refusedAt) = (nil, nil)
-        engine.backupClientSessionId = nil
         LiveDefaults.shared.backupClientSessionID = nil
-        if !ContactsBackupManager.shared.isBound, !CalendarBackupManager.shared.isBound { engine.clearAccountAndPurgeStaged() }
+        let engine = engine
+        await halt {
+            engine.clearBackupStatus()
+            engine.backupClientSessionId = nil
+            if !ContactsBackupManager.shared.isBound, !CalendarBackupManager.shared.isBound { engine.clearAccountAndPurgeStaged() }
+        }
     }
 
     /// What changed while Beebeeb was closed is only seen by looking, so every open looks; not twice within five minutes.
@@ -416,11 +465,12 @@ import UIKit
         let (user, token) = try account()
         let last = ContactsBackupManager.shared.status(), current = last["parentFolderId"] as? String
         let folder = try await c.backupFolder("Contacts", current: current)
-        guard c.userID == user, settings.contacts else { return }
+        guard c.userID == user, settings.contacts, !signedOut else { return }
         // What was sent went to another folder: send it again.
         if let current, current != folder { ContactsBackupManager.shared.reset() }
         ContactsBackupManager.shared.configure(parentFolderId: folder)
-        ContactsBackupManager.shared.enable(authToken: token, userId: user, runNow: runNow || due(last))
+        let run = runNow || due(last)
+        await offMain { ContactsBackupManager.shared.enable(authToken: token, userId: user, runNow: run) }.value
     }
 
     private func startCalendar(runNow: Bool) async throws {
@@ -428,10 +478,11 @@ import UIKit
         let (user, token) = try account()
         let last = CalendarBackupManager.shared.status(), current = last["parentFolderId"] as? String
         let folder = try await c.backupFolder("Calendar", current: current)
-        guard c.userID == user, settings.calendar else { return }
+        guard c.userID == user, settings.calendar, !signedOut else { return }
         if let current, current != folder { CalendarBackupManager.shared.reset() }
         CalendarBackupManager.shared.configure(parentFolderId: folder)
-        CalendarBackupManager.shared.enable(authToken: token, userId: user, runNow: runNow || due(last))
+        let run = runNow || due(last)
+        await offMain { CalendarBackupManager.shared.enable(authToken: token, userId: user, runNow: run) }.value
     }
 
     private func network(expensive: Bool) {
@@ -439,6 +490,7 @@ import UIKit
         if !expensive { mobileAllowed = false }
         // The first answer comes while the app starts; opening it asks again.
         guard built else { return }
+        let engine = engine
         let wait = expensive && settings.wifiOnly && !mobileAllowed
         ContactsBackupManager.shared.waitsForWifi = wait
         CalendarBackupManager.shared.waitsForWifi = wait
@@ -449,20 +501,22 @@ import UIKit
         engine.wifiOnly = settings.wifiOnly && !mobileAllowed
         if hold {
             // Said every time, and once more: a start, and the engine's own path monitor, unpause it.
-            engine.pause()
+            offMain { engine.pause() }
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1))
-                if self?.heldForWifi == true { self?.engine.pause() }
+                if self?.heldForWifi == true { self?.offMain { engine.pause() } }
             }
         } else if held, started {
-            engine.resume()
+            let asked = stops
+            offMain(if: { [weak self] in self?.stops == asked }) { engine.resume() }
         }
     }
 
     /// A billing or trial refusal pauses the engine. The account may be fine again; if not, the next request pauses it anew.
     private func forgetRefusal() {
         guard let user = c.userID else { return }
-        engine.clearAuxiliaryAccountRefusal(accountId: user)
+        let engine = engine
+        offMain { engine.clearAuxiliaryAccountRefusal(accountId: user) }
         network(expensive: expensive)
     }
 
@@ -500,7 +554,7 @@ import UIKit
         // A walk that fails is not tried again at every return either.
         compared = .now
         // Read before the server is asked: what is sent meanwhile is not in the answer.
-        let sentRows = Manifest.sent(by: user)
+        let sentRows = await Task.detached { Manifest.sent(by: user) }.value
         let camera = engine.parentFolderId
         let contacts = ContactsBackupManager.shared.status()["parentFolderId"] as? String
         let calendar = CalendarBackupManager.shared.status()["parentFolderId"] as? String
@@ -577,11 +631,15 @@ import UIKit
         if settings.wifiOnly, expensive, !mobileAllowed { throw DriveError(kind: .refused, text: "Waiting for Wi-Fi.") }
         switch category {
         case .contacts:
-            ContactsBackupManager.shared.prepare(authToken: token, userId: user)
-            _ = ContactsBackupManager.shared.backupNow(force: true)
+            await offMain {
+                ContactsBackupManager.shared.prepare(authToken: token, userId: user)
+                _ = ContactsBackupManager.shared.backupNow(force: true)
+            }.value
         case .calendar:
-            CalendarBackupManager.shared.prepare(authToken: token, userId: user)
-            _ = CalendarBackupManager.shared.backupNow(force: true)
+            await offMain {
+                CalendarBackupManager.shared.prepare(authToken: token, userId: user)
+                _ = CalendarBackupManager.shared.backupNow(force: true)
+            }.value
         }
         await refresh()
     }
@@ -589,7 +647,8 @@ import UIKit
     func retry(_ failureID: String) async throws {
         _ = try account()
         try await going()
-        engine.retryFailedUpload(assetId: failureID)
+        let engine = engine
+        await offMain { engine.retryFailedUpload(assetId: failureID) }.value
         try await runNow(force: false)
     }
 
@@ -662,13 +721,16 @@ import UIKit
 
     func retryFailed() async throws {
         try await going()
-        engine.resetRetryExhaustedUploadsForManualRun()
+        let engine = engine
+        await offMain { engine.resetRetryExhaustedUploadsForManualRun() }.value
         try await runNow(force: false)
     }
 
     private func signOut() async throws {
         signedOut = true
         await build()
+        // What was already running ends first, so that nothing binds the account again after the reset.
+        await atWork?.value
         compared = .distantPast
         poll?.cancel()
         ContactsBackupManager.shared.configure(parentFolderId: nil)
@@ -678,8 +740,11 @@ import UIKit
         CalendarBackupManager.shared.reset()
         CalendarBackupManager.shared.disable()
         _ = await engine.flushServerMarksForSignOut()
-        let purge = engine.prepareForStoragePurge()
-        let emptied = !purge.resetFailed || engine.finishStoragePurgeAfterFailedReset(allowUnlink: true).ok
+        let engine = engine
+        let emptied = await Task.detached {
+            !engine.prepareForStoragePurge().resetFailed || engine.finishStoragePurgeAfterFailedReset(allowUnlink: true).ok
+        }.value
+        stops += 1
         (started, heldForWifi, mobileAllowed, problems, refusedAt) = (false, false, false, [:], nil)
         (status, settings) = (BackupStatus(), BackupSettings(wifiOnly: true))
         clearPaused()
@@ -853,10 +918,13 @@ import UIKit
     }
 
     func exportLog() async throws -> URL {
-        let failures = Self.failures().map { "\($0.name): \($0.reason)" }.joined(separator: "\n")
-        let url = URL.temporaryDirectory.appending(path: "beebeeb-backup-log.txt")
-        try "\(engine.diagnosticSnapshot())\n\n\(failures)\n".write(to: url, atomically: true, encoding: .utf8)
-        return url
+        let engine = engine
+        return try await Task.detached {
+            let failures = Self.failures().map { "\($0.name): \($0.reason)" }.joined(separator: "\n")
+            let url = URL.temporaryDirectory.appending(path: "beebeeb-backup-log.txt")
+            try "\(engine.diagnosticSnapshot())\n\n\(failures)\n".write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }.value
     }
 
     func requestGuide(_ app: String) async throws {

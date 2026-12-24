@@ -160,10 +160,20 @@ final class ApiClient {
   /// large file (the 59.8 MB DNG) never needs its full size in memory; the
   /// caller decrypts it chunk by chunk. The file holds ciphertext only and
   /// the caller deletes it (`DownloadedEncryptedFile.url`) when done.
-  func downloadEncrypted(fileId: String) async throws -> DownloadedEncryptedFile {
+  ///
+  /// A file with chunks over `maxChunkSize` throws `ChunkTooLarge`, as soon as
+  /// the answer says so: not after gigabytes that cannot be opened here.
+  func downloadEncrypted(fileId: String, maxChunkSize: Int = .max) async throws -> DownloadedEncryptedFile {
     let url = baseUrl.appendingPathComponent("/api/v1/files/\(fileId)/download")
     let request = try authedRequest(url: url, method: "GET")
-    let (location, response) = try await session.download(for: request)
+    let gate = ChunkSizeGate(max: maxChunkSize)
+    let (location, response): (URL, URLResponse)
+    do {
+      (location, response) = try await session.download(for: request, delegate: gate)
+    } catch {
+      if gate.refused { throw ChunkTooLarge() }
+      throw error
+    }
     guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
       // An error body is a small JSON document; read it for the 409
       // account-mismatch check, then drop the file.
@@ -178,6 +188,11 @@ final class ApiClient {
     }
     let chunkCount = Int(http.value(forHTTPHeaderField: "X-Chunk-Count") ?? "1") ?? 1
     let chunkSize = Int(http.value(forHTTPHeaderField: "X-Chunk-Size") ?? "") ?? defaultPlaintextChunkSize
+    // It can be here before the gate had a look.
+    guard chunkSize <= maxChunkSize else {
+      try? FileManager.default.removeItem(at: location)
+      throw ChunkTooLarge()
+    }
     return DownloadedEncryptedFile(
       url: location,
       chunkCount: max(1, chunkCount),
@@ -487,6 +502,33 @@ enum ApiError: Error {
 /// the file. `code` is the body's `error`. Not retryable.
 struct ClientUpgradeRequired: Error {
   let code: String
+}
+
+/// One chunk of this file does not fit in the extension's memory.
+struct ChunkTooLarge: Error {}
+
+/// Ends a download once its headers show chunks over `max`.
+private final class ChunkSizeGate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  private let max: Int
+  private let lock = NSLock()
+  private var _refused = false
+  private var observation: NSKeyValueObservation?
+  var refused: Bool { lock.lock(); defer { lock.unlock() }; return _refused }
+
+  init(max: Int) { self.max = max }
+
+  func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+    guard max < .max else { return }
+    // The async download reports no progress to its delegate, its task does.
+    observation = task.progress.observe(\.completedUnitCount) { [weak self, weak task] _, _ in
+      guard let self, let task, let http = task.response as? HTTPURLResponse,
+            let size = Int(http.value(forHTTPHeaderField: "X-Chunk-Size") ?? ""), size > self.max else { return }
+      self.lock.lock()
+      self._refused = true
+      self.lock.unlock()
+      task.cancel()
+    }
+  }
 }
 
 struct DownloadedEncryptedFile {

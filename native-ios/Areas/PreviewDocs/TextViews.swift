@@ -90,22 +90,30 @@ struct SourceView: View {
     @State private var spoken = ""
     @ScaledMetric(relativeTo: .footnote) private var digit: CGFloat = 8.2
 
-    private static let limit = 500
+    private nonisolated static let limit = 500
 
     /// A line, or a part of a very long one (minified JSON): one huge `Text` stalls or stays blank.
-    private struct Piece: Identifiable {
+    private struct Piece: Identifiable, Sendable {
         let id: Int
         let line: Int
         let first: Bool
         let text: AttributedString
     }
 
-    private func split() {
+    private struct Split: Sendable {
+        let pieces: [Piece]
+        let longest: Int
+        let more: Int?
+        let spoken: String
+    }
+
+    /// Colouring a minified file can take seconds: never on the main thread.
+    private nonisolated static func split(_ text: String, _ ext: String, total: Int?) -> Split {
         let all = lines(text.hasSuffix("\n") ? String(text.dropLast()) : text)
         var syntax = Syntax(ext)
         var result: [Piece] = []
         var long = 0
-        for (index, line) in all.prefix(Self.limit).enumerated() {
+        for (index, line) in all.prefix(limit).enumerated() {
             var rest = line
             var first = true
             repeat {
@@ -116,11 +124,10 @@ struct SourceView: View {
                 first = false
             } while !rest.isEmpty
         }
-        pieces = result
-        longest = long
         let count = total ?? all.count
-        more = count > min(all.count, Self.limit) ? count : nil
-        spoken = all.prefix(Self.limit).joined(separator: "\n") + (more.map { "\nShowing the first \(min(all.count, Self.limit)) of \($0) lines" } ?? "")
+        let more = count > min(all.count, limit) ? count : nil
+        return Split(pieces: result, longest: long, more: more, spoken: all.prefix(limit).joined(separator: "\n")
+            + (more.map { "\nShowing the first \(min(all.count, limit)) of \($0) lines" } ?? ""))
     }
 
     var body: some View {
@@ -161,7 +168,12 @@ struct SourceView: View {
             }
         }
         .accessibilityRepresentation { Text(verbatim: spoken) }
-        .task(id: text) { split() }
+        .task(id: text) {
+            let (text, ext, total) = (text, ext, total)
+            let split = await Task.detached(priority: .userInitiated) { Self.split(text, ext, total: total) }.value
+            if Task.isCancelled { return }
+            (pieces, longest, more, spoken) = (split.pieces, split.longest, split.more, split.spoken)
+        }
     }
 }
 
