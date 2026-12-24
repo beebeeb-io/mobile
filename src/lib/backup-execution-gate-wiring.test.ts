@@ -339,7 +339,7 @@ describe('6. B2/B3: completion writes', () => {
     engine,
     (s) => {
       const b = body(s, 'func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {');
-      return (b.match(/runBackgroundCompletionWrite\("/g) ?? []).length === 6 && !b.includes('dbQueue.async');
+      return (b.match(/runBackgroundCompletionWrite\("/g) ?? []).length === 7 && !b.includes('dbQueue.async');
     },
     (s) => s.replace('runBackgroundCompletionWrite("markUploadOutcome") { [weak self] in', 'dbQueue.async { [weak self] in'),
   );
@@ -519,7 +519,7 @@ describe('9. round 2 (#262 review): a batch across a closure, the relaunch windo
   guarded(
     '#12: every completion ends the task\'s own assertion (no engine-wide slot)',
     engine,
-    (s) => !/backgroundTaskAssertion/.test(code(s)) && (code(body(s, 'private func handleBackgroundTask(_ task: BGProcessingTask) {')).match(/completeBackgroundTaskOnce\(task, success: [^)]*assertion: assertion/g) ?? []).length === 10,
+    (s) => !/backgroundTaskAssertion/.test(code(s)) && (code(body(s, 'private func handleBackgroundTask(_ task: BGProcessingTask) {')).match(/completeBackgroundTaskOnce\(task, success: [^)]*assertion: assertion/g) ?? []).length === 11,
     (s) => s.replace('self.completeBackgroundTaskOnce(task, success: uploaded >= 0, assertion: assertion)', 'self.completeBackgroundTaskOnce(task, success: uploaded >= 0, assertion: self.lastBackgroundAssertion!)'),
   );
 });

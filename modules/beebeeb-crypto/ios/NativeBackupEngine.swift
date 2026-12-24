@@ -4231,8 +4231,9 @@ final class NativeBackupEngine: NSObject {
 
   /// One upload the person asks to try again.
   func retryFailedUpload(assetId: String) {
+    guard let ticket = manifestWriteTicket("retry_one") else { return }
     dbQueue.sync {
-      guard let db = db else { return }
+      guard admitsWrite(ticket, "retryFailedUpload"), let db = db else { return }
       let sql = """
       UPDATE backup_assets
       SET retry_count = 0,
@@ -4244,7 +4245,7 @@ final class NativeBackupEngine: NSObject {
       var stmt: OpaquePointer?
       guard exsqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
       defer { exsqlite3_finalize(stmt) }
-      exsqlite3_bind_text(stmt, 1, (assetId as NSString).utf8String, -1, nil)
+      BackupManifestStore.bindText(stmt, 1, assetId)
       exsqlite3_step(stmt)
     }
   }
