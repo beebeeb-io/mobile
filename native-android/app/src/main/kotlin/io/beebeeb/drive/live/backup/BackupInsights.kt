@@ -37,6 +37,7 @@ internal object BackupInsightsStore {
         val queued: Int = 0,
         val failed: Int = 0,
         val localMissing: Int = 0,
+        val removed: Int = 0,
         val total: Int = 0,
         val lastBackupMs: Long? = null,
     )
@@ -48,6 +49,7 @@ internal object BackupInsightsStore {
             var queued = 0
             var failed = 0
             var missing = 0
+            var removed = 0
             var total = 0
             db.rawQuery("SELECT status, retry_count FROM backup_assets", null).use { c ->
                 while (c.moveToNext()) {
@@ -60,14 +62,15 @@ internal object BackupInsightsStore {
                         status == "failed" -> failed++
                         retry >= RETRY_LIMIT -> failed++
                         status == "queued" -> queued++
+                        status == "orphaned" || status == "removed" || status == "removed_elsewhere" -> removed++
                     }
                 }
             }
             var last: Long? = null
-            if (uploaded > 0) db.rawQuery("SELECT last_pass_at_ms FROM backup_pass_state WHERE id = 1", null).use { c ->
+            db.rawQuery("SELECT last_pass_at_ms FROM backup_pass_state WHERE id = 1", null).use { c ->
                 if (c.moveToFirst() && !c.isNull(0)) last = c.getLong(0)
             }
-            return Counts(uploaded, queued, failed, missing, total, last)
+            return Counts(uploaded, queued, failed, missing, removed, total, last)
         } catch (_: RuntimeException) {
             return Counts()
         } finally {

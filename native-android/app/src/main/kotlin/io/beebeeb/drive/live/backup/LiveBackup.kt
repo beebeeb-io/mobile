@@ -319,7 +319,7 @@ class LiveBackup(private val c: LiveContext) : BackupService {
         val unknown = (onDevice - known - unread).coerceAtLeast(0)
         val running = PhotoBackup.running
         val failed = counts.failed + unread
-        val total = counts.uploaded + pending + failed + unknown
+        val total = maxOf(counts.uploaded + pending + failed, (onDevice - counts.removed).coerceAtLeast(0))
         val trouble = PhotoBackup.failure
         if (!running && pending == 0 && trouble != null) {
             return BackupStatus(
@@ -329,7 +329,7 @@ class LiveBackup(private val c: LiveContext) : BackupService {
         }
         val phase = when {
             pending > 0 -> BackupStatus.Phase.Uploading
-            running -> BackupStatus.Phase.Scanning
+            running || counts.lastBackupMs == null -> BackupStatus.Phase.Scanning
             else -> BackupStatus.Phase.Idle
         }
         return BackupStatus(
