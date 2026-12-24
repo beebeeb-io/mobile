@@ -249,6 +249,8 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
         }
         val item = c.core { service.item(documentId) } ?: throw FileNotFoundException("No such document")
         if (item.isFolder) throw FileNotFoundException("Is a directory")
+        // The version that is being edited, read before its text. Unknown counts as the first, so core refuses it over a newer one and both are kept.
+        val base = runCatching { FileCore.of(c).current(documentId).versionNumber }.getOrNull() ?: 1
         val file = ProviderWrites.tempFile(context, "edit")
         try {
             if (truncate) {
@@ -261,8 +263,6 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
                 if (error == null) {
                     runBlocking {
                         runCatching {
-                            // The version that is being edited. Unknown counts as the first, so core refuses it over a newer one and both are kept.
-                            val base = runCatching { FileCore.of(c).current(documentId).versionNumber }.getOrNull() ?: 1
                             ProviderWrites.queueReplacement(c, documentId, item.name, item.parentId, file, base)
                         }
                     }

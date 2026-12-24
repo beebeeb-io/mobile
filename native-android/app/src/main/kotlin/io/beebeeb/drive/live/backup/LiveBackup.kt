@@ -123,8 +123,9 @@ class LiveBackup(private val c: LiveContext) : BackupService {
             PhotoBackup.runNow()
         }
         val ignoreWifi = wifiOnly && mobile && force
-        if (_settings.value.contacts) ContactsBackup.runNow(force, ignoreWifi)
-        if (_settings.value.calendar) CalendarBackup.runNow(force, ignoreWifi)
+        // Mobile data for once is not a yes to replacing a good backup by a much smaller one: that is [replaceRefused].
+        if (_settings.value.contacts) ContactsBackup.runNow(false, ignoreWifi)
+        if (_settings.value.calendar) CalendarBackup.runNow(false, ignoreWifi)
         refresh()
     }
 
