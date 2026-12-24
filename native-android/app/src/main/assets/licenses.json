@@ -1,0 +1,61 @@
+{
+  "groups": [
+    {
+      "id": "app",
+      "parts": [
+        {"name": "AndroidX Activity", "version": "1.13.1", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX Biometric", "version": "", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX Browser", "version": "", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX CameraX", "version": "1.7.0", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX Core", "version": "1.20.0", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX Credentials", "version": "", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX DataStore", "version": "1.3.0", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX DocumentFile", "version": "1.1.0", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX ExifInterface", "version": "1.4.2", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX Fragment", "version": "1.9.2", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX Lifecycle", "version": "2.11.1", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX Media3", "version": "1.11.2", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX Navigation", "version": "2.10.2", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "AndroidX WorkManager", "version": "2.12.0", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "Google Play Billing Library", "version": "", "license": "Apache 2.0", "copyright": "Copyright Google LLC", "text": "licences/jetpack-compose.txt"},
+        {"name": "Java Native Access (JNA)", "version": "", "license": "Apache 2.0 or LGPL 2.1", "copyright": "Copyright Timothy Wall and JNA contributors", "text": "licences/jetpack-compose.txt"},
+        {"name": "Jetpack Compose and Material 3", "version": "2026.12.00", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-compose.txt"},
+        {"name": "Jetpack Glance", "version": "1.2.0", "license": "Apache 2.0", "copyright": "Copyright The Android Open Source Project", "text": "licences/jetpack-glance.txt"},
+        {"name": "Kotlin", "version": "2.5.0", "license": "Apache 2.0", "copyright": "Copyright JetBrains s.r.o. and Kotlin Programming Language contributors", "text": "licences/kotlin.txt"},
+        {"name": "kotlinx.coroutines", "version": "", "license": "Apache 2.0", "copyright": "Copyright JetBrains s.r.o. and kotlinx.coroutines contributors", "text": "licences/jetpack-compose.txt"},
+        {"name": "kotlinx.serialization", "version": "1.13.0", "license": "Apache 2.0", "copyright": "Copyright JetBrains s.r.o. and kotlinx.serialization contributors", "text": "licences/jetpack-compose.txt"},
+        {"name": "OkHttp", "version": "5.5.1", "license": "Apache 2.0", "copyright": "Copyright Square, Inc.", "text": "licences/okhttp.txt"},
+        {"name": "ZXing", "version": "3.6.0", "license": "Apache 2.0", "copyright": "Copyright ZXing authors", "text": "licences/zxing.txt"}
+      ]
+    },
+    {
+      "id": "core",
+      "parts": [
+        {"name": "aes-gcm", "version": "", "license": "Apache 2.0 or MIT", "copyright": "Copyright (c) 2019 The RustCrypto Project Developers", "text": "licences/aes-gcm.txt"},
+        {"name": "argon2", "version": "", "license": "MIT or Apache 2.0", "copyright": "Copyright (c) 2021-2024 The RustCrypto Project Developers", "text": "licences/argon2.txt"},
+        {"name": "base64", "version": "", "license": "MIT or Apache 2.0", "copyright": "Copyright The RustCrypto Project Developers", "text": "licences/aes-gcm.txt"},
+        {"name": "bip39", "version": "", "license": "CC0 1.0", "copyright": "Copyright (c) Steven Roose and the rust-bitcoin contributors", "text": "licences/bip39.txt"},
+        {"name": "curve25519-dalek", "version": "", "license": "BSD 3-Clause", "copyright": "Copyright (c) 2016-2021 isis agora lovecruft and Henry de Valence", "text": "licences/curve25519-dalek.txt"},
+        {"name": "opaque-ke", "version": "", "license": "Apache 2.0 or MIT", "copyright": "Copyright (c) Meta Platforms, Inc. and affiliates", "text": "licences/opaque-ke.txt"},
+        {"name": "rand", "version": "", "license": "MIT or Apache 2.0", "copyright": "Copyright The RustCrypto Project Developers and contributors", "text": "licences/aes-gcm.txt"},
+        {"name": "rusqlite", "version": "", "license": "MIT", "copyright": "Copyright (c) 2014 The rusqlite developers", "text": "licences/rusqlite.txt"},
+        {"name": "RustCrypto (ChaCha20-Poly1305, HMAC, PBKDF2, scrypt, SHA-1, SHA-2)", "version": "", "license": "MIT or Apache 2.0", "copyright": "Copyright The RustCrypto Project Developers", "text": "licences/aes-gcm.txt"},
+        {"name": "serde", "version": "", "license": "MIT or Apache 2.0", "copyright": "Copyright Erick Tryzelaar and serde contributors", "text": "licences/aes-gcm.txt"},
+        {"name": "subtle", "version": "", "license": "BSD 3-Clause", "copyright": "Copyright (c) 2016-2021 isis agora lovecruft", "text": "licences/curve25519-dalek.txt"},
+        {"name": "thiserror", "version": "", "license": "MIT or Apache 2.0", "copyright": "Copyright David Tolnay and thiserror contributors", "text": "licences/aes-gcm.txt"},
+        {"name": "unicode-normalization", "version": "", "license": "(MIT or Apache 2.0) and Unicode 3.0", "copyright": "Copyright The unicode-normalization developers", "text": "licences/aes-gcm.txt"},
+        {"name": "UniFFI", "version": "", "license": "MPL 2.0", "copyright": "Copyright Mozilla Foundation and the UniFFI contributors", "text": "licences/uniffi.txt"},
+        {"name": "uuid", "version": "", "license": "MIT or Apache 2.0", "copyright": "Copyright The uuid developers", "text": "licences/aes-gcm.txt"},
+        {"name": "x25519-dalek", "version": "", "license": "BSD 3-Clause", "copyright": "Copyright (c) 2017-2021 isis agora lovecruft and 2019-2021 DebugSteven", "text": "licences/x25519-dalek.txt"},
+        {"name": "zeroize", "version": "", "license": "MIT or Apache 2.0", "copyright": "Copyright The RustCrypto Project Developers", "text": "licences/aes-gcm.txt"}
+      ]
+    },
+    {
+      "id": "fonts",
+      "parts": [
+        {"name": "Inter", "version": "", "license": "OFL 1.1", "copyright": "Copyright 2016 The Inter Project Authors", "text": "licences/inter.txt"},
+        {"name": "JetBrains Mono", "version": "", "license": "OFL 1.1", "copyright": "Copyright 2020 The JetBrains Mono Project Authors", "text": "licences/jetbrains-mono.txt"}
+      ]
+    }
+  ]
+}

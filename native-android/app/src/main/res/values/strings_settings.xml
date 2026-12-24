@@ -258,4 +258,7 @@
     <string name="licences_title">Open-source licences</string>
     <string name="licences_group_app">App</string>
     <string name="licences_group_fonts">Fonts</string>
+    <string name="licences_unavailable">Couldn\'t load the licences.</string>
+    <string name="licences_empty">No open-source licences are listed.</string>
+    <string name="licences_back">Back</string>
 </resources>

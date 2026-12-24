@@ -1,19 +1,14 @@
 package io.beebeeb.drive.areas.settings
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -39,7 +34,6 @@ import io.beebeeb.drive.core.Services
 import io.beebeeb.kit.ABar
 import io.beebeeb.kit.AGroup
 import io.beebeeb.kit.Ak
-import io.beebeeb.kit.AkSize
 import io.beebeeb.kit.ARow
 import io.beebeeb.kit.AScreen
 import io.beebeeb.kit.rememberCopier
@@ -50,34 +44,7 @@ private const val CORE_URL = "https://github.com/beebeeb-io/core"
 private const val AUDITS_URL = "https://beebeeb.io/security"
 private const val SITE_URL = "https://beebeeb.io"
 
-/** One open-source part, with the licence it states. */
-private data class LicencePart(val name: String, val licence: String)
-
-private val LICENCE_GROUPS: List<Pair<String, List<LicencePart>>> = listOf(
-    "App" to listOf(
-        LicencePart("Jetpack Compose", "Apache 2.0"),
-        LicencePart("Jetpack Glance", "Apache 2.0"),
-        LicencePart("Kotlin", "Apache 2.0"),
-        LicencePart("OkHttp", "Apache 2.0"),
-        LicencePart("ZXing", "Apache 2.0"),
-    ),
-    "Encryption core" to listOf(
-        LicencePart("aes-gcm", "Apache 2.0 or MIT"),
-        LicencePart("argon2", "MIT or Apache 2.0"),
-        LicencePart("bip39", "CC0 1.0"),
-        LicencePart("curve25519-dalek", "BSD 3-Clause"),
-        LicencePart("opaque-ke", "Apache 2.0 or MIT"),
-        LicencePart("rusqlite", "MIT"),
-        LicencePart("UniFFI", "MPL 2.0"),
-        LicencePart("x25519-dalek", "BSD 3-Clause"),
-    ),
-    "Fonts" to listOf(
-        LicencePart("Inter", "OFL 1.1"),
-        LicencePart("JetBrains Mono", "OFL 1.1"),
-    ),
-)
-
-/** DA-0751: About Beebeeb, with the open-source licences (DA-0751b) and one licence text behind a row. */
+/** DA-0751: About Beebeeb, with the open-source licences (DA-0751b) behind one row. */
 @Composable
 fun AboutScreen(services: Services, router: Router) {
     val context = LocalContext.current
@@ -86,7 +53,6 @@ fun AboutScreen(services: Services, router: Router) {
     val copier = rememberCopier()
     val core by services.system.coreVersion.collectAsState()
     var licences by remember { mutableStateOf(false) }
-    var opened by remember { mutableStateOf<LicencePart?>(null) }
 
     val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
     val coreText = core ?: "--"
@@ -110,45 +76,8 @@ fun AboutScreen(services: Services, router: Router) {
         }
     }
 
-    val part = opened
-    BackHandler(enabled = part != null || licences) {
-        if (part != null) opened = null else licences = false
-    }
-
-    if (part != null) {
-        val body = remember(part) { licenceBody(context, part) }
-        AScreen(
-            modifier = Modifier.fillMaxSize(),
-            bar = { ABar(title = part.name, onBack = { opened = null }) },
-        ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = AkSize.gutter, vertical = 16.dp)) {
-                Text(part.licence, style = Ak.type.head, color = Ak.colors.ink)
-                Spacer(Modifier.height(12.dp))
-                SelectionContainer {
-                    Text(body, style = Ak.type.body, color = Ak.colors.ink2)
-                }
-            }
-        }
-    } else if (licences) {
-        AScreen(
-            modifier = Modifier.fillMaxSize(),
-            bar = { ABar(title = stringResource(R.string.licences_title), onBack = { licences = false }) },
-        ) {
-            LICENCE_GROUPS.forEachIndexed { index, (group, parts) ->
-                AGroup(title = licenceGroupTitle(group), first = index == 0) {
-                    parts.forEach { item ->
-                        item {
-                            ARow(
-                                title = item.name,
-                                sub = item.licence,
-                                onClick = { opened = item },
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(24.dp))
-        }
+    if (licences) {
+        LicensesScreen(onBack = { licences = false })
     } else {
         AScreen(
             modifier = Modifier.fillMaxSize(),
@@ -232,23 +161,4 @@ fun AboutScreen(services: Services, router: Router) {
             )
         }
     }
-}
-
-@Composable
-private fun licenceGroupTitle(group: String): String = when (group) {
-    "App" -> stringResource(R.string.licences_group_app)
-    "Encryption core" -> stringResource(R.string.about_core)
-    else -> stringResource(R.string.licences_group_fonts)
-}
-
-/**
- * The full text of one part's licence. The build puts one file per part in `assets/licences/<slug>.txt`;
- * until that file is there the licence name is shown.
- */
-private fun licenceBody(context: Context, part: LicencePart): String {
-    val slug = part.name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
-    val asset = runCatching {
-        context.assets.open("licences/$slug.txt").bufferedReader().use { it.readText() }
-    }.getOrNull()
-    return asset?.takeIf { it.isNotBlank() } ?: part.licence
 }
