@@ -470,12 +470,16 @@ class FileCore private constructor(internal val c: LiveContext) {
                 val files = c.client.files()
                 var marked = false
                 var cursor: String? = null
+                var pictures = 0
                 do {
-                    val page = files.listPage(folder, false, cursor, 500u)
+                    val page = files.listPage(folder, false, cursor, SERVER_PAGE)
                     try {
                         files.remember(h.store, page)
-                        marked = marked || page.records().any { it.shareCount > 0uL || it.managedBy != null }
-                        cursor = page.nextCursor()
+                        val rows = page.records()
+                        marked = marked || rows.any { it.shareCount > 0uL || it.managedBy != null }
+                        // Every picture brings its thumbnail along, so a folder full of photos is not read to its end for its marks.
+                        pictures += rows.count { it.hasThumbnail }
+                        cursor = if (pictures < MOST_PICTURES) page.nextCursor() else null
                     } finally {
                         page.close()
                     }
@@ -536,6 +540,12 @@ class FileCore private constructor(internal val c: LiveContext) {
                 page.close()
             }
         }
+    }
+
+    /** Returns once the first walk is over, for who counts what the local store has. */
+    suspend fun walked() {
+        snapshotJob?.takeIf { it.isActive }?.join()
+        snapshotError?.let { throw it }
     }
 
     /** A folder's rows from the local store. An empty one waits for the first walk. */
@@ -773,6 +783,10 @@ class FileCore private constructor(internal val c: LiveContext) {
 
     companion object {
         internal const val CATCH_UP_LIMIT: UShort = 500u
+
+        /** Rows in one answer of the server's own list. A photo's row holds its thumbnail, and core takes at most 16 MB in one answer. */
+        internal const val SERVER_PAGE: UShort = 50u
+        private const val MOST_PICTURES = 200
         private const val DOWNLOAD_LIMIT: ULong = 500UL shl 20
         private const val THUMB_LIMIT: ULong = 200UL shl 20
         internal const val PRODUCT = "mobile-android"

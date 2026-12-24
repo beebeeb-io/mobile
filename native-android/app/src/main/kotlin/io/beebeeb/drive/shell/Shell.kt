@@ -3,6 +3,7 @@ package io.beebeeb.drive.shell
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -13,6 +14,8 @@ import androidx.navigation.NavGraphBuilder
 import io.beebeeb.drive.R
 import io.beebeeb.drive.account.TrialEndHost
 import io.beebeeb.drive.core.AppTab
+import io.beebeeb.drive.core.LocalPageBack
+import io.beebeeb.drive.core.PageBack
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
@@ -81,10 +84,15 @@ fun DriveShell(
                 val body: @Composable () -> Unit = {
                     if (plan?.needsPlan == true) {
                         Box(Modifier.fillMaxSize()) {
-                            layers.NeedsPlan(account.email) {
-                                router.present(Route.Paywall)
+                            val open by router.presented.collectAsState()
+                            Box(Modifier.fillMaxSize().behind(open.isNotEmpty())) {
+                                layers.NeedsPlan(account.email) {
+                                    router.present(Route.Paywall)
+                                }
                             }
-                            PresentedHost(services, router, extraRoutes)
+                            CompositionLocalProvider(LocalPageBack provides PageBack(open.isNotEmpty()) { router.dismiss() }) {
+                                PresentedHost(services, router, extraRoutes)
+                            }
                         }
                     } else {
                         DriveTabs(services, router, Modifier.fillMaxSize(), extraRoutes)

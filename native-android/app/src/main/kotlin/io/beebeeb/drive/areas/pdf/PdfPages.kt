@@ -14,11 +14,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.core.composable
 import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
 import io.beebeeb.drive.kit.StatePage

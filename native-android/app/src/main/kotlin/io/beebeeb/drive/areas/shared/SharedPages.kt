@@ -1,11 +1,11 @@
 package io.beebeeb.drive.areas.shared
 
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.core.composable
 
 /** The screens of the Shared area: the tab, the requests, a received link and folder activity. */
 fun NavGraphBuilder.sharedPages(services: Services, router: Router) {

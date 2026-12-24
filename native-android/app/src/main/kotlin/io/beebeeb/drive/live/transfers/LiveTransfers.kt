@@ -13,6 +13,7 @@ import io.beebeeb.drive.core.UploadSource
 import io.beebeeb.drive.core.UploadState
 import io.beebeeb.drive.live.DriveErrors
 import io.beebeeb.drive.live.LiveContext
+import io.beebeeb.drive.live.backup.PhotoBackupWork
 import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.files.KindOf
 import io.beebeeb.drive.live.files.WaitingUploads
@@ -82,6 +83,8 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
     internal val moving = HashSet<Long>()
     internal val backed = LinkedHashSet<FileID>()
     private var backedAsked = 0L
+    @Volatile internal var lookedUp: FileID? = null
+    @Volatile internal var originals: Map<FileID, Long> = emptyMap()
 
     internal var loopJob: Job? = null
     internal var tickJob: Job? = null
@@ -140,14 +143,37 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
 
     /** Photos and videos of the camera backup: core names their original once it has marked them on its next pass. */
     private suspend fun backupThumbnails() {
-        val ids = synchronized(lock) { backed.toList() }
+        // Kept for later without a network, and on mobile data when the backup may use Wi-Fi only.
+        if (!network.online.value || (network.onMobileData.value && PhotoBackupWork.wifiOnly(c.app))) return
+        // Known once the backup is open: then the photos of an earlier run are looked up, once.
+        val roll = PreviewJob.ownDeviceFolder?.takeIf { it != lookedUp }
         val now = android.os.SystemClock.elapsedRealtime()
-        if (ids.isEmpty() || now - backedAsked < 30_000) return
-        backedAsked = now
-        val known = withContext(Dispatchers.IO) { PreviewJob.uploaded(c.app) }
-        for (id in ids) {
+        if (roll == null && synchronized(lock) { backed.isEmpty() }) return
+        if (roll != null || now - backedAsked > 30_000) {
+            backedAsked = now
+            originals = withContext(Dispatchers.IO) { PreviewJob.uploaded(c.app) }
+        }
+        val known = originals
+        if (roll != null) {
+            lookedUp = roll
+            val left = try {
+                unpictured(roll, known.keys)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            synchronized(lock) { backed.addAll(left) }
+        }
+        // A few at a time: the uploads that wait go in between.
+        var turn = 4
+        for (id in synchronized(lock) { backed.toList() }) {
             val media = known[id] ?: continue
-            synchronized(lock) { backed.remove(id) }
+            if (!synchronized(lock) { backed.remove(id) }) continue
+            if (turn-- == 0) {
+                synchronized(lock) { backed.add(id) }
+                return
+            }
             val uri = ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), media)
             val path = withContext(Dispatchers.IO) {
                 runCatching {
@@ -161,7 +187,29 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
+                // The connection went away in between: made when it is back.
+                if (!network.online.value) synchronized(lock) { backed.add(id) }
             }
+        }
+    }
+
+    /** Backed-up photos without small pictures: sent while no screen was open, or right before the app was stopped. */
+    private suspend fun unpictured(roll: FileID, known: Set<FileID>): List<FileID> {
+        if (known.isEmpty()) return emptyList()
+        val store = FileCore.of(c).handles().store
+        return c.core {
+            val out = ArrayList<FileID>()
+            var after: String? = null
+            do {
+                val page = c.client.files().photosPage(store, listOf(roll), null, null, after, 500u)
+                try {
+                    page.records().filter { !it.hasThumbnail && it.id in known }.mapTo(out) { it.id }
+                    after = page.nextCursor()
+                } finally {
+                    page.close()
+                }
+            } while (after != null)
+            out
         }
     }
 
@@ -231,12 +279,13 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
             if (u.id in owned) continue
             val show = u.state == "queued" || u.state == "running" || u.state == "paused" ||
                 (u.state == "failed" && latestFailed[u.fileId] == u.id)
-            if (!show) continue
-            val rowID = "core-${u.id}"
+            // Before the row is left out: one that is done has no row, and it is the one that still needs its small pictures.
             synchronized(lock) {
                 if (u.state == "queued" || u.state == "running") moving.add(u.id)
                 else if (u.state == "succeeded" && moving.remove(u.id)) backed.add(u.fileId)
             }
+            if (!show) continue
+            val rowID = "core-${u.id}"
             if (u.state != "failed") waitingRows[u.fileId] = rowID
             rows += rowOf(rowID, u.name, null, u, null)
         }

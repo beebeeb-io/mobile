@@ -255,6 +255,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
         }
         val item = c.core { service.item(documentId) } ?: throw FileNotFoundException("No such document")
         if (item.isFolder) throw FileNotFoundException("Is a directory")
+        if (ProviderBackups.isProtected(c, service, item.id)) throw FileNotFoundException("Read only")
         val file = ProviderWrites.tempFile(context, c, "edit")
         try {
             // The version that is being edited, fixed at opening: unknown counts as the first, so core refuses it over a newer one and both are kept.
@@ -319,6 +320,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             withContext(c.io) {
                 val service = ProviderHub.service(context, c)
                 val parent = ProviderContract.parentIdOf(parentDocumentId)
+                if (parent != null && ProviderBackups.isProtected(c, service, parent)) throw FileNotFoundException("Read only")
                 ProviderConflicts.check(c, service, parent, displayName, null)
                 val created = if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
                     c.core { service.createFolder(displayName, parent) }.id
@@ -405,6 +407,9 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
                 val target = ProviderContract.parentIdOf(targetParentDocumentId)
                 val pending = ProviderWrites.pending(documentId)
                 if (pending != null) {
+                    if (target != null && ProviderBackups.isProtected(c, ProviderHub.service(context, c), target)) {
+                        throw FileNotFoundException("Read only")
+                    }
                     ProviderConflicts.check(c, ProviderHub.service(context, c), target, pending.name, documentId)
                     ProviderWrites.movePending(documentId, target)
                     ProviderContract.notifyChildren(context, pending.parentId)
@@ -541,7 +546,10 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             flags = flags or DocumentsContract.Document.FLAG_SUPPORTS_THUMBNAIL
         }
         if (locked) {
-            val blocked = DocumentsContract.Document.FLAG_SUPPORTS_RENAME or
+            // A device's backup is written by that device's own backup alone, so another app is never offered to save here.
+            val blocked = DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE or
+                DocumentsContract.Document.FLAG_SUPPORTS_WRITE or
+                DocumentsContract.Document.FLAG_SUPPORTS_RENAME or
                 DocumentsContract.Document.FLAG_SUPPORTS_MOVE or
                 DocumentsContract.Document.FLAG_SUPPORTS_DELETE or
                 DocumentsContract.Document.FLAG_SUPPORTS_REMOVE

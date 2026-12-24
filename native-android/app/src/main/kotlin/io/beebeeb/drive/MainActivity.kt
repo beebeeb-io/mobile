@@ -11,12 +11,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
-import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import io.beebeeb.account.AccountState
 import io.beebeeb.drive.account.AccountPageRoute
 import io.beebeeb.drive.account.plansPages
 import io.beebeeb.drive.core.Route
+import io.beebeeb.drive.core.composable
 import io.beebeeb.drive.live.transfers.UploadNotifications
 import io.beebeeb.drive.provider.ProviderGate
 import io.beebeeb.drive.provider.ProviderSwitch

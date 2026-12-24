@@ -14,7 +14,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.DriveError
@@ -25,6 +24,7 @@ import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.ShareMember
+import io.beebeeb.drive.core.composable
 import io.beebeeb.drive.kit.formatSize
 import io.beebeeb.drive.kit.symbol
 import io.beebeeb.drive.kit.unlocking

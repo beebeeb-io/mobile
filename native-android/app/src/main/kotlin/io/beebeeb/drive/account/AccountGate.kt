@@ -160,7 +160,21 @@ class AccountGate(app: Application, private val router: Router) {
             combine(account.state, account.pendingPage) { state, page ->
                 if (state is AccountState.SignedIn) page else null
             }.collect { page ->
-                if (page != null) router.present(Route.Account(page))
+                if (page == null) return@collect
+                // An account page that is on the screen takes the link itself: what lies over it goes away, and it is never opened twice.
+                val layers = router.presented.value
+                // The page that asks for a plan stands instead of the tabs.
+                val tabs = DriveLive.plan.value?.needsPlan != true
+                val over = when (val open = layers.indexOfLast { (it.path.lastOrNull() ?: it.route) is Route.Account }) {
+                    -1 -> if (tabs && router.paths.value[router.tab.value]?.lastOrNull() is Route.Account) layers else null
+                    else -> layers.drop(open + 1)
+                }
+                if (over == null) {
+                    router.present(Route.Account(page))
+                } else {
+                    val stay = layers.size - over.size
+                    while (router.presented.value.size > stay) router.dismiss()
+                }
             }
         }
     }

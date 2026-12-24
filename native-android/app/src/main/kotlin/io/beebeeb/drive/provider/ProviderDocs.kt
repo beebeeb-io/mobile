@@ -8,8 +8,10 @@ import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.transfers.foldName
 import java.io.FileNotFoundException
 import java.util.concurrent.ConcurrentHashMap
+import uniffi.beebeeb_uniffi.FileData
 import uniffi.beebeeb_uniffi.FileProviderItemData
 import uniffi.beebeeb_uniffi.FileProviderServiceHandle
+import uniffi.beebeeb_uniffi.FileSortKind
 
 /** The provider's identity in the manifest and the document id of its single root. */
 internal object ProviderContract {
@@ -70,29 +72,44 @@ internal object ProviderConflicts {
     }
 }
 
-/** Items at or under the Backups root can't be renamed, moved or deleted from the picker. */
+/** Items at or under the Backups root can't be added to, changed, renamed, moved or deleted from the picker. */
 internal object ProviderBackups {
     private val cached = ConcurrentHashMap<String, Boolean>()
 
     suspend fun isProtected(c: LiveContext, service: FileProviderServiceHandle, id: String): Boolean {
-        cached[id]?.let { return it }
+        val path = ArrayList<String>()
         var at: String? = id
-        var top = id
-        val seen = HashSet<String>()
         while (at != null) {
-            val cur: String = at ?: break
-            if (!seen.add(cur)) break
-            val item = runCatching { c.core { service.item(cur) } }.getOrNull() ?: break
-            top = item.id
-            at = item.parentId
+            val cur: String = at
+            cached[cur]?.let { known ->
+                for (below in path) cached[below] = known
+                return known
+            }
+            if (cur in path) return true
+            path += cur
+            val item = runCatching { c.core { service.item(cur) } }.getOrNull()
+            // A folder another app has just made is not in the list on this phone yet: the server knows it.
+            // Unknown there too counts as protected, or a file is taken in that Backups refuses later. Not remembered: the next question asks again.
+            at = if (item != null) item.parentId else (runCatching { FileCore.of(c).current(cur) }.getOrNull() ?: return true).parentId
         }
-        val protected = runCatching {
-            val d = FileCore.of(c).current(top)
-            d.systemRole == "backups_root"
-        }.getOrDefault(false)
-        cached[id] = protected
-        if (top != id) cached[top] = protected
+        val top = path.last()
+        val row = runCatching { onPhone(c, top) }.getOrNull() ?: runCatching { FileCore.of(c).current(top) }.getOrNull() ?: return true
+        val protected = row.systemRole == "backups_root"
+        for (one in path) cached[one] = protected
         return protected
+    }
+
+    /** The top folder as the list on this phone has it: known without a network too. */
+    private suspend fun onPhone(c: LiveContext, top: String): FileData? {
+        val store = FileCore.of(c).handles().store
+        return c.core {
+            val page = c.client.files().childrenPage(store, null, FileSortKind.NAME, null, 500u)
+            try {
+                page.records().firstOrNull { it.id == top }
+            } finally {
+                page.close()
+            }
+        }
     }
 }
 

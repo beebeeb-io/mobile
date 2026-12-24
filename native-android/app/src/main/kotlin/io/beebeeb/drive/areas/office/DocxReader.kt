@@ -13,7 +13,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -69,7 +69,7 @@ internal fun DocxConverter(bytes: ByteArray, onDocx: (String?) -> Unit) {
     val tell by rememberUpdatedState(onDocx)
 
     AndroidView(
-        modifier = Modifier.size(1.dp),
+        modifier = Modifier.size(1.dp).clipToBounds(),
         factory = { ctx ->
             WebView(ctx).apply {
                 settings.javaScriptEnabled = true
@@ -102,6 +102,11 @@ internal fun DocxConverter(bytes: ByteArray, onDocx: (String?) -> Unit) {
                 if (page != null) loadDataWithBaseURL(null, page, "text/html", "utf-8", null)
             }.also { web = it }
         },
+        onRelease = { view ->
+            view.removeJavascriptInterface("DocxBridge")
+            view.stopLoading()
+            view.destroy()
+        },
     )
 
     LaunchedEffect(web, page) {
@@ -112,17 +117,6 @@ internal fun DocxConverter(bytes: ByteArray, onDocx: (String?) -> Unit) {
         }
         val result = withTimeoutOrNull(CONVERT_TIMEOUT_MS) { awaitDocx(view) }
         tell(result)
-    }
-
-    DisposableEffect(web) {
-        val view = web
-        onDispose {
-            if (view != null) {
-                view.removeJavascriptInterface("DocxBridge")
-                view.stopLoading()
-                view.destroy()
-            }
-        }
     }
 }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.beebeeb.drive.core.MailBackup as MailBackupModel
 import io.beebeeb.drive.live.LiveContext
+import io.beebeeb.drive.live.files.FileCore
 import java.time.Instant
 import org.json.JSONObject
 import uniffi.beebeeb_uniffi.BackupRootCandidate
@@ -21,7 +22,7 @@ internal object MailBackupFolders {
     private const val MANAGED_BY = "mail_backup"
     private const val PREFS = "drive_backup"
     private const val MAX_DEPTH = 6
-    private const val MAX_PAGES = 200
+    private const val MAX_PAGES = 2000
 
     suspend fun of(c: LiveContext): MailBackupModel? {
         val files = c.core { c.client.files() }
@@ -85,7 +86,7 @@ internal object MailBackupFolders {
         var cursor: String? = null
         var guard = 0
         while (guard++ < MAX_PAGES) {
-            val page = c.core { files.listPage(parentId, false, cursor, 500u) }
+            val page = c.core { files.listPage(parentId, false, cursor, FileCore.SERVER_PAGE) }
             val records: List<FileData>
             val next: String?
             try {

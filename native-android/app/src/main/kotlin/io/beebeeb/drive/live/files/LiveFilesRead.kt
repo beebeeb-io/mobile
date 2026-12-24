@@ -307,7 +307,7 @@ internal object KindOf {
             "xls", "xlsx", "ods", "csv" -> FileKind.Excel
             "ppt", "pptx", "odp" -> FileKind.Powerpoint
             "md", "markdown" -> FileKind.Markdown
-            "txt", "text" -> FileKind.Text
+            "txt", "text", "tsv", "log", "ini", "cfg", "conf" -> FileKind.Text
             "html", "htm" -> FileKind.Html
             "zip" -> FileKind.Zip
             "rar", "7z", "tar", "gz", "bz2", "xz" -> FileKind.Archive

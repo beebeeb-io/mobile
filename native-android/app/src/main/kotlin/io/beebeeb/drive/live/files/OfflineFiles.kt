@@ -568,7 +568,7 @@ internal class OfflineFiles(
             steps += 1
             var after: String? = null
             do {
-                val raw = core.page(local = false) { files, _ -> files.listPage(id, false, after, 500u) }
+                val raw = core.page(local = false) { files, _ -> files.listPage(id, false, after, FileCore.SERVER_PAGE) }
                 for (item in core.itemsOf(raw)) {
                     if (item.name == ".device.json") continue
                     if (item.isFolder) {

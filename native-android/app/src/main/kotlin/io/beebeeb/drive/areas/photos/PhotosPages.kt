@@ -3,11 +3,11 @@ package io.beebeeb.drive.areas.photos
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.core.composable
 import io.beebeeb.kit.ASheet
 
 /** The Photos tab and its Photo sources sheet. */

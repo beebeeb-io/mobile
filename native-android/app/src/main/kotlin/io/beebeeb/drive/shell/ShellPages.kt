@@ -12,7 +12,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import io.beebeeb.drive.R
 import io.beebeeb.drive.areas.add.addPages
@@ -40,6 +39,7 @@ import io.beebeeb.drive.areas.viewer.viewerPages
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.core.composable
 import io.beebeeb.drive.kit.FileDetailsSheet
 import io.beebeeb.drive.kit.FolderPickerSheet
 import io.beebeeb.drive.kit.LoadView

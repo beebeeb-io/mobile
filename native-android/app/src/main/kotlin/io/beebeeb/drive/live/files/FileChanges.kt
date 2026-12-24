@@ -254,7 +254,7 @@ internal class FileChanges(
 
     suspend fun trashed(after: String?): Page<FileItem> {
         if (after == null) trashChanged()
-        val raw = core.page(local = false) { files, _ -> files.listPage(null, true, after, PAGE) }
+        val raw = core.page(local = false) { files, _ -> files.listPage(null, true, after, FileCore.SERVER_PAGE) }
         return Page(dated(core.itemsOf(raw)), raw.next)
     }
 
@@ -266,7 +266,7 @@ internal class FileChanges(
         var bytes = 0L
         var cursor: String? = null
         do {
-            val raw = core.page(local = false) { files, _ -> files.listPage(null, true, cursor, 500u) }
+            val raw = core.page(local = false) { files, _ -> files.listPage(null, true, cursor, FileCore.SERVER_PAGE) }
             for (record in raw.records) {
                 count += 1
                 bytes += record.sizeBytes.toLong()
@@ -698,7 +698,6 @@ internal class FileChanges(
     }
 
     private companion object {
-        const val PAGE: UShort = 200u
         const val MAX_NAME = 120
         const val SUMMARY_TTL_MS = 60_000L
         const val EXPORT_TTL_MS = 60 * 60 * 1000L

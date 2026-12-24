@@ -154,7 +154,7 @@ internal class PhoneStorage(private val c: LiveContext) {
         var cursor: String? = null
         val seen = mutableSetOf<String>()
         while (true) {
-            val page = c.core { c.client.files().listPage(null, true, cursor, 500u.toUShort()) }
+            val page = c.core { c.client.files().listPage(null, true, cursor, FileCore.SERVER_PAGE) }
             for (record in c.core { page.records() }) {
                 if (!record.isFolder) total += record.sizeBytes.toLong()
             }

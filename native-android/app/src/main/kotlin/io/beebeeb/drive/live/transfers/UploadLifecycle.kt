@@ -133,6 +133,8 @@ internal suspend fun LiveTransfers.close() {
         moving.clear()
         backed.clear()
     }
+    lookedUp = null
+    originals = emptyMap()
     saves.clear()
     sentSaves.clear()
     shown.clear()

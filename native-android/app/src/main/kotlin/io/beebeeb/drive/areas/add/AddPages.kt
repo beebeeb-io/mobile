@@ -27,13 +27,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.SyncProblem
+import io.beebeeb.drive.core.composable
 import io.beebeeb.drive.kit.symbol
 import io.beebeeb.drive.kit.words
 import io.beebeeb.kit.AActions

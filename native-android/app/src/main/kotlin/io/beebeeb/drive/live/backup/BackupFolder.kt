@@ -7,6 +7,7 @@ import android.provider.Settings
 import java.io.File
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.live.LiveContext
+import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.files.SyncDevice
 import io.beebeeb.drive.live.photos.PreviewJob
 import kotlinx.coroutines.withContext
@@ -26,7 +27,7 @@ import uniffi.beebeeb_uniffi.backupRootName
 /** Finds or makes this device's `Backups/<device>/Camera Roll` folder, as the iPhone's BackupStore does. */
 internal object BackupFolder {
     private const val CAMERA_ROLL = "Camera Roll"
-    private const val MAX_PAGES = 200
+    private const val MAX_PAGES = 2000
 
     /** The Backups root: only the server can flag it, and core refuses a backup outside a flagged one. */
     internal suspend fun root(c: LiveContext, plan: BackupRootPlan): String = when (plan) {
@@ -130,7 +131,7 @@ internal object BackupFolder {
         var cursor: String? = null
         var guard = 0
         while (guard++ < MAX_PAGES) {
-            val page = c.core { files.listPage(parentId, false, cursor, 500u) }
+            val page = c.core { files.listPage(parentId, false, cursor, FileCore.SERVER_PAGE) }
             val records: List<FileData>
             val next: String?
             try {

@@ -98,6 +98,7 @@ internal fun viewerOf(item: FileItem): ViewerKind {
         "doc", "docx" -> ViewerKind.Word
         "ppt", "pptx" -> ViewerKind.Powerpoint
         "xls", "xlsx" -> ViewerKind.Excel
+        "csv", "tsv" -> ViewerKind.Text
         "zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz" -> ViewerKind.Archive
         else -> when (item.kind) {
             FileKind.Pdf -> ViewerKind.Pdf

@@ -1,11 +1,11 @@
 package io.beebeeb.drive.areas.viewer
 
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.core.composable
 
 fun NavGraphBuilder.viewerPages(services: Services, router: Router) {
     composable<Route.Preview> { entry ->

@@ -70,7 +70,7 @@ internal class CategoryLedger(app: Context, accountId: String, group: String) {
 /** Shared steps of contacts and calendar backup: folder, gate, upload, digest and status words. */
 internal object CategoryBackup {
     const val PREFS = "drive_category_backup"
-    private const val MAX_PAGES = 200
+    private const val MAX_PAGES = 2000
     private const val MAX_BYTES = 64 * 1024 * 1024
     private const val WAIT_MS = 180_000L
     private const val HEX = "0123456789abcdef"
@@ -174,7 +174,7 @@ internal object CategoryBackup {
         var cursor: String? = null
         var guard = 0
         while (guard++ < MAX_PAGES) {
-            val page = c.core { files.listPage(parentId, false, cursor, 500u) }
+            val page = c.core { files.listPage(parentId, false, cursor, FileCore.SERVER_PAGE) }
             val records: List<FileData>; val next: String?
             try { records = page.records(); next = page.nextCursor() } finally { page.close() }
             out += records; cursor = next

@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -53,6 +54,7 @@ import io.beebeeb.kit.AScreen
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
+import io.beebeeb.kit.LocalAScreenEnd
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -196,7 +198,8 @@ fun DocxScreen(
                         }
                         Text(
                             text = stringResource(R.string.office_docx_page, page + 1, count),
-                            modifier = Modifier.fillMaxWidth().background(c.tile).padding(vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().background(c.tile)
+                                .padding(top = 8.dp, bottom = 8.dp + LocalAScreenEnd.current),
                             style = Ak.type.cap,
                             color = c.ink2,
                             textAlign = TextAlign.Center,
@@ -254,7 +257,7 @@ private fun OfficeHtmlPaper(html: String, onGone: () -> Unit, modifier: Modifier
             .background(Color.White, shape),
     ) {
         AndroidView(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().clipToBounds(),
             factory = { ctx -> officeDisplayView(ctx, onGone).also { web[0] = it } },
             update = { view ->
                 view.settings.textZoom = (100 * fontScale).roundToInt().coerceIn(100, 300)

@@ -23,7 +23,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import io.beebeeb.account.AccountPage
 import io.beebeeb.account.backend.PlanState
 import io.beebeeb.drive.R
@@ -32,6 +31,7 @@ import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.UploadState
+import io.beebeeb.drive.core.composable
 import io.beebeeb.drive.kit.dayText
 import io.beebeeb.drive.kit.formatSize
 import io.beebeeb.drive.live.DriveLive

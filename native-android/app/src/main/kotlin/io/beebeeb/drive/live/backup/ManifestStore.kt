@@ -185,10 +185,16 @@ internal class ManifestStore(app: Context, private val accountId: String) : Back
         if (closed) throw SQLiteException("store closed")
         db?.let { if (it.isOpen) return it }
         val d = SQLiteDatabase.openOrCreateDatabase(file, null)
-        d.execSQL("PRAGMA busy_timeout = 5000")
-        d.execSQL(CREATE_ASSETS)
-        runCatching { d.execSQL("ALTER TABLE backup_assets ADD COLUMN uploaded_at INTEGER") }
-        d.execSQL(CREATE_PASS)
+        try {
+            // This one answers with a row, and execSQL refuses a statement that does.
+            d.rawQuery("PRAGMA busy_timeout = 5000", null).use { it.moveToFirst() }
+            d.execSQL(CREATE_ASSETS)
+            runCatching { d.execSQL("ALTER TABLE backup_assets ADD COLUMN uploaded_at INTEGER") }
+            d.execSQL(CREATE_PASS)
+        } catch (e: RuntimeException) {
+            d.close()
+            throw e
+        }
         db = d
         return d
     }

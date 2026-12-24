@@ -1,11 +1,11 @@
 package io.beebeeb.drive.areas.files
 
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.core.composable
 
 /** The Files tab's root (folder null) and every folder under it. */
 fun NavGraphBuilder.filesPages(services: Services, router: Router) {

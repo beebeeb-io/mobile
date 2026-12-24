@@ -1,5 +1,6 @@
 package io.beebeeb.drive.shell
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -11,6 +12,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -42,15 +45,21 @@ internal fun PresentedHost(
     val presented by router.presented.collectAsState()
     presented.forEach { layer ->
         key(layer.id) {
-            PresentedLayer(
-                presented = layer,
-                services = services,
-                router = router,
-                extraRoutes = extraRoutes,
-            )
+            // Takes every touch: an empty spot on a page would otherwise press what lies behind it.
+            Box(Modifier.fillMaxSize().pointerInput(Unit) {}.behind(layer != presented.last())) {
+                PresentedLayer(
+                    presented = layer,
+                    services = services,
+                    router = router,
+                    extraRoutes = extraRoutes,
+                )
+            }
         }
     }
 }
+
+/** Something lies over it: TalkBack does not read it. */
+internal fun Modifier.behind(covered: Boolean): Modifier = if (covered) clearAndSetSemantics {} else this
 
 /**
  * A NavHost for one tab. Router.paths is the stack; when the tab is shown again its saved routes

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -20,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.AppTab
+import io.beebeeb.drive.core.LocalPageBack
+import io.beebeeb.drive.core.PageBack
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
@@ -102,7 +105,7 @@ fun DriveTabs(
         activePath.any { it != rootRoute(tab) } ||
         tab != AppTab.Files
 
-    BackHandler(enabled = canGoBack) {
+    val goBack = {
         when {
             presented.isNotEmpty() -> router.dismiss()
             tab == AppTab.Search -> {
@@ -116,30 +119,33 @@ fun DriveTabs(
             else -> router.setTab(AppTab.Files)
         }
     }
+    BackHandler(enabled = canGoBack) { goBack() }
 
-    Box(modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                key(tab) {
-                    TabHost(
-                        tab = tab,
+    CompositionLocalProvider(LocalPageBack provides PageBack(canGoBack, goBack)) {
+        Box(modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().behind(presented.isNotEmpty())) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    key(tab) {
+                        TabHost(
+                            tab = tab,
+                            services = services,
+                            router = router,
+                            extraRoutes = extraRoutes,
+                        )
+                    }
+                }
+                if (showNav) {
+                    UploadBar(
                         services = services,
                         router = router,
-                        extraRoutes = extraRoutes,
+                        modifier = Modifier.padding(start = AkSize.gutter, end = AkSize.gutter, bottom = 8.dp),
                     )
+                    DriveNav(tab = tab, router = router)
                 }
             }
-            if (showNav) {
-                UploadBar(
-                    services = services,
-                    router = router,
-                    modifier = Modifier.padding(start = AkSize.gutter, end = AkSize.gutter, bottom = 8.dp),
-                )
-                DriveNav(tab = tab, router = router)
-            }
+            PresentedHost(services, router, extraRoutes)
+            GuideHost(services, router)
         }
-        PresentedHost(services, router, extraRoutes)
-        GuideHost(services, router)
     }
 }
 

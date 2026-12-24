@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,6 +71,7 @@ import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
 import io.beebeeb.kit.AkType
+import io.beebeeb.kit.LocalAScreenEnd
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -195,6 +198,7 @@ fun PdfScreen(
                 ),
             )
         },
+        scroll = null,
     ) {
         Column(Modifier.fillMaxSize().background(c.tile)) {
             NewerVersionBanner(version = newer, onShow = onShowNewer)
@@ -391,6 +395,7 @@ private fun ReadyPages(
                 scope.launch { listState.animateScrollToItem(target) }
             },
         )
+        Spacer(Modifier.fillMaxWidth().height(LocalAScreenEnd.current).background(if (count < 2) c.tile else c.surface))
     }
 }
 

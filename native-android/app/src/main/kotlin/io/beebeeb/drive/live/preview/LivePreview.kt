@@ -166,8 +166,12 @@ class LivePreview(private val c: LiveContext) : PreviewService {
 
     override suspend fun openOriginal(id: FileID): PreviewContent = open(id)
 
+    /** A table of plain text has the icon of a spreadsheet and opens as text. */
+    private fun openedAs(item: FileItem): FileKind =
+        if (item.kind == FileKind.Excel && item.name.endsWith(".csv", ignoreCase = true)) FileKind.Text else item.kind
+
     private suspend fun openItem(item: FileItem, data: FileData?): PreviewContent {
-        return when (item.kind) {
+        return when (openedAs(item)) {
             FileKind.Video, FileKind.Audio -> {
                 val d = data ?: core.get(item.id)
                 playing += item.id
@@ -195,7 +199,7 @@ class LivePreview(private val c: LiveContext) : PreviewService {
     private suspend fun openKept(kept: OfflineKept): PreviewContent {
         texts[kept.item.id] = kept.item
         val file = kept.open()
-        return when (kept.item.kind) {
+        return when (openedAs(kept.item)) {
             FileKind.Video, FileKind.Audio, FileKind.Pdf, FileKind.Word, FileKind.Excel, FileKind.Powerpoint ->
                 PreviewContent.File(file)
             FileKind.Image, FileKind.Raw, FileKind.Svg ->
