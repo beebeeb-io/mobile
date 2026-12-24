@@ -381,6 +381,7 @@ fun NameDialog(
             value = value, onValueChange = { value = it; failure = null },
             label = stringResource(R.string.actions_name), error = errorText, singleLine = true,
             imeAction = ImeAction.Done, onImeAction = submit, focusRequester = focus, selectAll = true,
+            selectTo = if (isFolder) null else initial.lastIndexOf('.').takeIf { it > 0 },
         )
         if (note != null) ANote(note, follows = true)
     }

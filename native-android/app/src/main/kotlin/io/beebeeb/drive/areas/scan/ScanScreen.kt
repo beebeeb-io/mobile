@@ -293,6 +293,7 @@ private fun ScanNameDialog(
                 onImeAction = submit,
                 focusRequester = focus,
                 selectAll = true,
+                selectTo = value.lastIndexOf('.').takeIf { it > 0 },
             )
         }
     }
