@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.R
+import io.beebeeb.drive.account.openPlans
 import io.beebeeb.drive.areas.setup.formatBytes
 import io.beebeeb.drive.areas.setup.setupMessage
 import io.beebeeb.drive.core.AppTab
@@ -260,6 +261,22 @@ fun StorageScreen(services: Services, router: Router) {
                                         onClick = if (target == PartTarget.None) null else {
                                             { go(target) }
                                         },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    // DA-0712: only for a trial and for Starter or Basic bought in Drive through Google Play. PlanInfo has no trial or
+                    // source yet, so the plans that can be in a trial and have the row are all that can be told apart here.
+                    val showPlans = p != null && p.name in setOf("Starter", "Basic", "Personal")
+                    if (showPlans) {
+                        item {
+                            AGroup {
+                                item {
+                                    ARow(
+                                        title = stringResource(R.string.storage_more_space),
+                                        value = stringResource(R.string.storage_see_plans),
+                                        onClick = { router.openPlans() },
                                     )
                                 }
                             }
