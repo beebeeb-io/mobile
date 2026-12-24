@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Trash (DA-0117, 0747, 0748, 0749, 0749b) -->
+    <string name="trash_title">Trash</string>
+    <string name="trash_empty_action">Empty</string>
+    <string name="trash_empty_title">Trash is empty</string>
+    <string name="trash_empty_text">Deleted files appear here for 30 days before they are permanently deleted.</string>
+    <plurals name="trash_items">
+        <item quantity="one">%1$s item</item>
+        <item quantity="other">%1$s items</item>
+    </plurals>
+    <string name="trash_bytes">%1$s, counts toward your storage</string>
+    <string name="trash_note">Items in Trash are deleted for good after 30 days.</string>
+    <string name="trash_sub">%1$s · From %2$s · %3$s</string>
+    <string name="trash_sub_no_date">%1$s · From %2$s</string>
+    <string name="trash_from_files">Files</string>
+    <string name="trash_restore">Restore</string>
+    <string name="trash_details">Details</string>
+    <string name="trash_delete_forever">Delete permanently</string>
+    <string name="trash_empty_dialog_title">Empty Trash?</string>
+    <string name="trash_delete_dialog_title">Delete permanently?</string>
+    <string name="trash_dialog_bold">%1$s and %2$s will be permanently deleted.</string>
+    <string name="trash_dialog_rest">They can\'t be restored by you or by Beebeeb, on any device.</string>
+    <string name="trash_code_label">Authenticator code</string>
+    <string name="trash_emptying">Emptying Trash. %1$d of %2$d items deleted for good. You can leave this screen; it carries on.</string>
+    <string name="trash_emptying_parts">Emptying Trash. %1$d of %2$d items deleted for good. You can leave this screen. It asks for your password every 500 items.</string>
+    <string name="trash_emptied">Trash emptied</string>
+    <string name="trash_could_not_empty">Couldn\'t empty Trash.</string>
+    <string name="trash_could_not_delete">Couldn\'t delete them. Check your connection.</string>
+    <string name="trash_restored">Restored</string>
+    <string name="trash_could_not_restore">Couldn\'t restore them. Check your connection.</string>
+    <string name="trash_could_not_load">Could not load</string>
+    <string name="trash_try_again">Try again</string>
+    <string name="trash_cancel">Cancel</string>
+</resources>

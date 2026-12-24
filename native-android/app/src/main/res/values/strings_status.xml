@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Banners, offline, first load and available offline (DA-0101 to 0105, 1107, 1108, 0118, 0120, 0121, 0715) -->
+    <string name="status_offline_title">You\'re offline</string>
+    <string name="status_offline_from">This list is from %1$s. Changes upload when you\'re back.</string>
+    <string name="status_offline_unknown">Changes upload when you\'re back.</string>
+    <string name="status_offline_today">today at %1$s</string>
+    <string name="status_offline_yesterday">yesterday at %1$s</string>
+    <string name="status_offline_day">%1$s at %2$s</string>
+    <plurals name="status_sync_title">
+        <item quantity="one">%1$s item can\'t sync</item>
+        <item quantity="other">%1$s items can\'t sync</item>
+    </plurals>
+    <string name="status_sync_text">Everything else is up to date.</string>
+    <string name="status_view">View</string>
+    <string name="status_full_title">Your storage is full</string>
+    <string name="status_full_text">New uploads and backups are paused. Your files are safe.</string>
+    <string name="status_storage_action">Storage</string>
+    <string name="status_almost_title">Your storage is almost full</string>
+    <string name="status_almost_text">%1$s of %2$s used.</string>
+    <string name="status_signed_out_title">Backup and sync have stopped</string>
+    <string name="status_signed_out_text">Enter your password to continue. Nothing has been lost.</string>
+    <string name="status_signed_out_text_files">Enter your password to continue. Beebeeb stays in Files while changes there wait to be uploaded.</string>
+    <string name="status_sign_in">Sign in</string>
+    <plurals name="status_backup_title">
+        <item quantity="one">%1$s item couldn\'t back up</item>
+        <item quantity="other">%1$s items couldn\'t back up</item>
+    </plurals>
+    <string name="status_backup_text">Everything else is backed up.</string>
+    <string name="status_read_more">Read more</string>
+
+    <string name="status_ready_title">Getting your files ready</string>
+    <string name="status_ready_text">Your file list is downloading and being decrypted on this phone. You can start using Beebeeb before it\'s finished.</string>
+    <string name="status_ready_of">%1$s of %2$s</string>
+    <string name="status_ready_less_minute">less than a minute</string>
+    <string name="status_ready_minutes">about %1$d min left</string>
+    <string name="status_ready_file_list">File list</string>
+    <string name="status_ready_in_progress">In progress</string>
+    <string name="status_ready_thumbnails">Thumbnails</string>
+    <string name="status_ready_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="status_ready_use_mobile_data">Use mobile data for thumbnails</string>
+
+    <string name="status_offline_screen_title">Available offline</string>
+    <string name="status_offline_empty_title">Nothing available offline</string>
+    <string name="status_offline_empty_before">Use the </string>
+    <string name="status_offline_empty_dots">three dots</string>
+    <string name="status_offline_empty_after"> menu on a file or folder to keep it on this phone.</string>
+    <string name="status_offline_empty_spoken">Use the three dots menu on a file or folder to keep it on this phone.</string>
+    <string name="status_offline_intro">These stay on this phone and open without a connection. They don\'t count toward your downloaded files limit.</string>
+    <plurals name="status_offline_up_to_date">
+        <item quantity="one">%1$s item up to date</item>
+        <item quantity="other">%1$s items up to date</item>
+    </plurals>
+    <string name="status_offline_downloading">%1$s downloading</string>
+    <string name="status_offline_could_not_download">%1$s couldn\'t download</string>
+    <string name="status_offline_sub_original">Original · %1$s</string>
+    <plurals name="status_offline_folder_items">
+        <item quantity="one">%1$s item · %2$s</item>
+        <item quantity="other">%1$s items · %2$s</item>
+    </plurals>
+    <string name="status_offline_remove">Remove from this phone</string>
+    <string name="status_offline_remove_all">Remove all from this phone</string>
+    <string name="status_offline_remove_all_title">Remove all from this phone?</string>
+    <string name="status_offline_remove_all_text">The copies on this phone are removed. Your files stay in Beebeeb.</string>
+    <string name="status_offline_remove_all_confirm">Remove all</string>
+    <string name="status_offline_cancel">Cancel</string>
+    <string name="status_offline_try_again">Try again</string>
+    <string name="status_offline_select_all">Select all</string>
+    <string name="status_offline_removed">Removed from this phone</string>
+    <string name="status_offline_could_not_remove">Couldn\'t remove it from this phone.</string>
+    <string name="status_offline_could_not_remove_all">Couldn\'t remove all of them from this phone.</string>
+    <string name="status_offline_could_not_load">Could not load</string>
+    <string name="status_offline_needs_title">Needs a connection</string>
+    <string name="status_offline_needs_text">%1$s isn\'t on this phone yet. Connect to open it.</string>
+</resources>
