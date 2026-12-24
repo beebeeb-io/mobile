@@ -121,5 +121,60 @@
         <activity
             android:name=".areas.save.SaveSignInActivity"
             android:exported="false" />
+
+        <!-- P52: home-screen widgets (DA-1001, DA-1001b, DA-1005 to DA-1011) and the backup notification (DA-1002 to DA-1004). -->
+        <!-- Where a tap on a widget or on the backup notification goes. No window: it sets the page and opens the app. -->
+        <activity
+            android:name=".widget.WidgetRouteActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- The small widget's page: Storage or Backup (DA-1001b). The launcher starts it when the widget is placed or placed again. -->
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_choose"
+            android:theme="@style/Theme.Drive">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- The two widgets in Android's list: small 2 by 2 (Storage or Backup) and medium 4 by 2 (both). -->
+        <receiver
+            android:name=".widget.SmallWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_small_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_small_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MediumWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_medium_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_medium_info" />
+        </receiver>
+
+        <!-- Pause and Resume on the backup notification (DA-1004). Only this app sends these broadcasts. -->
+        <receiver
+            android:name=".live.backup.BackupActionReceiver"
+            android:exported="false" />
+
+        <!-- Starts the widget and notification sync with the app's process, also when a broadcast wakes it. -->
+        <provider
+            android:name=".widget.WidgetInitProvider"
+            android:authorities="${applicationId}.widgetinit"
+            android:exported="false" />
     </application>
 </manifest>
