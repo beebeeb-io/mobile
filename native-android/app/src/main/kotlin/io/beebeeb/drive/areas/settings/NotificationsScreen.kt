@@ -191,33 +191,6 @@ fun NotificationsScreen(services: Services, router: Router) {
                     onChange = { want -> save(settings.copy(backupComplete = want), askFirst = false) },
                 )
             }
-            item {
-                NotifySwitch(
-                    title = stringResource(R.string.notify_backup_attention),
-                    sub = stringResource(R.string.notify_backup_attention_sub),
-                    checked = androidOn && settings.needsAttention,
-                    enabled = enabled,
-                    onChange = { want -> save(settings.copy(needsAttention = want), askFirst = false) },
-                )
-            }
-            item {
-                NotifySwitch(
-                    title = stringResource(R.string.notify_daily),
-                    sub = stringResource(R.string.notify_daily_sub),
-                    checked = androidOn && settings.dailySummary,
-                    enabled = enabled,
-                    onChange = { want -> save(settings.copy(dailySummary = want), askFirst = false) },
-                )
-            }
-            item {
-                NotifySwitch(
-                    title = stringResource(R.string.notify_weekly),
-                    sub = stringResource(R.string.notify_weekly_sub),
-                    checked = androidOn && settings.weeklyCheckIn,
-                    enabled = enabled,
-                    onChange = { want -> save(settings.copy(weeklyCheckIn = want), askFirst = false) },
-                )
-            }
         }
     }
 }

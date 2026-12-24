@@ -94,11 +94,11 @@ internal data class ServerPrefs(
         fun parse(body: JSONObject): ServerPrefs {
             val source = body.optJSONObject("preferences") ?: body
             return ServerPrefs(
-                fileUpdated = source.optBoolean("fileUpdated", false),
-                shareReceived = source.optBoolean("shareReceived", true),
-                storageWarning = source.optBoolean("storageWarning", true),
-                newDeviceLogin = source.optBoolean("newDeviceLogin", true),
-                backupComplete = source.optBoolean("backupComplete", false),
+                fileUpdated = source.optBoolean("file_updated", false),
+                shareReceived = source.optBoolean("share_received", true),
+                storageWarning = source.optBoolean("storage_warning", true),
+                newDeviceLogin = source.optBoolean("new_device_login", true),
+                backupComplete = source.optBoolean("backup_complete", false),
             )
         }
     }
@@ -200,6 +200,13 @@ internal object SettingsCodec {
         "light" -> PhotoLoading.DataSaver
         "smooth" -> PhotoLoading.Smooth
         else -> PhotoLoading.Balanced
+    }
+
+    /** What downloads may take on this phone: the chosen limit, else the one that goes with how photos load. */
+    fun downloadLimitOf(prefs: Preferences): Long = prefs[Keys.downloadLimit] ?: when (photoLoadingOf(prefs[Keys.photoLoading])) {
+        PhotoLoading.DataSaver -> 150L shl 20
+        PhotoLoading.Balanced -> 500L shl 20
+        PhotoLoading.Smooth -> 1500L shl 20
     }
 
     fun parseSearches(raw: String?): List<String> {

@@ -68,10 +68,12 @@ class LiveSettings internal constructor(
     override val viewMode: StateFlow<ViewMode> =
         stored.map { if (it[Keys.viewMode] == "grid") ViewMode.Grid else ViewMode.List }
             .stateIn(scope, SharingStarted.Eagerly, ViewMode.List)
+    // The lock itself is the kit's; this only shows what it says.
     override val lockOn: StateFlow<Boolean> =
-        stored.map { it[Keys.lockOn] ?: true }.stateIn(scope, SharingStarted.Eagerly, true)
+        c.account.lock.settings.map { it.on }.stateIn(scope, SharingStarted.Eagerly, c.account.lock.settings.value.on)
     override val lockDelay: StateFlow<Int> =
-        stored.map { it[Keys.lockDelay] ?: 300 }.stateIn(scope, SharingStarted.Eagerly, 300)
+        c.account.lock.settings.map { it.after.delay.inWholeSeconds.toInt() }
+            .stateIn(scope, SharingStarted.Eagerly, c.account.lock.settings.value.after.delay.inWholeSeconds.toInt())
     override val photoLoading: StateFlow<PhotoLoading> =
         stored.map { SettingsCodec.photoLoadingOf(it[Keys.photoLoading]) }.stateIn(scope, SharingStarted.Eagerly, PhotoLoading.Balanced)
     override val photoColumns: StateFlow<Int> =
@@ -194,11 +196,11 @@ class LiveSettings internal constructor(
                 prefs[Keys.noticeNeedsAttention] = new.needsAttention
             }
             val fields = JSONObject()
-            if (old.fileUpdated != new.fileUpdated) fields.put("fileUpdated", new.fileUpdated)
-            if (old.shareReceived != new.shareReceived) fields.put("shareReceived", new.shareReceived)
-            if (old.storageWarning != new.storageWarning) fields.put("storageWarning", new.storageWarning)
-            if (old.newDeviceLogin != new.newDeviceLogin) fields.put("newDeviceLogin", new.newDeviceLogin)
-            if (old.backupComplete != new.backupComplete) fields.put("backupComplete", new.backupComplete)
+            if (old.fileUpdated != new.fileUpdated) fields.put("file_updated", new.fileUpdated)
+            if (old.shareReceived != new.shareReceived) fields.put("share_received", new.shareReceived)
+            if (old.storageWarning != new.storageWarning) fields.put("storage_warning", new.storageWarning)
+            if (old.newDeviceLogin != new.newDeviceLogin) fields.put("new_device_login", new.newDeviceLogin)
+            if (old.backupComplete != new.backupComplete) fields.put("backup_complete", new.backupComplete)
             if (fields.length() > 0) serverPrefs.value = api.save(fields)
             if (old.push && !new.push) unregisterStoredDevices(c, store)
         } catch (e: CancellationException) {
@@ -237,12 +239,7 @@ class LiveSettings internal constructor(
 
     override suspend fun downloadLimit(): DownloadLimit {
         val prefs = currentPreferences()
-        val defaultLimit = when (SettingsCodec.photoLoadingOf(prefs[Keys.photoLoading])) {
-            PhotoLoading.DataSaver -> 150L shl 20
-            PhotoLoading.Balanced -> 500L shl 20
-            PhotoLoading.Smooth -> 1500L shl 20
-        }
-        val limit = prefs[Keys.downloadLimit] ?: defaultLimit
+        val limit = SettingsCodec.downloadLimitOf(prefs)
         val free = FreeSpace.on(c.app.filesDir) ?: 0L
         val top = maxOf(limit, free / 2, 5L shl 30)
         return DownloadLimit(limit = limit, range = (150L shl 20)..top, used = storage.downloadedBytes())

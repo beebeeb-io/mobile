@@ -4,6 +4,7 @@ import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.SpeedResult
 import io.beebeeb.drive.core.SpeedResult.Phase
 import io.beebeeb.drive.core.SpeedSummary
+import io.beebeeb.drive.live.DriveErrors
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.toDriveError
 import kotlinx.coroutines.CancellationException
@@ -14,10 +15,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import uniffi.beebeeb_uniffi.AuthHttpRequest
+import java.io.IOException
 import java.security.SecureRandom
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -50,7 +56,7 @@ internal class SpeedTest(
             for ((index, sample) in samples.withIndex()) {
                 currentCoroutineContext().ensureActive()
                 if (sample.first == 20_000_000 && download < 25_000_000.0 / 8.0) break
-                val (seconds, _) = timed(AuthHttpRequest("GET", "/api/v1/speedtest?size=${sample.first}", null, true, null))
+                val seconds = transfer(sample.first, upload = false)
                 download = sample.first / max(seconds, 0.001)
                 emit(
                     SpeedResult(
@@ -63,11 +69,11 @@ internal class SpeedTest(
             }
 
             var upload: Double? = null
-            if (includeUpload && !onMobile) {
+            if (includeUpload) {
                 for ((index, sample) in samples.withIndex()) {
                     currentCoroutineContext().ensureActive()
-                    val body = "0".repeat(sample.first)
-                    val (seconds, _) = timed(AuthHttpRequest("POST", "/api/v1/speedtest", body, true, null))
+                    if (sample.first == 20_000_000 && (upload ?: 0.0) < 25_000_000.0 / 8.0) break
+                    val seconds = transfer(sample.first, upload = true)
                     upload = sample.first / max(seconds, 0.001)
                     emit(
                         SpeedResult(
@@ -109,6 +115,33 @@ internal class SpeedTest(
             emit(SpeedResult(Phase.Connecting, error = "The test stopped before it finished."))
         }
     }.flowOn(Dispatchers.IO)
+
+    /** One sample as raw bytes: core's door takes only small JSON. The token lives in this call only. */
+    private suspend fun transfer(bytes: Int, upload: Boolean): Double = withContext(Dispatchers.IO) {
+        val session = withContext(c.io) { c.account.session() }
+            ?: throw DriveError(DriveError.Kind.Locked, "Unlock Beebeeb first.", "locked")
+        try {
+            val url = c.apiBase.trimEnd('/') + "/api/v1/speedtest" + if (upload) "" else "?size=$bytes"
+            val request = Request.Builder().url(url)
+                .header("Authorization", "Bearer ${session.token}")
+                .header("X-Beebeeb-Expected-User", session.userId)
+                .apply { if (upload) post(ByteArray(bytes).toRequestBody("application/octet-stream".toMediaType())) }
+                .build()
+            val started = System.nanoTime()
+            try {
+                client.newCall(request).execute().use { answer ->
+                    if (!answer.isSuccessful) throw TestRejected()
+                    val buffer = ByteArray(64 * 1024)
+                    answer.body.byteStream().use { input -> while (input.read(buffer) >= 0) ensureActive() }
+                }
+            } catch (_: IOException) {
+                throw DriveErrors.offline
+            }
+            (System.nanoTime() - started) / 1_000_000_000.0
+        } finally {
+            runCatching { session.masterKey.close() }
+        }
+    }
 
     private suspend fun timed(request: AuthHttpRequest): Pair<Double, Int> {
         val started = System.nanoTime()
@@ -162,5 +195,13 @@ internal class SpeedTest(
         var total = 0.0
         for (i in 1 until pings.size) total += abs(pings[i] - pings[i - 1])
         return total / (pings.size - 1)
+    }
+
+    private companion object {
+        val client: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(30, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS)
+                .build()
+        }
     }
 }

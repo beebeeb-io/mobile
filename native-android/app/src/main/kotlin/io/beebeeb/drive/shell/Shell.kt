@@ -3,14 +3,20 @@ package io.beebeeb.drive.shell
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraphBuilder
+import io.beebeeb.drive.R
+import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.kit.ADialog
+import io.beebeeb.kit.ADialogAction
 
 /** What the account layer is showing outside the tabs. */
 sealed interface ShellAccount {
@@ -55,6 +61,16 @@ fun DriveShell(
 ) {
     val plan by services.plan.collectAsState()
     val overTabs = layers.account is ShellAccount.SignedIn && !layers.locked && plan?.needsPlan != true
+    val left by router.leftBehind.collectAsState()
+    // Signed out: the next account starts clean. What stayed behind (router.leftBehind) is still told.
+    LaunchedEffect(layers.account) {
+        if (layers.account == ShellAccount.FirstStart) {
+            router.clearPresented()
+            router.clearPaths()
+            router.setTab(AppTab.Files)
+            router.setMessage(null)
+        }
+    }
 
     Box(modifier.fillMaxSize()) {
         when (val account = layers.account) {
@@ -73,11 +89,8 @@ fun DriveShell(
                         DriveTabs(services, router, Modifier.fillMaxSize(), extraRoutes)
                     }
                 }
-                if (layers.locked) {
-                    layers.Lock { body() }
-                } else {
-                    body()
-                }
+                // Always around the content: it covers the window while the app is away and keeps the pages' state through a lock.
+                layers.Lock { body() }
             }
         }
         MessageHost(
@@ -85,5 +98,15 @@ fun DriveShell(
             overTabs = overTabs,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+        if (left.isNotEmpty()) {
+            ADialog(
+                title = stringResource(R.string.shell_left_behind_title),
+                onDismiss = { router.setLeftBehind(emptyList()) },
+                actions = listOf(
+                    ADialogAction(label = stringResource(R.string.actions_ok), onClick = { router.setLeftBehind(emptyList()) }),
+                ),
+                text = left.distinct().joinToString("\n"),
+            )
+        }
     }
 }

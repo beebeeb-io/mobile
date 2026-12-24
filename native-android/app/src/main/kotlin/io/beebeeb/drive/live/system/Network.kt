@@ -11,6 +11,7 @@ import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.StorageLocation
 import io.beebeeb.drive.core.UsageSlice
 import io.beebeeb.drive.live.DriveLive
+import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.LiveContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,10 +79,10 @@ internal class PhoneStorage(private val c: LiveContext) {
     private fun cacheDirs(uid: String): Map<CacheKind, File> {
         val cache = c.cacheDir(uid)
         return linkedMapOf(
-            CacheKind.Thumbnails to File(cache, "thumbnails"),
-            CacheKind.Previews to File(cache, "previews"),
-            CacheKind.Offline to File(cache, "offline"),
-            CacheKind.Temporary to File(cache, "downloads"),
+            CacheKind.Thumbnails to File(cache, "thumbs"),
+            CacheKind.Previews to File(cache, "photo-previews-v1"),
+            CacheKind.Offline to c.dir("offline", uid),
+            CacheKind.Temporary to File(cache, "core"),
         )
     }
 
@@ -90,12 +91,21 @@ internal class PhoneStorage(private val c: LiveContext) {
         cacheDirs(uid).map { (kind, dir) -> CacheUse(kind, sizeOf(dir)) }
     }
 
+    /** Core's own caches are emptied by core, so its index stays right. */
     suspend fun clear(kind: CacheKind) {
         val uid = c.userId ?: return
-        withContext(Dispatchers.IO) {
-            val dir = cacheDirs(uid).getValue(kind)
-            if (dir.exists() && !deleteChildren(dir)) {
-                throw DriveError(DriveError.Kind.Other, "Couldn't clear everything on this phone.", "cache_clear")
+        when (kind) {
+            CacheKind.Temporary -> { val h = FileCore.of(c).handles(); c.core { h.downloads.clearCache() } }
+            CacheKind.Thumbnails -> { val h = FileCore.of(c).handles(); c.core { h.thumbnails?.clear() }; Unit }
+            CacheKind.Offline -> {
+                val files = DriveLive.services.files
+                for (item in files.offlineItems()) files.setOffline(item.id, false)
+            }
+            CacheKind.Previews -> withContext(Dispatchers.IO) {
+                val dir = cacheDirs(uid).getValue(kind)
+                if (dir.exists() && !deleteChildren(dir)) {
+                    throw DriveError(DriveError.Kind.Other, "Couldn't clear everything on this phone.", "cache_clear")
+                }
             }
         }
     }
@@ -105,13 +115,25 @@ internal class PhoneStorage(private val c: LiveContext) {
     }
 
     suspend fun usage(): List<UsageSlice> {
-        val used = DriveLive.plan.value?.used ?: 0L
-        val trash = trashedBytes()
-        val slices = mutableListOf<UsageSlice>()
-        val other = (used - trash).coerceAtLeast(0L)
-        if (other > 0) slices.add(UsageSlice("Other storage", other))
-        if (trash > 0) slices.add(UsageSlice("Trash", trash))
-        return slices
+        val store = c.openStore()
+        val trashed = trashedBytes()
+        val (used, kinds) = c.core {
+            val files = c.client.files()
+            files.storageUsage().usedBytes to files.storageByKind(store)
+        }
+        val photos = (kinds.photos.bytes + kinds.videos.bytes).toLong()
+        val documents = (kinds.documents.bytes + kinds.other.bytes).toLong()
+        val backups = kinds.backups.bytes.toLong()
+        // What the account uses and no kind explains: Trash first, then the rest.
+        val rest = (used - photos - documents - backups).coerceAtLeast(0L)
+        val trash = minOf(trashed, rest)
+        return listOf(
+            UsageSlice("Photos", photos),
+            UsageSlice("Files", documents),
+            UsageSlice("Backups", backups),
+            UsageSlice("Trash", trash),
+            UsageSlice("Other storage", rest - trash),
+        ).filter { it.bytes > 0 }
     }
 
     private suspend fun trashedBytes(): Long {
@@ -141,9 +163,8 @@ internal class PhoneStorage(private val c: LiveContext) {
 
     private fun parseLocations(body: JSONObject): List<StorageLocation> {
         val choices = body.optJSONArray("choices") ?: body.optJSONArray("regions") ?: JSONArray()
-        val preferred = body.optString("preferredRegion").takeIf { it.isNotEmpty() }
-            ?: body.optString("selectedRegion").takeIf { it.isNotEmpty() }
-        val strict = body.optBoolean("regionStrict", false)
+        val preferred = if (body.isNull("preferred_region")) null else body.optString("preferred_region").takeIf { it.isNotEmpty() }
+        val strict = body.optBoolean("region_strict", false)
         val out = mutableListOf<StorageLocation>()
         for (i in 0 until choices.length()) {
             val row = choices.optJSONObject(i) ?: continue
@@ -154,7 +175,7 @@ internal class PhoneStorage(private val c: LiveContext) {
             val name = row.optString("name").takeIf { it.isNotEmpty() } ?: id
             val status = row.optString("status")
             val selectable = if (row.has("selectable")) row.optBoolean("selectable", true) else true
-            val isDefault = row.optBoolean("isDefault", false)
+            val isDefault = row.optBoolean("is_default", false)
             val selected = if (preferred != null) id == preferred else isDefault
             out.add(
                 StorageLocation(

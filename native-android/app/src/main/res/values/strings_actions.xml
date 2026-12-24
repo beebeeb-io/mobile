@@ -34,6 +34,7 @@
     <string name="actions_protected_text">%1$s keeps its files here, so they can\'t be moved, renamed or deleted. Turn it on or off in Settings.</string>
     <string name="actions_open_settings">Open Settings</string>
     <string name="actions_ok">OK</string>
+    <string name="shell_left_behind_title">Not everything was removed</string>
 
     <!-- Rename and new folder (DA-0410, DA-0410b, DA-0417) -->
     <string name="actions_save">Save</string>

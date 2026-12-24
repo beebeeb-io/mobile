@@ -21,6 +21,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import io.beebeeb.drive.BuildConfig
 import io.beebeeb.drive.core.Announcement
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FilesAppStatus
@@ -39,6 +40,7 @@ import io.beebeeb.drive.provider.ProviderWrites
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -86,7 +88,7 @@ class LiveSystem internal constructor(
     override val filesLocationOff: StateFlow<Boolean> = MutableStateFlow(false)
     private val _filesAsked = MutableStateFlow(false)
     override val filesAsked: StateFlow<Boolean> = _filesAsked
-    override val coreVersion: StateFlow<String?> = MutableStateFlow(null)
+    override val coreVersion: StateFlow<String?> = MutableStateFlow(BuildConfig.CORE_REV.takeIf { it.isNotBlank() })
 
     @Volatile private var currentActivity: WeakReference<ComponentActivity>? = null
     private val activityCallbacks = object : Application.ActivityLifecycleCallbacks {
@@ -145,7 +147,11 @@ class LiveSystem internal constructor(
         _filesLocation.value = on
     }
 
-    override suspend fun pickMorePhotos() { throw DriveError.notAvailable }
+    /** On Android 14 and later asking again opens Android's own picker for the selected photos. */
+    override suspend fun pickMorePhotos() {
+        val activity = currentActivity?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+        if (Build.VERSION.SDK_INT >= 34 && activity != null) requestAll(activity, photoPermissions()) else openAppDetails()
+    }
 
     /** True once after the Files app asked for an unlock or sign-in; the answer is only useful while Files is on. */
     override fun takeFilesUnlockRequest(): Boolean {
@@ -187,10 +193,46 @@ class LiveSystem internal constructor(
         return if (wasAsked(permission)) PermissionState.Denied else PermissionState.NotAsked
     }
 
+    /** All that a backup of photos and videos needs, asked in one question: also the place in a photo, which Android strips otherwise. */
+    private fun photoPermissions(): Array<String> = buildList {
+        if (Build.VERSION.SDK_INT >= 33) {
+            add(Manifest.permission.READ_MEDIA_IMAGES)
+            add(Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            add(Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+        if (Build.VERSION.SDK_INT >= 34) add(READ_SELECTED_PHOTOS)
+        if (Build.VERSION.SDK_INT >= 29) add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+    }.toTypedArray()
+
+    private suspend fun requestAll(activity: ComponentActivity, permissions: Array<String>): Map<String, Boolean> =
+        suspendCancellableCoroutine { continuation ->
+            val launcher = activity.activityResultRegistry.register(
+                "beebeeb.permission.${UUID.randomUUID()}", ActivityResultContracts.RequestMultiplePermissions(),
+            ) { answer -> if (continuation.isActive) continuation.resume(answer) }
+            try {
+                launcher.launch(permissions)
+            } catch (_: IllegalStateException) {
+                if (continuation.isActive) continuation.resume(emptyMap())
+            }
+        }
+
     override suspend fun ask(permission: Permission): PermissionState {
         val state = permission(permission)
-        if (state.allows) return state
-        if (permission == Permission.Notifications && !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+        if (state.allows) {
+            // Photos allowed earlier without videos or without the place: ask for the rest once more.
+            if (permission == Permission.Photos && state == PermissionState.Granted &&
+                photoPermissions().any { it != READ_SELECTED_PHOTOS && !granted(it) }
+            ) {
+                currentActivity?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }?.let { requestAll(it, photoPermissions()) }
+            }
+            return permission(permission)
+        }
+        // Before the permission is given Android always says 'off': only then its own question must come first.
+        if (permission == Permission.Notifications &&
+            (Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)) &&
+            !NotificationManagerCompat.from(context).areNotificationsEnabled()
+        ) {
             openNotificationSettings()
             return permission(permission)
         }
@@ -209,7 +251,8 @@ class LiveSystem internal constructor(
             return permission(permission)
         }
         markAsked(permission)
-        val grantedNow = requestFromUser(activity, perm)
+        val grantedNow = if (permission == Permission.Photos) requestAll(activity, photoPermissions())[perm] == true
+            else requestFromUser(activity, perm)
         val after = permission(permission)
         if (!grantedNow && !after.allows && !activity.shouldShowRequestPermissionRationale(perm)) {
             openSettingsFor(permission)
@@ -314,22 +357,25 @@ class LiveSystem internal constructor(
 
     // Secret on the clipboard
 
+    private var clipJob: Job? = null
+
     override fun copySecret(text: String) {
         val manager = context.getSystemService(ClipboardManager::class.java) ?: return
+        val mark = UUID.randomUUID().toString()
         val clip = ClipData.newPlainText("Beebeeb", text)
-        if (Build.VERSION.SDK_INT >= 33) {
-            clip.description.extras = PersistableBundle().apply {
-                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
-            }
+        clip.description.extras = PersistableBundle().apply {
+            putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            putString("io.beebeeb.drive.copy", mark)
         }
         manager.setPrimaryClip(clip)
-        scope.launch {
+        // Whatever was waiting to be cleared has just been replaced.
+        clipJob?.cancel()
+        clipJob = scope.launch {
             delay(60_000)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val current = manager.primaryClip
-                val same = (current?.itemCount ?: 0) > 0 && current!!.getItemAt(0).text?.toString() == text
-                if (same) manager.clearPrimaryClip()
-            }
+            // Android gives no description to an app that is not in front: then clearing something else is better than leaving a link with its key.
+            val description = runCatching { manager.primaryClipDescription }.getOrNull()
+            if (description != null && description.extras?.getString("io.beebeeb.drive.copy") != mark) return@launch
+            runCatching { manager.clearPrimaryClip() }
         }
     }
 

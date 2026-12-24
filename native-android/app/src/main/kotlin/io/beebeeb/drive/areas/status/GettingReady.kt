@@ -16,7 +16,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,25 +29,17 @@ import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.kit.countText
-import io.beebeeb.kit.AActions
 import io.beebeeb.kit.ABar
-import io.beebeeb.kit.ABtn
-import io.beebeeb.kit.ABtnKind
-import io.beebeeb.kit.ABtnSize
 import io.beebeeb.kit.AList
 import io.beebeeb.kit.AProgress
 import io.beebeeb.kit.ARow
 import io.beebeeb.kit.AScreen
 import io.beebeeb.kit.Ak
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
 /** DA-1107: the first load as a full screen, with the round X and no navigation bar. */
 @Composable
 fun GettingReadyScreen(services: Services, router: Router, modifier: Modifier = Modifier) {
     val first by services.files.firstLoad.collectAsState()
-    val scope = rememberCoroutineScope()
-    var asked by remember { mutableStateOf(false) }
     var had by remember { mutableStateOf(first != null) }
     val load = first
 
@@ -66,28 +57,6 @@ fun GettingReadyScreen(services: Services, router: Router, modifier: Modifier = 
         modifier = modifier,
         scroll = null,
         bar = { ABar(onClose = { router.dismiss() }) },
-        bottom = {
-            AActions {
-                ABtn(
-                    label = stringResource(R.string.status_ready_use_mobile_data),
-                    onClick = {
-                        asked = true
-                        scope.launch {
-                            try {
-                                services.settings.startThumbnailJob()
-                            } catch (c: CancellationException) {
-                                throw c
-                            } catch (_: Throwable) {
-                                asked = false
-                            }
-                        }
-                    },
-                    kind = ABtnKind.Text,
-                    size = ABtnSize.Medium,
-                    enabled = !asked,
-                )
-            }
-        },
     ) {
         Column(
             Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
@@ -131,7 +100,7 @@ private fun ReadyProgress(load: FirstLoad?, top: Dp) {
         (load.done.toFloat() / load.total.toFloat()).coerceIn(0f, 1f)
     }
     AProgress(Modifier.padding(top = top), value = value)
-    if (load == null) return
+    if (load == null || load.total <= 0) return
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,

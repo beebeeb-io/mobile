@@ -33,6 +33,7 @@ android {
         buildConfigField("String", "API_ORIGIN", "\"https://api.beebeeb.io\"")
         // Where signing in begins, in the browser. As long as the server does not offer that, the app asks for the email and password itself.
         buildConfigField("String", "ACCOUNT_ORIGIN", "\"https://account.beebeeb.io\"")
+        buildConfigField("String", "CORE_REV", "\"${rootProject.file("CORE_REV").readText().trim().take(12)}\"")
         // The three core is built for. JNA and AndroidX bring more, and Android would pick one of those without core in it.
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
