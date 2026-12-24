@@ -5,6 +5,7 @@ import android.content.Context
 import android.util.Base64
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -29,9 +30,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
 import kotlin.coroutines.resume
 
 internal const val MAX_DOCX_BYTES = 20L * 1024 * 1024
+private const val MAX_UNPACKED = 200L * 1024L * 1024L
 private const val CONVERT_TIMEOUT_MS = 30_000L
 private const val POLL_MS = 100L
 
@@ -60,7 +63,7 @@ internal class DocxBytesBridge(private val bytes: ByteArray) {
 @Composable
 internal fun DocxConverter(bytes: ByteArray, onDocx: (String?) -> Unit) {
     val context = LocalContext.current
-    val page = remember(bytes) { converterPage(context) }
+    val page = remember(bytes) { if (unpackedTooLarge(bytes)) null else converterPage(context) }
     val bridge = remember(bytes) { DocxBytesBridge(bytes) }
     var web by remember(bytes) { mutableStateOf<WebView?>(null) }
     val tell by rememberUpdatedState(onDocx)
@@ -89,6 +92,12 @@ internal fun DocxConverter(bytes: ByteArray, onDocx: (String?) -> Unit) {
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
                     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
                         officeBlocked(request)
+                    override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                        tell(null)
+                        web = null
+                        view?.destroy()
+                        return true
+                    }
                 }
                 if (page != null) loadDataWithBaseURL(null, page, "text/html", "utf-8", null)
             }.also { web = it }
@@ -116,6 +125,23 @@ internal fun DocxConverter(bytes: ByteArray, onDocx: (String?) -> Unit) {
         }
     }
 }
+
+/** True when the archive unpacks to more than 200 MB; a zip's declared sizes are not trusted. */
+private fun unpackedTooLarge(bytes: ByteArray): Boolean = runCatching {
+    var total = 0L
+    val buffer = ByteArray(64 * 1024)
+    ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+        while (total <= MAX_UNPACKED && zip.nextEntry != null) {
+            while (true) {
+                val n = zip.read(buffer)
+                if (n < 0) break
+                total += n
+                if (total > MAX_UNPACKED) break
+            }
+        }
+    }
+    total > MAX_UNPACKED
+}.getOrDefault(false)
 
 private fun converterPage(context: Context): String? = runCatching {
     val mammoth = context.assets.open("office/mammoth.browser.min.js").bufferedReader().use { it.readText() }
