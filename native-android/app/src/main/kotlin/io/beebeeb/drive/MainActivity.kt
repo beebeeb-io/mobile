@@ -1,6 +1,7 @@
 package io.beebeeb.drive
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -75,6 +76,12 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The bar colours were chosen in onCreate: choose them again for a new theme or night mode.
+        enableEdgeToEdge()
     }
 
     override fun onNewIntent(intent: Intent) {
