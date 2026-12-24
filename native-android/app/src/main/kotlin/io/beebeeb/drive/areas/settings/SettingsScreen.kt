@@ -231,7 +231,7 @@ fun SettingsScreen(services: Services, router: Router) {
                         ARow(
                             title = stringResource(R.string.settings_backups),
                             value = backupsValue,
-                            onClick = { router.push(Route.Backups) },
+                            onClick = { router.push(Route.SettingsPage(SettingsPage.Backups)) },
                         )
                     }
                     item {

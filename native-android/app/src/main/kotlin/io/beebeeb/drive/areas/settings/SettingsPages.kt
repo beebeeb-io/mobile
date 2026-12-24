@@ -3,7 +3,9 @@ package io.beebeeb.drive.areas.settings
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import io.beebeeb.drive.areas.backup.BackupsSettingsScreen
 import io.beebeeb.drive.core.Route
+import io.beebeeb.drive.areas.backup.BackupsSettingsScreen
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.SettingsPage
@@ -24,6 +26,7 @@ fun NavGraphBuilder.settingsPages(services: Services, router: Router) {
     }
     composable<Route.SettingsPage> { entry ->
         when (entry.toRoute<Route.SettingsPage>().page) {
+            SettingsPage.Backups -> BackupsSettingsScreen(services = services, router = router)
             SettingsPage.Notifications -> NotificationsScreen(services = services, router = router)
             else -> {}
         }

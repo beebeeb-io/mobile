@@ -654,8 +654,6 @@ object Fixtures {
 
         override fun openSettings() {}
 
-        override suspend fun pickMorePhotos() {}
-
         override fun takeFilesUnlockRequest(): Boolean = false
 
         override val filesAsked: StateFlow<Boolean> = MutableStateFlow(false)

@@ -147,12 +147,6 @@ class LiveSystem internal constructor(
         _filesLocation.value = on
     }
 
-    /** On Android 14 and later asking again opens Android's own picker for the selected photos. */
-    override suspend fun pickMorePhotos() {
-        val activity = currentActivity?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
-        if (Build.VERSION.SDK_INT >= 34 && activity != null) requestAll(activity, photoPermissions()) else openAppDetails()
-    }
-
     /** True once after the Files app asked for an unlock or sign-in; the answer is only useful while Files is on. */
     override fun takeFilesUnlockRequest(): Boolean {
         val asked = ProviderGate.takeUnlockRequest()

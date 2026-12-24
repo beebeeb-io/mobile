@@ -70,6 +70,7 @@ internal fun PhotoAccessOffStep(
     onNext: () -> Unit,
     onNotNow: () -> Unit,
     onSkip: () -> Unit,
+    onPick: () -> Unit,
 ) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -86,7 +87,7 @@ internal fun PhotoAccessOffStep(
                 } catch (_: Exception) {
                     // The step goes on as the drawing says; the Backups page shows the setting as it stands.
                 }
-                onNext()
+                if (state == PermissionState.Granted && SetupMemory.photosChoice(context) == 1) onPick() else onNext()
                 break
             }
             delay(500)

@@ -102,9 +102,6 @@ interface SystemService {
 
     fun openSettings()
 
-    /** The system's picker for which photos a `.Limited` app may read. */
-    suspend fun pickMorePhotos()
-
     /** true once after the Files app asked for an unlock: the person can go back to Files. */
     fun takeFilesUnlockRequest(): Boolean
 

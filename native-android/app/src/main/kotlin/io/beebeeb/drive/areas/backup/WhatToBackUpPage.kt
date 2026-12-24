@@ -1,5 +1,8 @@
 package io.beebeeb.drive.areas.backup
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,8 +17,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.beebeeb.drive.R
+import io.beebeeb.drive.areas.setup.keepUriAccess
 import io.beebeeb.drive.core.BackupSettings
 import io.beebeeb.drive.core.Permission
 import io.beebeeb.drive.core.PermissionState
@@ -44,6 +49,7 @@ internal fun WhatToBackUpPage(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var access by remember { mutableStateOf(PermissionState.Granted) }
     var showAccess by remember { mutableStateOf(false) }
     val allPhotos = stringResource(R.string.backup_all_photos)
@@ -92,18 +98,15 @@ internal fun WhatToBackUpPage(
         }
     }
 
-    fun chooseSelected() {
-        scope.launch {
-            val before = settings.albums
-            services.system.pickMorePhotos()
-            val state = services.system.permission(Permission.Photos)
-            access = state
-            when {
-                state == PermissionState.Limited -> save(settings.copy(albums = before ?: listOf("selected"), photos = true))
-                state == PermissionState.Granted && before != null -> save(settings.copy(albums = before, photos = true))
-                else -> Unit // Left the picker without choosing: keep what was set.
-            }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isNotEmpty()) {
+            keepUriAccess(context, uris)
+            save(settings.copy(albums = uris.map { it.toString() }, photos = true))
         }
+    }
+
+    fun chooseSelected() {
+        picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
     }
 
     AScreen(

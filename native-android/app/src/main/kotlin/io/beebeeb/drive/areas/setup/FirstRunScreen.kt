@@ -112,6 +112,7 @@ internal fun FirstRunScreen(services: Services, router: Router) {
             onNext = { go(SetupStage.Previews) },
             onNotNow = { go(SetupStage.Previews) },
             onSkip = { skipToSummary() },
+            onPick = { go(SetupStage.Photos) },
         )
         SetupStage.Previews -> PreviewsStep(
             services = services,
@@ -222,7 +223,7 @@ private fun SummaryStep(
                 ARow(
                     title = stringResource(R.string.setup_summary_photos),
                     value = if (backup.photos) photoValue else off,
-                    onClick = { router.push(Route.Backups) },
+                    onClick = { router.push(Route.SettingsPage(SettingsPage.Backups)) },
                 )
             }
             item {
@@ -239,14 +240,14 @@ private fun SummaryStep(
                 ARow(
                     title = stringResource(R.string.setup_summary_contacts),
                     value = if (backup.contacts) on else off,
-                    onClick = { router.push(Route.Backups) },
+                    onClick = { router.push(Route.SettingsPage(SettingsPage.Backups)) },
                 )
             }
             item {
                 ARow(
                     title = stringResource(R.string.setup_summary_calendar),
                     value = if (backup.calendar) on else off,
-                    onClick = { router.push(Route.Backups) },
+                    onClick = { router.push(Route.SettingsPage(SettingsPage.Backups)) },
                 )
             }
             item {
