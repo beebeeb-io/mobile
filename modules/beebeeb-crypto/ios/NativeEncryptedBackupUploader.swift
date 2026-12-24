@@ -107,6 +107,9 @@ final class NativeEncryptedBackupUploader {
     /// complete, so an account switch mid-upload is refused rather than
     /// silently completed under the wrong identity.
     accountId: String,
+    /// Where the ids of the files this phone wrote for this backup are kept.
+    /// With it, the ones before go to Trash once the new file is complete.
+    ownFilesKey: String? = nil,
     completion: @escaping (Result<String, Error>) -> Void
   ) {
     guard let parentFolderId, !parentFolderId.isEmpty else {
@@ -125,10 +128,42 @@ final class NativeEncryptedBackupUploader {
           serverBaseURL: serverBaseURL,
           accountId: accountId
         )
+        if let ownFilesKey {
+          self.trashOlder(than: serverFileId, key: ownFilesKey, authToken: authToken, serverBaseURL: serverBaseURL, accountId: accountId)
+        }
         completion(.success(serverFileId))
       } catch {
         completion(.failure(error))
       }
+    }
+  }
+
+  /// Moves the files this phone wrote before to Trash. Only ids from this
+  /// phone's own list, never a name: a file from another device or an older
+  /// version of the app stays. What could not be moved stays on the list for
+  /// the next upload.
+  private func trashOlder(than newest: String, key: String, authToken: String, serverBaseURL: String, accountId: String) {
+    let defaults = UserDefaults.standard
+    var own = (defaults.stringArray(forKey: key) ?? []) + [newest]
+    defaults.set(own, forKey: key)
+    for id in own where id != newest {
+      guard (try? Self.requireAccountBinding(accountId)) != nil,
+            let url = URL(string: "\(serverBaseURL)/api/v1/files/\(id)") else { return }
+      var request = URLRequest(url: url)
+      ProvenanceHeaders.apply(to: &request)
+      Self.applyExpectedUserHeader(to: &request, accountId: accountId)
+      request.httpMethod = "DELETE"
+      request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+      do {
+        _ = try sendSync(request)
+      } catch NativeEncryptedBackupUploadError.httpStatus(404, _) {
+        // Already gone.
+      } catch {
+        RuntimeTrace.event("backup.legacy_uploader.trash_older_failed")
+        continue
+      }
+      own.removeAll { $0 == id }
+      defaults.set(own, forKey: key)
     }
   }
 

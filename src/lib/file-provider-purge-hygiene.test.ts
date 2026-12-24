@@ -46,6 +46,7 @@ const REPLACE_CHILDREN_SIGNATURE = [
   '    parent: String?,',
   '    with items: [CachedItem],',
   '    expectedEpoch: Int,',
+  '    listedAt: Int64,',
   '    pruningNamespacePrefix: String? = nil',
   '  ) -> Bool {',
 ].join('\n');
@@ -591,7 +592,7 @@ describe('C1 (round 7, P1): the File Provider extension refuses a write whose pu
 
   test('SyncEngine.refreshContainer passes that captured epoch to replaceChildren and discards on refusal', () => {
     const body = bracedBody(syncEngineSwift, 'private static func refreshContainerPass(');
-    expect(body).toMatch(/replaceChildren\(\s*parent: listing\.cacheParent,\s*with: rowsToUpsert,\s*expectedEpoch: epochAtStart,\s*pruningNamespacePrefix: listing\.isTrashRoot \? FilesTrash\.itemPrefix : nil\s*\)/);
+    expect(body).toMatch(/replaceChildren\(\s*parent: listing\.cacheParent,\s*with: rowsToUpsert,\s*expectedEpoch: epochAtStart,\s*listedAt: listedAt,\s*pruningNamespacePrefix: listing\.isTrashRoot \? FilesTrash\.itemPrefix : nil\s*\)/);
     expect(body).toMatch(/guard committed else \{[\s\S]*?return \.finished\(\.serverUnreachable\)\s*\}/);
     // A discarded write must not update sync_state as if it had landed. The marker is written
     // inside the generation-locked commit closure so a superseded first load cannot race it.

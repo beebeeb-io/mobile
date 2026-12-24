@@ -40,6 +40,8 @@ enum BackupSurfaceState {
     /// Rows in 'uploading' (read only when it decides between "uploading"
     /// and "preparing").
     var uploading: () -> Int
+    /// Photo access. Without it nothing is found and nothing is "complete".
+    var canReadPhotos = true
   }
 
   static func decide(_ i: Inputs) -> State {
@@ -47,6 +49,9 @@ enum BackupSurfaceState {
     // "ready" or "complete"; say what is.
     if let manifestReason = i.manifestUnavailableReason {
       return State(state: "needsAttention", reason: manifestReason)
+    }
+    if !i.canReadPhotos, i.isRunning {
+      return State(state: "needsAttention", reason: "Beebeeb is not allowed to read your photos")
     }
     if i.isPaused {
       return State(state: "pausedByUser", reason: "Backup paused")

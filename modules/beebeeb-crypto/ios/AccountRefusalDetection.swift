@@ -23,10 +23,9 @@ import Foundation
 /// session opened before a cancel could not go on uploading after it) — runs
 /// both checks. Also covers the sibling 413 `quota_exceeded` with
 /// `is_trial_cap: true` (`ApiError::QuotaExceeded`) — the 25 GB never-paid-
-/// trial cap, as opposed to an ordinary "you're out of plan storage" quota
-/// hit, which the native pipeline continues to treat as a ordinary retryable
-/// failure, unchanged by this task (a real out-of-quota IS worth retrying
-/// once the user frees space; a trial cap is not, until the first charge).
+/// trial cap, and the ordinary "you're out of plan storage" hit: both pause the
+/// queue with one sentence (`quotaMessage`), because no other photo gets past
+/// a full account either.
 ///
 /// Same "duplicated, not shared across the pod/target boundary" rationale as
 /// `AccountMismatchDetection.swift` alongside this file — see that file's
@@ -69,6 +68,17 @@ enum AccountRefusalDetection {
     guard (object["error"] as? String) == "quota_exceeded" else { return false }
     return (object["is_trial_cap"] as? Bool) == true
   }
+
+  static let storageFullMessage = "Your storage is full. Backup continues when you free up space."
+
+  /// What to say for any 413 `quota_exceeded`; nil for every other body (a
+  /// chunk that is too large is also a 413). The trial cap keeps its own words.
+  static func quotaMessage(_ data: Data) -> String? {
+    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          (object["error"] as? String) == "quota_exceeded" else { return nil }
+    return isTrialCapQuotaExceeded(data) ? trialCapMessage(limitBytes: trialCapLimitBytes(data)) : storageFullMessage
+  }
+
   /// `limit_bytes` of the 413 body: the cap the server enforced (10 GB for a
   /// no-card trial, 25 GB for the older mandated one). `nil` when absent.
   static func trialCapLimitBytes(_ data: Data) -> Int64? {

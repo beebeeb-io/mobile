@@ -20,12 +20,36 @@ final class CalendarBackupManager {
   private static let lastUploadedAccountKey = "io.beebeeb.calendarBackupLastUploadedAccount"
 
   private static let runAccountKey = "io.beebeeb.calendarBackupRunAccount"
+  /// The ids of the files this phone wrote, per account and calendar.
+  private static let ownFilesPrefix = "io.beebeeb.calendarBackupFiles."
   private static let identityVersionPrefix = "io.beebeeb.calendarBackupIdentityVersion."
 
   /// Progress of the run in flight, read by `status()`. In memory only: a
   /// run that dies with the process must not leave "running" behind.
   private let stateLock = NSLock()
   private var isRunning = false
+  private var _waitsForWifi = false
+  private var missedRun = false
+
+  /// "Wi-Fi only" while on mobile data: a run waits, and starts by itself when
+  /// this ends. Never set = off; the old app does not use it.
+  var waitsForWifi: Bool {
+    get { stateLock.lock(); defer { stateLock.unlock() }; return _waitsForWifi }
+    set {
+      stateLock.lock()
+      _waitsForWifi = newValue
+      let runs = !newValue && missedRun
+      if runs { missedRun = false }
+      stateLock.unlock()
+      if runs { backup() }
+    }
+  }
+
+  private func mustWaitForWifi() -> Bool {
+    stateLock.lock(); defer { stateLock.unlock() }
+    if _waitsForWifi { missedRun = true }
+    return _waitsForWifi
+  }
   private var progressDone = 0
   private var progressTotal = 0
 
@@ -39,9 +63,16 @@ final class CalendarBackupManager {
     )
   }
 
-  private func beginRun() -> Bool {
+  /// Asked for while a run was going, which may have read the calendar before
+  /// the change: one more run follows it. The value is that run's `force`.
+  private var rerun: Bool?
+
+  private func beginRun(force: Bool) -> Bool {
     stateLock.lock(); defer { stateLock.unlock() }
-    if isRunning { return false }
+    if isRunning {
+      rerun = force || rerun == true
+      return false
+    }
     isRunning = true
     progressDone = 0
     progressTotal = 0
@@ -55,8 +86,12 @@ final class CalendarBackupManager {
   }
 
   private func endRun() {
-    stateLock.lock(); defer { stateLock.unlock() }
+    stateLock.lock()
     isRunning = false
+    let next = rerun
+    rerun = nil
+    stateLock.unlock()
+    if let next { backup(force: next) }
   }
 
   private static var isPermissionDenied: Bool {
@@ -165,6 +200,9 @@ final class CalendarBackupManager {
   func disable() {
     authToken = nil
     accountId = nil
+    stateLock.lock(); defer { stateLock.unlock() }
+    missedRun = false
+    rerun = nil
   }
 
   /// Task 0819: self-heal after the server-side backup copy is gone. Clears the
@@ -175,7 +213,7 @@ final class CalendarBackupManager {
   /// the configured parent folder are kept.
   func reset() {
     let defaults = UserDefaults.standard
-    for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.lastHashPrefix) {
+    for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.lastHashPrefix) || key.hasPrefix(Self.ownFilesPrefix) {
       defaults.removeObject(forKey: key)
     }
     defaults.removeObject(forKey: Self.lastScanAtKey)
@@ -186,6 +224,31 @@ final class CalendarBackupManager {
     }
     ledger.reset()
     RuntimeTrace.event("backup.calendar.reset")
+  }
+
+  /// The file this phone wrote last, per calendar (`CalendarBackupIdentity.itemKey`).
+  var newestFiles: [String: String] {
+    let defaults = UserDefaults.standard
+    var files: [String: String] = [:]
+    for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.ownFilesPrefix) {
+      files[String(key.dropFirst(Self.ownFilesPrefix.count))] = defaults.stringArray(forKey: key)?.last
+    }
+    return files
+  }
+
+  /// The server no longer has the file of this calendar: the next run sends it
+  /// again, however few events there are now.
+  func forget(_ itemKey: String) {
+    UserDefaults.standard.removeObject(forKey: Self.ownFilesPrefix + itemKey)
+    UserDefaults.standard.removeObject(forKey: Self.stateKey(itemKey))
+    ledger.setItemCount(0, for: itemKey)
+  }
+
+  /// Version the digest namespace with the filename projection. When that
+  /// projection changes, an older digest cannot suppress the one-time
+  /// migration upload under the new stable filename.
+  private static func stateKey(_ itemKey: String) -> String {
+    lastHashPrefix + "v\(CalendarBackupIdentity.currentVersion)." + itemKey
   }
 
   func configure(parentFolderId: String?) {
@@ -199,7 +262,8 @@ final class CalendarBackupManager {
   func backup(force: Bool = false) -> CategoryBackupRunAdmission {
     guard !NativeBackupEngine.shared.accountUploadRefused else { return .accountRefused }
     guard let token = authToken, let accountId, !accountId.isEmpty else { return .notBound }
-    guard beginRun() else { return .alreadyRunning }
+    guard !mustWaitForWifi() else { return .waitingForWifi }
+    guard beginRun(force: force) else { return .alreadyRunning }
     RuntimeTrace.event("backup.calendar.start")
     let runLedger = ledger
     DispatchQueue.global(qos: .background).async { [weak self] in
@@ -211,13 +275,10 @@ final class CalendarBackupManager {
       }
       let calendars = self.store.calendars(for: .event)
       RuntimeTrace.event("backup.calendar.enumerated", ["calendarCount": calendars.count])
-      let start = Calendar.current.date(byAdding: .year, value: -5, to: Date())!
-      let end = Calendar.current.date(byAdding: .year, value: 2, to: Date())!
       // Read every calendar first so progress can say "120 of 512".
       var batches: [(cal: EKCalendar, events: [EKEvent])] = []
       for cal in calendars {
-        let predicate = self.store.predicateForEvents(withStart: start, end: end, calendars: [cal])
-        let events = self.store.events(matching: predicate)
+        let events = self.events(of: cal)
         if !events.isEmpty { batches.append((cal, events)) }
       }
       let scannedEventCount = batches.reduce(0) { $0 + $1.events.count }
@@ -299,12 +360,7 @@ final class CalendarBackupManager {
           // account switch (A → B) with an identical calendar must still
           // upload once for B, not skip because it hash-matches A's last
           // upload of the SAME calendar title.
-          // Version the digest namespace with the filename projection. When
-          // that projection changes, an older digest cannot suppress the
-          // one-time migration upload under the new stable filename.
-          let stateKey = Self.lastHashPrefix
-            + "v\(CalendarBackupIdentity.currentVersion)."
-            + identity.itemKey
+          let stateKey = Self.stateKey(identity.itemKey)
           let digest = Self.contentDigest(data: data)
           guard self.shouldUpload(digest: digest, stateKey: stateKey) else {
             RuntimeTrace.event("backup.calendar.skipped_unchanged", ["eventCount": events.count])
@@ -314,7 +370,7 @@ final class CalendarBackupManager {
           }
           let fileName = identity.fileName
           let uploadStarted = BackupExportVerification.uploadIfVerified(outcome) {
-            self.upload(data: data, fileName: fileName, token: token, accountId: accountId, stateKey: stateKey, digest: digest) { ok in
+            self.upload(data: data, fileName: fileName, token: token, accountId: accountId, stateKey: stateKey, digest: digest, ownFilesKey: Self.ownFilesPrefix + itemKey) { ok in
               if ok { uploadedAny = true; runLedger.setItemCount(events.count, for: itemKey) } else { failureCode = "upload_failed" }
               finishBatch()
             }
@@ -360,10 +416,11 @@ final class CalendarBackupManager {
       defaults.string(forKey: Self.lastScanAtKey) != nil ||
       defaults.string(forKey: Self.lastUploadAtKey) != nil
     stateLock.lock()
-    let running = isRunning, done = progressDone, total = progressTotal
+    let running = isRunning, done = progressDone, total = progressTotal, waiting = _waitsForWifi && missedRun
     stateLock.unlock()
     var result: [String: Any] = [
       "running": running,
+      "waitingForWifi": waiting,
       "progressDone": done,
       "progressTotal": total,
       "permissionDenied": Self.isPermissionDenied,
@@ -406,22 +463,68 @@ final class CalendarBackupManager {
     }
   }
 
-  /// Build an RFC 5545 iCalendar file for a single EKCalendar. Per task 0439
-  /// (with audit in the task spec), this implementation now:
-  /// - emits one file per calendar instead of a merged file
-  /// - includes the REQUIRED `DTSTAMP` on every VEVENT (RFC 5545 §3.6.1)
-  /// - omits the bogus `BEGIN:VTIMEZONE / TZID:<calendar title>` block — events
-  ///   are already in UTC (`yyyyMMdd'T'HHmmss'Z'`), so no VTIMEZONE is needed
-  /// - emits `METHOD:PUBLISH` + `X-WR-CALNAME` for client interop
-  /// - applies 75-octet line folding (RFC 5545 §3.1) on every output line
+  /// The window that is saved: 1990 to at least two years ahead, on whole
+  /// calendar years, so an unchanged calendar gives the same file every day.
+  /// The start never moves: a new file replaces the one before, so what falls
+  /// out of the window would be lost.
+  /// EventKit answers at most four years per question and silently leaves out
+  /// the rest, so it is asked in parts; an event on a border comes back twice.
+  private func events(of cal: EKCalendar) -> [EKEvent] {
+    let years = Calendar(identifier: .gregorian)
+    let thisYear = years.dateInterval(of: .year, for: Date())!.start
+    let end = years.date(byAdding: .year, value: 3, to: thisYear)!
+    var borders = [years.date(from: DateComponents(year: 1990, month: 1, day: 1))!]
+    while borders.last! < end { borders.append(min(end, years.date(byAdding: .year, value: 3, to: borders.last!)!)) }
+    var seen = Set<String>()
+    var found: [EKEvent] = []
+    for (start, end) in zip(borders, borders.dropFirst()) {
+      for event in store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: [cal])) {
+        let slot = (event.occurrenceDate ?? event.startDate).timeIntervalSince1970
+        if seen.insert("\(Self.identifier(event))|\(slot)|\(event.startDate.timeIntervalSince1970)").inserted { found.append(event) }
+      }
+    }
+    return found
+  }
+
+  private static func identifier(_ event: EKEvent) -> String {
+    event.eventIdentifier ?? event.calendarItemIdentifier
+  }
+
+  /// Build an RFC 5545 iCalendar file for a single EKCalendar.
+  /// - One file per calendar, DTSTAMP on every VEVENT (§3.6.1), 75-octet line
+  ///   folding (§3.1), `METHOD:PUBLISH` + `X-WR-CALNAME` for client interop.
+  /// - Every occurrence of a repeating event is an event of its own: its UID is
+  ///   the event's id plus the start it has in the series. A moved occurrence
+  ///   keeps that start in its UID and carries its new time; a deleted one is
+  ///   not listed by EventKit and so not in the file.
+  /// - A time is written in UTC, whatever zone the event was made in: the same
+  ///   moment. An event without a zone ("floating") keeps its clock time.
+  /// - A whole day is a date in the phone's own zone; DTEND is the day after.
+  /// - Nothing in the file depends on when it was made, so the same calendar
+  ///   gives the same bytes and is not sent again.
   private func exportICal(calendar: EKCalendar, events: [EKEvent]) -> String {
-    let utcFmt = DateFormatter()
-    utcFmt.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-    utcFmt.timeZone = TimeZone(identifier: "UTC")
-    let allDayFmt = DateFormatter()
-    allDayFmt.dateFormat = "yyyyMMdd"
-    allDayFmt.timeZone = TimeZone(identifier: "UTC")
-    let dtstampNow = utcFmt.string(from: Date())
+    var days = Calendar(identifier: .gregorian)
+    days.timeZone = .current
+    func formatter(_ format: String, _ zone: TimeZone) -> DateFormatter {
+      let formatter = DateFormatter()
+      formatter.locale = Locale(identifier: "en_US_POSIX")
+      formatter.calendar = days
+      formatter.timeZone = zone
+      formatter.dateFormat = format
+      return formatter
+    }
+    let utc = formatter("yyyyMMdd'T'HHmmss'Z'", TimeZone(identifier: "UTC")!)
+    let clock = formatter("yyyyMMdd'T'HHmmss", days.timeZone)
+    let day = formatter("yyyyMMdd", days.timeZone)
+
+    var times: [String: Int] = [:]
+    for event in events { times[Self.identifier(event), default: 0] += 1 }
+    let listed = events.map { event -> (uid: String, event: EKEvent) in
+      let id = Self.identifier(event)
+      guard event.hasRecurrenceRules || event.isDetached || times[id, default: 0] > 1 else { return (id, event) }
+      let slot: Date = event.occurrenceDate ?? event.startDate
+      return ("\(id)-\((event.isAllDay ? day : event.timeZone == nil ? clock : utc).string(from: slot))", event)
+    }.sorted { ($0.event.startDate, $0.uid) < ($1.event.startDate, $1.uid) }
 
     var lines: [String] = []
     lines.append("BEGIN:VCALENDAR")
@@ -431,25 +534,42 @@ final class CalendarBackupManager {
     lines.append("METHOD:PUBLISH")
     lines.append("X-WR-CALNAME:\(icalEscape(calendar.title))")
 
-    for event in events {
+    for (uid, event) in listed {
+      let start: Date = event.startDate, end: Date = max(event.startDate, event.endDate)
       lines.append("BEGIN:VEVENT")
-      lines.append("UID:\(event.eventIdentifier ?? UUID().uuidString)")
-      lines.append("DTSTAMP:\(dtstampNow)")
+      lines.append("UID:\(icalEscape(uid))")
+      lines.append("DTSTAMP:\(utc.string(from: event.lastModifiedDate ?? event.creationDate ?? start))")
       lines.append("SUMMARY:\(icalEscape(event.title ?? ""))")
 
       if event.isAllDay {
-        lines.append("DTSTART;VALUE=DATE:\(allDayFmt.string(from: event.startDate))")
-        lines.append("DTEND;VALUE=DATE:\(allDayFmt.string(from: event.endDate))")
+        // EventKit ends a whole day at its last second; an end at midnight belongs to the day before.
+        let last = max(start, end.addingTimeInterval(-1))
+        let after = days.date(byAdding: .day, value: 1, to: days.startOfDay(for: last)) ?? end
+        lines.append("DTSTART;VALUE=DATE:\(day.string(from: start))")
+        lines.append("DTEND;VALUE=DATE:\(day.string(from: after))")
       } else {
-        lines.append("DTSTART:\(utcFmt.string(from: event.startDate))")
-        lines.append("DTEND:\(utcFmt.string(from: event.endDate))")
+        let time = event.timeZone == nil ? clock : utc
+        lines.append("DTSTART:\(time.string(from: start))")
+        lines.append("DTEND:\(time.string(from: end))")
       }
 
+      if event.status == .canceled { lines.append("STATUS:CANCELLED") }
       if let notes = event.notes, !notes.isEmpty {
         lines.append("DESCRIPTION:\(icalEscape(notes))")
       }
       if let location = event.location, !location.isEmpty {
         lines.append("LOCATION:\(icalEscape(location))")
+      }
+      if let url = event.url { lines.append("URL:\(url.absoluteString)") }
+      // Guests are left out: a calendar that reads the file could invite them again.
+      for alarm in event.alarms ?? [] where alarm.structuredLocation == nil {
+        let seconds = Int(alarm.relativeOffset)
+        lines.append("BEGIN:VALARM")
+        lines.append("ACTION:DISPLAY")
+        lines.append("DESCRIPTION:\(icalEscape(event.title ?? ""))")
+        lines.append(alarm.absoluteDate.map { "TRIGGER;VALUE=DATE-TIME:\(utc.string(from: $0))" }
+          ?? "TRIGGER:\(seconds < 0 ? "-" : "")PT\(abs(seconds))S")
+        lines.append("END:VALARM")
       }
       lines.append("END:VEVENT")
     }
@@ -572,6 +692,8 @@ final class CalendarBackupManager {
 
   private func icalEscape(_ s: String) -> String {
     s.replacingOccurrences(of: "\\", with: "\\\\")
+     .replacingOccurrences(of: "\r\n", with: "\\n")
+     .replacingOccurrences(of: "\r", with: "\\n")
      .replacingOccurrences(of: "\n", with: "\\n")
      .replacingOccurrences(of: ";", with: "\\;")
      .replacingOccurrences(of: ",", with: "\\,")
@@ -581,7 +703,7 @@ final class CalendarBackupManager {
   // temp files and calling the Rust upload function instead of the Swift HTTP
   // uploader. NativeBackupEngine already demonstrates the pattern. For now this
   // continues using the legacy Swift uploader which still works correctly.
-  private func upload(data: Data, fileName: String, token: String, accountId: String, stateKey: String, digest: String, completion: @escaping (Bool) -> Void) {
+  private func upload(data: Data, fileName: String, token: String, accountId: String, stateKey: String, digest: String, ownFilesKey: String, completion: @escaping (Bool) -> Void) {
     guard let serverBaseURL else {
       RuntimeTrace.event("backup.calendar.upload_aborted", ["reason": "missing_server_url"])
       NSLog("[BeebeebBackup] calendar upload aborted: serverURL not configured in keychain (sign in again to set)")
@@ -602,7 +724,8 @@ final class CalendarBackupManager {
       parentFolderId: parentFolderId,
       authToken: token,
       serverBaseURL: serverBaseURL,
-      accountId: accountId
+      accountId: accountId,
+      ownFilesKey: ownFilesKey
     ) { result in
       switch result {
       case .success:

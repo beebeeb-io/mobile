@@ -28,10 +28,35 @@ final class ContactsBackupManager {
 
   private static let runAccountKey = "io.beebeeb.contactsBackupRunAccount"
 
+  /// The ids of the files this phone wrote, per account (`ownFilesKey`).
+  private static let ownFilesPrefix = "io.beebeeb.contactsBackupFiles."
+
   /// Progress of the run in flight, read by `status()`. In memory only: a
   /// run that dies with the process must not leave "running" behind.
   private let stateLock = NSLock()
   private var isRunning = false
+  private var _waitsForWifi = false
+  private var missedRun = false
+
+  /// "Wi-Fi only" while on mobile data: a run waits, and starts by itself when
+  /// this ends. Never set = off; the old app does not use it.
+  var waitsForWifi: Bool {
+    get { stateLock.lock(); defer { stateLock.unlock() }; return _waitsForWifi }
+    set {
+      stateLock.lock()
+      _waitsForWifi = newValue
+      let runs = !newValue && missedRun
+      if runs { missedRun = false }
+      stateLock.unlock()
+      if runs { backup() }
+    }
+  }
+
+  private func mustWaitForWifi() -> Bool {
+    stateLock.lock(); defer { stateLock.unlock() }
+    if _waitsForWifi { missedRun = true }
+    return _waitsForWifi
+  }
   private var progressDone = 0
   private var progressTotal = 0
 
@@ -43,9 +68,16 @@ final class ContactsBackupManager {
     return CategoryRunLedger(defaults: .standard, prefix: "io.beebeeb.contactsBackupRun.\(scope).")
   }
 
-  private func beginRun() -> Bool {
+  /// Asked for while a run was going, which may have read the contacts before
+  /// the change: one more run follows it. The value is that run's `force`.
+  private var rerun: Bool?
+
+  private func beginRun(force: Bool) -> Bool {
     stateLock.lock(); defer { stateLock.unlock() }
-    if isRunning { return false }
+    if isRunning {
+      rerun = force || rerun == true
+      return false
+    }
     isRunning = true
     progressDone = 0
     progressTotal = 0
@@ -59,8 +91,12 @@ final class ContactsBackupManager {
   }
 
   private func endRun() {
-    stateLock.lock(); defer { stateLock.unlock() }
+    stateLock.lock()
     isRunning = false
+    let next = rerun
+    rerun = nil
+    stateLock.unlock()
+    if let next { backup(force: next) }
   }
 
   private var authToken: String?
@@ -187,6 +223,9 @@ final class ContactsBackupManager {
   func disable() {
     authToken = nil
     accountId = nil
+    stateLock.lock(); defer { stateLock.unlock() }
+    missedRun = false
+    rerun = nil
   }
 
   /// Task 0819: self-heal after the server-side backup copy is gone. Clears the
@@ -197,7 +236,7 @@ final class ContactsBackupManager {
   /// contacts themselves and the configured parent folder are kept.
   func reset() {
     let defaults = UserDefaults.standard
-    for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.lastHashPrefix) {
+    for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Self.lastHashPrefix) || key.hasPrefix(Self.ownFilesPrefix) {
       defaults.removeObject(forKey: key)
     }
     defaults.removeObject(forKey: Self.lastScanAtKey)
@@ -221,7 +260,8 @@ final class ContactsBackupManager {
   func backup(force: Bool = false) -> CategoryBackupRunAdmission {
     guard !NativeBackupEngine.shared.accountUploadRefused else { return .accountRefused }
     guard let token = authToken, let accountId, !accountId.isEmpty else { return .notBound }
-    guard beginRun() else { return .alreadyRunning }
+    guard !mustWaitForWifi() else { return .waitingForWifi }
+    guard beginRun(force: force) else { return .alreadyRunning }
     RuntimeTrace.event("backup.contacts.start")
     let runLedger = ledger
     DispatchQueue.global(qos: .background).async { [weak self] in
@@ -336,10 +376,11 @@ final class ContactsBackupManager {
       defaults.string(forKey: Self.lastScanAtKey) != nil ||
       defaults.string(forKey: Self.lastUploadAtKey) != nil
     stateLock.lock()
-    let running = isRunning, done = progressDone, total = progressTotal
+    let running = isRunning, done = progressDone, total = progressTotal, waiting = _waitsForWifi && missedRun
     stateLock.unlock()
     var result: [String: Any] = [
       "running": running,
+      "waitingForWifi": waiting,
       "progressDone": done,
       "progressTotal": total,
       "permissionDenied": Self.isPermissionDenied,
@@ -399,6 +440,14 @@ final class ContactsBackupManager {
     defaults.set(digest, forKey: Self.hashKey(for: accountId))
   }
 
+  /// The file this phone wrote last for the bound account. nil = none, or it
+  /// was written before the list was kept.
+  var newestFile: String? { accountId.flatMap(Self.newestFile(for:)) }
+
+  private static func newestFile(for accountId: String) -> String? {
+    UserDefaults.standard.stringArray(forKey: hashKey(for: accountId, prefix: ownFilesPrefix))?.last
+  }
+
   /// SHA-256 hex digest of an export, used as the per-account dedup key.
   /// Pure — computing it never writes state (see `shouldUpload` below).
   private static func contentDigest(data: Data) -> String {
@@ -410,8 +459,8 @@ final class ContactsBackupManager {
   /// interpolating it raw — defensive against a future account-id format
   /// that isn't UserDefaults-key-safe, and consistent with the existing
   /// per-calendar key derivation.
-  private static func hashKey(for accountId: String) -> String {
-    lastHashPrefix + SHA256.hash(data: Data(accountId.utf8)).map { String(format: "%02x", $0) }.joined()
+  private static func hashKey(for accountId: String, prefix: String = lastHashPrefix) -> String {
+    prefix + SHA256.hash(data: Data(accountId.utf8)).map { String(format: "%02x", $0) }.joined()
   }
 
   /// Task 1531 [P1-B] (round 5 delta review): READ-ONLY — reports whether
@@ -430,8 +479,11 @@ final class ContactsBackupManager {
   /// fixed key had no account dimension, so an export that happened to
   /// hash-match A's last upload was skipped for B even though B's vault
   /// has nothing in it.
+  ///
+  /// A file whose id is not known cannot be looked for on the server, so the
+  /// same contacts go up once more and are followed from then on.
   private func shouldUpload(digest: String, accountId: String) -> Bool {
-    UserDefaults.standard.string(forKey: Self.hashKey(for: accountId)) != digest
+    UserDefaults.standard.string(forKey: Self.hashKey(for: accountId)) != digest || Self.newestFile(for: accountId) == nil
   }
 
   // TODO: Migrate to Rust uploadEncryptedFile() — requires encrypting chunks to
@@ -458,7 +510,8 @@ final class ContactsBackupManager {
       parentFolderId: parentFolderId,
       authToken: token,
       serverBaseURL: serverBaseURL,
-      accountId: accountId
+      accountId: accountId,
+      ownFilesKey: Self.hashKey(for: accountId, prefix: Self.ownFilesPrefix)
     ) { result in
       switch result {
       case .success:

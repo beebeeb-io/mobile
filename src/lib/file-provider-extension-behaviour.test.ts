@@ -73,6 +73,7 @@ import FileProvider
 import CryptoKit
 
 enum BeebeebConstants {
+  static let appGroup = "io.beebeeb.files.harness"
   static let rootContainerIdentifier = "io.beebeeb.root"
   static let trashContainerIdentifier = "io.beebeeb.trash"
   static let trashItemPrefix = "trash:"
@@ -396,7 +397,7 @@ final class CacheManager {
     return repairedChildren(parent: parent)
   }
   @discardableResult
-  func replaceChildren(parent: String?, with items: [CachedItem], expectedEpoch: Int, pruningNamespacePrefix: String? = nil) -> Bool {
+  func replaceChildren(parent: String?, with items: [CachedItem], expectedEpoch: Int, listedAt: Int64, pruningNamespacePrefix: String? = nil) -> Bool {
     lock.lock(); defer { lock.unlock() }
     guard expectedEpoch == epoch else { return false }
     writes.append("replaceChildren")

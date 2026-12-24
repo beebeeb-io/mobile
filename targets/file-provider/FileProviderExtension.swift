@@ -391,6 +391,15 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     // task-spawn and the previous (later, in-task) capture point.
     let epochAtStart = CacheManager.shared.currentPurgeEpoch()
 
+    // Until the server has it, the only copy is the one in Files. A folder counts too: what is in
+    // it is offered only after the folder itself was made.
+    let unsentId = itemTemplate.itemIdentifier.rawValue
+    if url != nil || itemTemplate.contentType == .folder {
+      let attributes = url.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path) }
+      let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+      FilesAppNotes.noteUnsent(unsentId, bytes: itemTemplate.contentType == .folder ? -1 : size)
+    }
+
     // Trash is read-only: nothing is created in it (or in a trashed folder).
     if FilesTrash.isTrashNamespace(itemTemplate.parentItemIdentifier.rawValue) {
       NSLog("[Beebeeb] createItem refused: parent is read-only Trash")
@@ -417,6 +426,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             expectedUser: owned.owner,
             expectedEpoch: epochAtStart
           ) {
+            FilesAppNotes.forgetUnsent(unsentId)
             completionHandler(FileProviderItem(cached: existing), [], false, nil)
             return
           }
@@ -452,6 +462,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             NSLog("[Beebeeb] createItem cache write discarded — purge epoch changed during folder create")
           }
           let delivered = cacheWritten ? (CacheManager.shared.item(id: cached.id) ?? cached) : cached
+          FilesAppNotes.forgetUnsent(unsentId)
           completionHandler(FileProviderItem(cached: delivered), [], false, nil)
           return
         }
@@ -529,6 +540,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
 
         progress.completedUnitCount = 100
         let delivered = cacheWritten ? (CacheManager.shared.item(id: cached.id) ?? cached) : cached
+        FilesAppNotes.forgetUnsent(unsentId)
         completionHandler(FileProviderItem(cached: delivered), [], false, nil)
       } catch {
         NSLog("[Beebeeb] createItem failed: \(error)")

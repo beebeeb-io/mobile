@@ -445,7 +445,8 @@ final class ShareUploader {
             request.setValue(expectedUser, forHTTPHeaderField: "X-Beebeeb-Expected-User")
         }
         do {
-            _ = try await URLSession.shared.data(for: request)
+            // Its own task: a cancelled share must still tell the server to drop the upload.
+            _ = try await Task { try await URLSession.shared.data(for: request) }.value
         } catch {
             NSLog("[Beebeeb] ShareUploader: best-effort abandon(\(fileId)) failed: \(error.localizedDescription)")
         }
