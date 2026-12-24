@@ -73,17 +73,7 @@
     <string name="add_could_not_retry">Couldn\'t try again.</string>
 
     <!-- Two versions (DA-0429). -->
-    <string name="add_two_versions">Two versions</string>
     <string name="add_changed_both">Changed in two places at once</string>
     <string name="add_upload_clash">A file with this name is already in this folder</string>
-    <string name="add_this_phone">This phone</string>
-    <string name="add_already_here">Already here</string>
-    <string name="add_another_device">Another device</string>
-    <string name="add_keep_both">Keep both</string>
-    <string name="add_keep_this_phone">Keep this phone\'s</string>
-    <string name="add_keep_one_here">Keep the one already here</string>
-    <string name="add_keep_other">Keep the other one</string>
-    <string name="add_keep_device">Keep %1$s\'s</string>
-    <string name="add_do_for_all">Do this for all %1$d files</string>
     <string name="add_could_not_save">Couldn\'t save the choice.</string>
 </resources>
