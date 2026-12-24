@@ -62,6 +62,7 @@ import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.TextDocument
 import io.beebeeb.drive.core.UploadSource
 import io.beebeeb.drive.kit.words
+import io.beebeeb.drive.live.backup.BackupFolder
 import io.beebeeb.kit.ABar
 import io.beebeeb.kit.AScreen
 import io.beebeeb.kit.ATextAction
@@ -75,6 +76,33 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** A pause in typing, in milliseconds: after it the draft is kept encrypted on this phone (P21). */
 private const val DRAFT_PAUSE_MS = 600L
+
+/** The longest file name mainstream filesystems take, in UTF-8 bytes. */
+private const val MAX_NAME_BYTES = 255
+
+/** The longest device name in a copy's name, in UTF-8 bytes. */
+private const val DEVICE_MAX_BYTES = 64
+
+/** The longest prefix of [text] that fits in [max] UTF-8 bytes, cut at a character boundary. */
+private fun cutBytes(text: String, max: Int): String {
+    var out = text
+    while (out.isNotEmpty() && out.toByteArray().size > max) out = out.dropLast(1)
+    return out
+}
+
+/** DA-1526: the name of the copy Keep both saves next to the file: "Shoot checklist (Anna's phone).md". */
+private fun copyName(name: String, device: String): String {
+    val clean = device.map { ch -> if (ch == '/' || ch == '\\' || ch.code < 32) ' ' else ch }
+        .joinToString("").trim().ifEmpty { "device" }
+    val suffix = " (${cutBytes(clean, DEVICE_MAX_BYTES)})"
+    val dot = name.lastIndexOf('.')
+    val stem = if (dot > 0) name.substring(0, dot) else name
+    val ext = if (dot > 0) name.substring(dot) else ""
+    val first = stem.firstOrNull()?.let { it.toString().toByteArray().size } ?: 0
+    val tail = if (ext.toByteArray().size + suffix.toByteArray().size + first <= MAX_NAME_BYTES) ext else ""
+    val room = MAX_NAME_BYTES - suffix.toByteArray().size - tail.toByteArray().size
+    return cutBytes(stem, room) + suffix + tail
+}
 
 /** The version that got there first, as far as it could be read. */
 private data class Conflict(val version: FileVersion?)
@@ -289,7 +317,7 @@ fun EditorScreen(
                 throw e
             } catch (_: Exception) {
             }
-            val name = services.transfers.freeName(item.name, folder)
+            val name = services.transfers.freeName(copyName(item.name, BackupFolder.deviceName(context)), folder)
             services.transfers.add(listOf(UploadSource.Data(text.encodeToByteArray(), name)), to = folder)
             router.toast(context.getString(R.string.text_created, name))
             // Anything typed since stays in the editor on the old base, so the next save asks again.

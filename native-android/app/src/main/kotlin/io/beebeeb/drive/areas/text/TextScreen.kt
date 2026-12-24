@@ -170,8 +170,8 @@ fun OfficeReadOnlyDialog(onDismiss: () -> Unit, onOpenElsewhere: () -> Unit) {
         icon = AkIcon.Edit,
         text = stringResource(R.string.text_edit_elsewhere_text),
         actions = listOf(
-            ADialogAction(stringResource(R.string.text_ok)) { onDismiss() },
             ADialogAction(stringResource(R.string.text_open_another_app)) { onOpenElsewhere() },
+            ADialogAction(stringResource(R.string.text_ok)) { onDismiss() },
         ),
     )
 }
@@ -420,7 +420,7 @@ fun TextScreen(
                 Box(Modifier.fillMaxWidth().padding(top = 8.dp)) { banner?.invoke() }
             } else if (!isSource) {
                 if (banner != null) Box(Modifier.fillMaxWidth().padding(top = 8.dp)) { banner() }
-                if (!isMarkdown) {
+                if (!isMarkdown && !isTable) {
                     val language = Syntax.name(ext)
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(horizontal = 16.dp),

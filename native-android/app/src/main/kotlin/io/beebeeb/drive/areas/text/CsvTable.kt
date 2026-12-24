@@ -236,7 +236,7 @@ internal fun CsvTableView(table: CsvTable, partial: Boolean, modifier: Modifier 
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 stickyHeader(key = "header") { HeaderRow(table, widths, hScroll, rowNumber, cellStyle) }
                 items(count = shown, key = { it }) { index ->
-                    BodyRow(index, table, widths, hScroll, rowNumber, cellStyle, selected) { selected = it }
+                    BodyRow(index, table, widths, hScroll, rowNumber, cellStyle, selected) { selected = if (selected == it) null else it }
                 }
                 if (partial || table.total > table.rows.size) {
                     item(key = "more") {
