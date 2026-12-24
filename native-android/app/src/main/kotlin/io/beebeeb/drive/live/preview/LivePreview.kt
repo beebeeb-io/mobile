@@ -473,10 +473,11 @@ class LivePreview(private val c: LiveContext) : PreviewService {
             withContext(Dispatchers.IO) { folder.mkdirs() }
             val saved = c.core { h.downloads.saveTo(file, folder.absolutePath, keptName(item.name)) }
             if (saved.kind == "hand_off") throw tooLarge()
-            val path = saved.path ?: throw tooLarge()
-            return File(path)
+            val got = File(saved.path ?: File(folder, keptName(item.name)).absolutePath)
+            if (!got.isFile) throw tooLarge()
+            return got
         }
-        val path = outcome.path ?: throw tooLarge()
+        val path = outcome.path ?: File(folder, keptName(item.name)).absolutePath.takeIf { File(it).isFile } ?: throw tooLarge()
         val got = File(path)
         if (!got.isFile) throw DriveError(DriveError.Kind.Unreadable, "This file could not be read.", "unreadable")
         return got
