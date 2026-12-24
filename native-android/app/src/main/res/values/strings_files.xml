@@ -42,7 +42,7 @@
     <string name="files_duplicate">Duplicate</string>
     <string name="files_select_action">Select</string>
     <string name="files_more_action">More</string>
-    <string name="files_kept_phone">Kept on this phone</string>
+    <string name="files_kept_phone">Keeping on this phone</string>
     <string name="files_could_not_keep">Couldn\'t keep it on this phone.</string>
     <string name="files_moved">Moved</string>
     <string name="files_renamed">Renamed</string>

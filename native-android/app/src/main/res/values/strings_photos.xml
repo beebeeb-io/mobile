@@ -46,7 +46,7 @@
     <string name="photos_backup_failed">Backup failed</string>
     <string name="photos_backing_up_now">Backing up</string>
     <string name="photos_wifi">Wi-Fi</string>
-    <string name="photos_paused">Backup paused</string>
+    <string name="photos_paused">Paused</string>
     <string name="photos_no_connection">No connection</string>
     <string name="photos_checking_backup">Checking backup…</string>
     <string name="photos_waiting_wifi">Waiting for Wi-Fi</string>
@@ -57,7 +57,7 @@
     <string name="photos_video">Video</string>
     <string name="photos_locked">locked</string>
     <string name="photos_still_uploading">still uploading</string>
-    <string name="photos_kept_on_phone">Kept on this phone</string>
+    <string name="photos_kept_on_phone">Keeping on this phone</string>
     <string name="photos_moved_to_trash">Moved to Trash</string>
     <string name="photos_move_title">Move to</string>
     <string name="photos_select_all">Select all</string>

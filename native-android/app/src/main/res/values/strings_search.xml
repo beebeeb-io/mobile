@@ -37,6 +37,6 @@
     <string name="search_duplicated">Duplicated</string>
     <string name="search_moved_trash">Moved to Trash</string>
     <string name="search_undo">Undo</string>
-    <string name="search_kept_on_phone">Kept on this phone</string>
+    <string name="search_kept_on_phone">Keeping on this phone</string>
     <string name="search_error">Something went wrong. Try again.</string>
 </resources>

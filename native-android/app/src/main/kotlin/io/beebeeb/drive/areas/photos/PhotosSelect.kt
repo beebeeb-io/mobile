@@ -35,7 +35,7 @@ internal fun PhotosSelectBar(
             ABarAction(AkIcon.Trash, stringResource(R.string.photos_trash), onClick = onTrash),
         ),
         menu = listOf(
-            AMenuItem(label = stringResource(R.string.photos_move_title), icon = AkIcon.Move, onClick = onMove),
+            AMenuItem(label = stringResource(R.string.actions_move), icon = AkIcon.Move, onClick = onMove),
             AMenuItem(label = stringResource(R.string.photos_select_all), icon = AkIcon.Select, onClick = onSelectAll),
         ),
     )

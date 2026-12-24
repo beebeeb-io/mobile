@@ -97,7 +97,7 @@
     <string name="shared_could_not_load">Could not load</string>
     <string name="shared_could_not_open">Couldn\'t open the item.</string>
     <string name="shared_couldnt_offline">Couldn\'t keep it on this phone.</string>
-    <string name="shared_kept_offline">Kept on this phone</string>
+    <string name="shared_kept_offline">Keeping on this phone</string>
     <string name="shared_move_to">Move to</string>
     <string name="shared_size_100_mb">100 MB</string>
     <string name="shared_size_500_mb">500 MB</string>

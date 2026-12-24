@@ -2,10 +2,10 @@ package io.beebeeb.drive.areas.photos
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -136,13 +136,11 @@ fun photoSpoken(item: FileItem, length: String?): String {
 }
 
 /** The chips over the grid: All first when there is a choice. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PhotosChips(chips: List<PhotoChip>, current: PhotoSource, onChoose: (PhotoChip) -> Unit) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = AkSize.gutter, vertical = 8.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = AkSize.gutter, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         chips.forEach { chip ->
             AChip(label = chip.label, onClick = { onChoose(chip) }, on = chip.source == current)
