@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -318,97 +319,4 @@ private fun CompareBody(services: Services, router: Router, onClose: (() -> Unit
             },
         )
     }
-}
-
-@Composable
-private fun CompareChoices(
-    settings: PreviewSettings,
-    canHeic: Boolean,
-    sizeNames: Map<Int, String>,
-    formatNames: Map<PreviewSettings.Format, String>,
-    estimates: Map<String, Long>,
-    hasEstimate: Boolean,
-    onChoose: (PreviewSettings) -> Unit,
-    onPickPhoto: () -> Unit,
-) {
-    Column(
-        Modifier.fillMaxWidth().background(Ak.colors.sheet).padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (pixels in PreviewSettings.sizes) {
-                CompareTile(
-                    title = sizeNames[pixels] ?: "$pixels",
-                    sub = estimates["${settings.format.name}:$pixels"]?.takeIf { hasEstimate }?.let { formatBytes(it) },
-                    selected = settings.pixels == pixels,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onChoose(settings.copy(pixels = pixels)) },
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val formats = if (canHeic) PreviewSettings.Format.entries else listOf(PreviewSettings.Format.Jpeg)
-            for (format in formats) {
-                CompareTile(
-                    title = formatNames[format] ?: format.name,
-                    sub = estimates["${format.name}:${settings.pixels}"]?.takeIf { hasEstimate }?.let { formatBytes(it) },
-                    selected = settings.format == format,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onChoose(settings.copy(format = format)) },
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        ABtn(
-            label = stringResource(R.string.compare_choose_photo),
-            onClick = onPickPhoto,
-            kind = ABtnKind.Text,
-            size = ABtnSize.Medium,
-            icon = AkIcon.Photo,
-        )
-    }
-}
-
-@Composable
-private fun CompareTile(
-    title: String,
-    sub: String?,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(10.dp)
-    Column(
-        modifier
-            .clip(shape)
-            .border(1.dp, if (selected) Ak.colors.amber else Color.White.copy(alpha = 0.25f), shape)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(title, style = Ak.type.sub, color = Color.White, textAlign = TextAlign.Center)
-        if (sub != null) {
-            Text(sub, style = Ak.type.cap, color = Color.White.copy(alpha = 0.65f), textAlign = TextAlign.Center)
-        }
-    }
-}
-
-/** Makes a local picture from Android's picker: the full image and a preview scaled to the chosen size. */
-private fun localImages(context: Context, uri: Uri, settings: PreviewSettings): CompareImages {
-    val bytes = readUri(context, uri)
-    val full = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IllegalStateException("image")
-    val ratio = if (full.width > settings.pixels) settings.pixels.toFloat() / full.width else 1f
-    val small = if (ratio < 1f) {
-        Bitmap.createScaledBitmap(full, (full.width * ratio).roundToInt(), (full.height * ratio).roundToInt(), true)
-    } else {
-        full
-    }
-    val out = ByteArrayOutputStream()
-    small.compress(
-        if (settings.format == PreviewSettings.Format.Heic) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.JPEG,
-        85,
-        out,
-    )
-    return CompareImages(full, small, bytes.size.toLong(), out.size().toLong())
 }

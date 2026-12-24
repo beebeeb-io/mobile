@@ -172,10 +172,11 @@ private val GuideSteps = listOf(
 fun GuideHost(services: Services, router: Router, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val requested by router.guideRequested.collectAsState()
+    val firstRun by services.settings.firstRun.collectAsState()
     var step by remember { mutableStateOf(-1) }
 
-    LaunchedEffect(Unit) {
-        if (services.settings.firstRun.value.done && SetupMemory.takeGuidePending(context)) {
+    LaunchedEffect(firstRun.done) {
+        if (firstRun.done && SetupMemory.takeGuidePending(context)) {
             router.startGuide()
         }
     }

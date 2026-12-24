@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -215,6 +216,7 @@ private fun CompareDivider(
         Modifier.offset { IntOffset(left.roundToInt(), top.roundToInt()) }
             .size(48.dp)
             .shadow(6.dp, CircleShape)
+            .systemGestureExclusion()
             .background(Color.White, CircleShape)
             .semantics {
                 contentDescription = label
