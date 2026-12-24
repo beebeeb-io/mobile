@@ -434,38 +434,36 @@ fun BackupFolderScreen(
                 icon = AkIcon.DownloadCircle,
                 onClick = { toggleOffline(listOf(item)) },
             )
-            if (item.isFolder) {
-                BackupSheetAction(
-                    label = stringResource(R.string.actions_rename),
-                    icon = AkIcon.Edit,
-                    onClick = {
-                        if (mail) protectedWords() else {
-                            sheet = null
-                            router.toast(readOnlyWords)
-                        }
-                    },
-                )
-                BackupSheetAction(
-                    label = stringResource(R.string.actions_move),
-                    icon = AkIcon.Move,
-                    onClick = {
-                        if (mail) protectedWords() else {
-                            sheet = null
-                            router.toast(readOnlyWords)
-                        }
-                    },
-                )
-                BackupSheetAction(
-                    label = stringResource(R.string.actions_duplicate),
-                    icon = AkIcon.Copy,
-                    onClick = {
-                        if (mail) protectedWords() else {
-                            sheet = null
-                            router.toast(readOnlyWords)
-                        }
-                    },
-                )
-            }
+            BackupSheetAction(
+                label = stringResource(R.string.actions_rename),
+                icon = AkIcon.Edit,
+                onClick = {
+                    if (mail) protectedWords() else {
+                        sheet = null
+                        router.toast(readOnlyWords)
+                    }
+                },
+            )
+            BackupSheetAction(
+                label = stringResource(R.string.actions_move),
+                icon = AkIcon.Move,
+                onClick = {
+                    if (mail) protectedWords() else {
+                        sheet = null
+                        router.toast(readOnlyWords)
+                    }
+                },
+            )
+            BackupSheetAction(
+                label = stringResource(R.string.actions_duplicate),
+                icon = AkIcon.Copy,
+                onClick = {
+                    if (mail) protectedWords() else {
+                        sheet = null
+                        router.toast(readOnlyWords)
+                    }
+                },
+            )
             BackupSheetAction(
                 label = stringResource(R.string.backup_move_to_trash),
                 icon = AkIcon.Trash,

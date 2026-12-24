@@ -22,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.BackupDevice
@@ -31,6 +33,7 @@ import io.beebeeb.drive.core.BackupStatus
 import io.beebeeb.drive.core.BackupSummary
 import io.beebeeb.drive.core.MailBackup
 import io.beebeeb.drive.core.Permission
+import io.beebeeb.drive.core.PermissionState
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
@@ -139,7 +142,7 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
         val result = services.system.ask(perm)
         if (result.allows) {
             save(next)
-        } else if (result == io.beebeeb.drive.core.PermissionState.Denied) {
+        } else if (result == PermissionState.Denied) {
             showAccess = true
         }
     }
@@ -185,10 +188,27 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
                 contentPadding = PaddingValues(bottom = LocalAScreenEnd.current),
             ) {
                 item(key = "status") {
+                    val blockLabel = if (paused) {
+                        stringResource(
+                            R.string.backup_paused_a11y,
+                            title,
+                            sub ?: "",
+                            stringResource(R.string.backup_backed_up_of, countText(status.done), countText(status.total)),
+                        )
+                    } else {
+                        null
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                            .padding(horizontal = 16.dp, vertical = 16.dp)
+                            .then(
+                                if (blockLabel != null) {
+                                    Modifier.semantics(mergeDescendants = true) { contentDescription = blockLabel }
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -244,7 +264,11 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
                             ASwitchRow(
                                 title = stringResource(R.string.backup_photos_and_videos),
                                 checked = settings.photos,
-                                sub = stringResource(R.string.backup_photos_videos_sub),
+                                sub = if (paused) {
+                                    stringResource(R.string.backup_paused)
+                                } else {
+                                    stringResource(R.string.backup_photos_videos_sub)
+                                },
                                 onCheckedChange = { on ->
                                     if (on) togglePermission(Permission.Photos, settings.copy(photos = true))
                                     else save(settings.copy(photos = false))

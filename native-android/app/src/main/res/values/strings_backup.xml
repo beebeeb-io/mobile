@@ -47,6 +47,7 @@
     <string name="backup_nothing_to_retry">Nothing to try again</string>
     <string name="backup_nothing_to_retry_text">Items that couldn\'t back up show here.</string>
     <string name="backup_paused">Paused</string>
+    <string name="backup_paused_a11y">%1$s, %2$s, %3$s</string>
     <string name="backup_wifi">Wi-Fi</string>
     <string name="backup_mobile_data">Mobile data</string>
     <string name="backup_no_connection">No connection</string>

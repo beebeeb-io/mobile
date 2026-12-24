@@ -283,13 +283,6 @@ fun BackupsFolderScreen(services: Services, router: Router, account: AccountClie
                 title = noBackups,
                 modifier = Modifier.fillMaxSize(),
                 text = noBackupsText,
-                actions = {
-                    StateButton(
-                        title = stringResource(R.string.actions_open_settings),
-                        style = StateButtonStyle.Amber,
-                        onClick = { router.setTab(io.beebeeb.drive.core.AppTab.Settings) },
-                    )
-                },
             )
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize(),
