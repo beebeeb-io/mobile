@@ -155,6 +155,7 @@ fun NewFileSheet(folder: FileID?, services: Services, router: Router, onClose: (
     var suffix by remember { mutableStateOf("txt") }
     var place by remember { mutableStateOf("") }
     var taken by remember { mutableStateOf<String?>(null) }
+    var typed by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -165,7 +166,7 @@ fun NewFileSheet(folder: FileID?, services: Services, router: Router, onClose: (
     val problem = nameProblem(stem)
     val extBad = !markdown && suffix.isNotEmpty() && (suffix in NON_TEXT || !TEXT_EXT.matches(suffix))
     val extEmpty = !markdown && suffix.isEmpty()
-    val nameError = when {
+    val nameProblem = when {
         problem != null -> stringResource(problem)
         taken == name -> stringResource(R.string.text_taken, name)
         else -> null
@@ -175,7 +176,7 @@ fun NewFileSheet(folder: FileID?, services: Services, router: Router, onClose: (
         extBad -> stringResource(R.string.text_not_text)
         else -> null
     }
-    val errorLine = extError ?: failed.takeIf { it.isNotBlank() }
+    val errorLine = extError ?: nameProblem.takeIf { typed } ?: failed.takeIf { it.isNotBlank() }
     val ready = !busy && problem == null && !extEmpty && !extBad && failed.isBlank() && taken != name
 
     fun closeAll() = onClose()
@@ -216,6 +217,7 @@ fun NewFileSheet(folder: FileID?, services: Services, router: Router, onClose: (
         base = ""
         suffix = if (isMd) "md" else "txt"
         taken = null
+        typed = false
         failed = ""
         val wanted = if (isMd) "Untitled note.md" else "Untitled.txt"
         val free = runCatching { services.transfers.freeName(wanted, folder) }.getOrDefault(wanted)
@@ -245,11 +247,10 @@ fun NewFileSheet(folder: FileID?, services: Services, router: Router, onClose: (
         taken = if (free != null && free != name) name else null
     }
 
-    BackHandler(enabled = type != null) { type = null }
-
     ASheet(
         onDismiss = onClose,
         content = {
+            BackHandler(enabled = type != null) { type = null }
             if (type == null) {
                 Text(
                     text = stringResource(R.string.text_new_file),
@@ -302,6 +303,7 @@ fun NewFileSheet(folder: FileID?, services: Services, router: Router, onClose: (
                         value = base,
                         onValueChange = {
                             base = it
+                            typed = true
                             failed = ""
                         },
                         label = stringResource(R.string.text_name),
@@ -319,6 +321,7 @@ fun NewFileSheet(folder: FileID?, services: Services, router: Router, onClose: (
                             value = suffix,
                             onValueChange = {
                                 suffix = sanitizeExt(it)
+                                typed = true
                                 failed = ""
                             },
                             label = stringResource(R.string.text_extension),

@@ -95,10 +95,6 @@ fun FolderPickerSheet(
         }
     }
 
-    BackHandler(enabled = levels.size > 1) {
-        levels = levels.dropLast(1)
-    }
-
     val allHere = moving.isNotEmpty() && moving.all { it.parent == here.id }
 
     ASheet(
@@ -106,6 +102,9 @@ fun FolderPickerSheet(
         title = title,
         sub = hereName,
     ) {
+        BackHandler(enabled = levels.size > 1) {
+            levels = levels.dropLast(1)
+        }
         when (val state = folders) {
             Folders.Loading -> ASkeleton(rows = 5)
             Folders.Failed -> {
