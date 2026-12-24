@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>method</key><string>app-store-connect</string>
+  <key>destination</key><string>export</string>
+  <key>teamID</key><string>R8352WDJJR</string>
+  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>iPhone Distribution</string>
+  <key>provisioningProfiles</key>
+  <dict>
+    <key>io.beebeeb.app</key><string>*[expo] io.beebeeb.app AppStore 2026-05-06T19:54:46.473Z</string>
+    <key>io.beebeeb.app.file-provider</key><string>*[expo] io.beebeeb.app.file-provider AppStore 2026-05-14T19:24:10.847Z</string>
+    <key>io.beebeeb.app.share</key><string>*[expo] io.beebeeb.app.share AppStore 2026-05-14T19:24:22.345Z</string>
+    <key>io.beebeeb.app.widget</key><string>*[expo] io.beebeeb.app.widget AppStore 2026-05-14T19:24:31.292Z</string>
+  </dict>
+  <key>uploadSymbols</key><true/>
+  <key>manageAppVersionAndBuildNumber</key><false/>
+</dict>
+</plist>

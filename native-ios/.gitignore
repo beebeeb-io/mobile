@@ -1,0 +1,7 @@
+# The repo root ignores vendor/, which on a Mac also hits Vendor/.
+!Vendor/
+Vendor/Core/
+.deps/
+.build/
+.swiftpm/
+*.xcodeproj/
