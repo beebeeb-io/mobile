@@ -126,6 +126,7 @@ internal fun syncStack(
     stack: MutableState<List<Route>>,
     want: List<Route>,
 ) {
+    if (stack.value.size == 1) while (nav.previousBackStackEntry != null) nav.popBackStack()
     val have = stack.value
     var common = 0
     while (common < have.size && common < want.size && have[common] == want[common]) {
@@ -138,7 +139,7 @@ internal fun syncStack(
         pops--
     }
     for (index in common until want.size) {
-        nav.navigate(want[index]) { launchSingleTop = true }
+        nav.navigate(want[index])
         stack.value = stack.value + want[index]
     }
 }
