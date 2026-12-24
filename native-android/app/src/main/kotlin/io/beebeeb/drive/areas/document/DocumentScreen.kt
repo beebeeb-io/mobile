@@ -46,6 +46,7 @@ import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
 import io.beebeeb.drive.kit.StatePage
@@ -160,7 +161,7 @@ fun DocumentScreen(
         failed != null -> ItemFailure(failed, onRetry = {
             failure = null
             attempt += 1
-        }, onBack = onBack, router = router)
+        }, onBack = onBack, router = router, services = services)
         else -> DocumentSkeleton(onBack)
     }
 }
@@ -234,7 +235,7 @@ private fun DocumentBody(
 
     val current = state
     when {
-        viewer == ViewerKind.None -> DocumentFrame(item, onBack, router) {
+        viewer == ViewerKind.None -> DocumentFrame(item, onBack, router, services) {
             LimitlessState(
                 icon = AkIcon.Doc,
                 title = stringResource(R.string.document_no_preview_title),
@@ -246,7 +247,7 @@ private fun DocumentBody(
             )
         }
         current is OpenState.Failed -> when (failureOf(current.error)) {
-            FailureKind.TooLarge -> TooLargePage(item, room, onBack, router)
+            FailureKind.TooLarge -> TooLargePage(item, room, onBack, router, services)
             FailureKind.Offline -> FailureFrame(
                 item = item,
                 icon = AkIcon.CloudOff,
@@ -255,6 +256,7 @@ private fun DocumentBody(
                 onRetry = retry,
                 onBack = onBack,
                 router = router,
+                services = services,
             )
             FailureKind.Locked -> FailureFrame(
                 item = item,
@@ -264,8 +266,9 @@ private fun DocumentBody(
                 onRetry = retry,
                 onBack = onBack,
                 router = router,
+                services = services,
             )
-            FailureKind.Unreadable -> DocumentFrame(item, onBack, router) {
+            FailureKind.Unreadable -> DocumentFrame(item, onBack, router, services) {
                 UnreadableState(
                     item = item,
                     files = services.files,
@@ -283,7 +286,7 @@ private fun DocumentBody(
                 )
             }
         }
-        tooLarge -> TooLargePage(item, room, onBack, router)
+        tooLarge -> TooLargePage(item, room, onBack, router, services)
         current is OpenState.Ready -> when (val content = current.content) {
             is PreviewContent.Text -> if (edit && content.document.editable) {
                 EditorScreen(item = item, document = content.document, services = services, router = router)
@@ -313,7 +316,7 @@ private fun DocumentBody(
                 ViewerKind.Word -> DocxScreen(item = item, services = services, router = router, onBack = onBack)
                 ViewerKind.Powerpoint -> PptxScreen(item = item, services = services, router = router, onBack = onBack)
                 ViewerKind.Excel -> SheetScreen(item = item, services = services, router = router, onBack = onBack)
-                else -> DocumentFrame(item, onBack, router) {
+                else -> DocumentFrame(item, onBack, router, services) {
                     LimitlessState(
                         icon = AkIcon.Doc,
                         title = stringResource(R.string.document_no_preview_title),
@@ -325,7 +328,7 @@ private fun DocumentBody(
                     )
                 }
             }
-            is PreviewContent.Image, is PreviewContent.Stream, PreviewContent.Unsupported -> DocumentFrame(item, onBack, router) {
+            is PreviewContent.Image, is PreviewContent.Stream, PreviewContent.Unsupported -> DocumentFrame(item, onBack, router, services) {
                 LimitlessState(
                     icon = AkIcon.Doc,
                     title = stringResource(R.string.document_no_preview_title),
@@ -361,11 +364,13 @@ private fun DocumentBody(
 }
 
 @Composable
-private fun DocumentBar(item: FileItem?, onBack: () -> Unit, router: Router) {
+private fun DocumentBar(item: FileItem?, onBack: () -> Unit, router: Router, services: Services) {
     if (item == null) {
         ABar(onBack = onBack)
         return
     }
+    val scope = rememberCoroutineScope()
+    var actions by remember(item.id) { mutableStateOf(false) }
     ABar(
         title = item.name,
         onBack = onBack,
@@ -378,10 +383,20 @@ private fun DocumentBar(item: FileItem?, onBack: () -> Unit, router: Router) {
             ABarAction(
                 icon = AkIcon.More,
                 label = stringResource(R.string.document_more),
-                onClick = { router.present(Route.Details(item.id)) },
+                onClick = { actions = true },
             ),
         ),
     )
+    if (actions) {
+        FileActionsSheet(
+            item = item,
+            services = services,
+            router = router,
+            onDismiss = { actions = false },
+            scope = scope,
+            onOpen = {},
+        )
+    }
 }
 
 @Composable
@@ -389,10 +404,11 @@ private fun DocumentFrame(
     item: FileItem?,
     onBack: () -> Unit,
     router: Router,
+    services: Services,
     content: @Composable () -> Unit,
 ) {
     AScreen(
-        bar = { DocumentBar(item, onBack, router) },
+        bar = { DocumentBar(item, onBack, router, services) },
         scroll = null,
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -419,6 +435,7 @@ private fun ItemFailure(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     router: Router,
+    services: Services,
 ) {
     val kind = (error as? DriveError)?.kind
     val icon = when (kind) {
@@ -441,6 +458,7 @@ private fun ItemFailure(
         onRetry = onRetry,
         onBack = onBack,
         router = router,
+        services = services,
     )
 }
 
@@ -453,8 +471,9 @@ private fun FailureFrame(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     router: Router,
+    services: Services,
 ) {
-    DocumentFrame(item, onBack, router) {
+    DocumentFrame(item, onBack, router, services) {
         StatePage(
             icon = icon,
             title = title,
@@ -471,8 +490,8 @@ private fun FailureFrame(
 }
 
 @Composable
-private fun TooLargePage(item: FileItem, room: Long?, onBack: () -> Unit, router: Router) {
-    DocumentFrame(item, onBack, router) {
+private fun TooLargePage(item: FileItem, room: Long?, onBack: () -> Unit, router: Router, services: Services) {
+    DocumentFrame(item, onBack, router, services) {
         StatePage(
             icon = AkIcon.Doc,
             title = stringResource(R.string.document_too_large_title),
@@ -538,7 +557,7 @@ private fun DecryptingPage(item: FileItem, services: Services, onBack: () -> Uni
         }
     }
 
-    DocumentFrame(item, onBack, router) {
+    DocumentFrame(item, onBack, router, services) {
         Box(
             Modifier
                 .size(1.dp)

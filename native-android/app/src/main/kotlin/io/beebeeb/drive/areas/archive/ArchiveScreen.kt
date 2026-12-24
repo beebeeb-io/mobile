@@ -35,6 +35,7 @@ import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.formatSize
 import io.beebeeb.drive.kit.unlocking
 import io.beebeeb.kit.AActions
@@ -78,6 +79,7 @@ fun ArchiveScreen(
     val unpacked = remember(entries) { entries.filter { !it.isFolder }.sumOf { it.size } }
     var askOpen by remember(item.id) { mutableStateOf(false) }
     var busy by remember(item.id) { mutableStateOf(false) }
+    var actions by remember(item.id) { mutableStateOf(false) }
 
     val goBack: () -> Unit = {
         if (at.isNotEmpty()) at = tree.parent(at) else onBack()
@@ -98,7 +100,7 @@ fun ArchiveScreen(
                     ABarAction(
                         icon = AkIcon.More,
                         label = stringResource(R.string.archive_more),
-                        onClick = { router.present(Route.Details(item.id)) },
+                        onClick = { actions = true },
                     ),
                 ),
             )
@@ -157,6 +159,17 @@ fun ArchiveScreen(
                     }
                 }
             },
+        )
+    }
+
+    if (actions) {
+        FileActionsSheet(
+            item = item,
+            services = services,
+            router = router,
+            onDismiss = { actions = false },
+            scope = scope,
+            onOpen = {},
         )
     }
 }

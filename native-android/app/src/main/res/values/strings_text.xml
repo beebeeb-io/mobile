@@ -35,6 +35,8 @@
     <!-- Reading text and code (DA-1512, DA-1527) -->
     <string name="text_edit">Edit</string>
     <string name="text_share">Share</string>
+    <string name="text_more">More</string>
+    <string name="text_more_actions">More actions</string>
     <string name="text_details">Details</string>
     <string name="text_copy_name">Copy file name</string>
     <string name="text_file_name_copied">File name copied</string>

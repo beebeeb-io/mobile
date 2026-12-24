@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +42,7 @@ import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
 import io.beebeeb.drive.kit.unlocking
@@ -82,6 +84,8 @@ fun PptxScreen(
     var askEdit by remember(item.id) { mutableStateOf(false) }
     var askOpen by remember(item.id) { mutableStateOf(false) }
     var openIndex by remember(item.id) { mutableIntStateOf(-1) }
+    var actions by remember(item.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(item.id, attempt) {
         state = PptxState.Loading
@@ -117,7 +121,7 @@ fun PptxScreen(
                 onBack = if (opened) ({ openIndex = -1 }) else onBack,
                 onEdit = { askEdit = true },
                 onShare = { router.present(Route.Share(item.id)) },
-                onDetails = { router.present(Route.Details(item.id)) },
+                onActions = { actions = true },
             )
         },
         scroll = null,
@@ -171,6 +175,17 @@ fun PptxScreen(
         onAskEdit = { askEdit = it },
         onAskOpen = { askOpen = it },
     )
+
+    if (actions) {
+        FileActionsSheet(
+            item = item,
+            services = services,
+            router = router,
+            onDismiss = { actions = false },
+            scope = scope,
+            onOpen = {},
+        )
+    }
 }
 
 /** The list of slides on the grey ground, with the line about what is shown at the end, or at the bottom when short. */

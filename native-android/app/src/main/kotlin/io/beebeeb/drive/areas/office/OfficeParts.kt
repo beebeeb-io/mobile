@@ -33,7 +33,6 @@ import io.beebeeb.kit.ASkeleton
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
-import io.beebeeb.kit.AMenuItem
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -61,14 +60,14 @@ internal val PaperLine = Color(0xFFE7E5E4)
 
 internal fun paperHex(color: Color): String = String.format(Locale.ROOT, "#%06X", 0xFFFFFF and color.toArgb())
 
-/** Back, name, Edit (pencil), Share and the three dots that open Details. */
+/** Back, name, Edit (pencil), Share and the three dots that open the file's sheet (DA-0402). */
 @Composable
 internal fun OfficeBar(
     title: String,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onShare: () -> Unit,
-    onDetails: () -> Unit,
+    onActions: () -> Unit,
 ) {
     ABar(
         title = title,
@@ -76,13 +75,7 @@ internal fun OfficeBar(
         actions = listOf(
             ABarAction(AkIcon.Edit, label = stringResource(R.string.text_edit), onClick = onEdit),
             ABarAction(AkIcon.Share, label = stringResource(R.string.text_share), onClick = onShare),
-        ),
-        menu = listOf(
-            AMenuItem(
-                label = stringResource(R.string.text_details),
-                icon = AkIcon.Info,
-                onClick = onDetails,
-            ),
+            ABarAction(AkIcon.More, label = stringResource(R.string.text_more), onClick = onActions),
         ),
     )
 }

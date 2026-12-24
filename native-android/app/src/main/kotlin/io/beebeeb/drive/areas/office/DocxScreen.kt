@@ -42,6 +42,7 @@ import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
 import io.beebeeb.drive.kit.unlocking
@@ -86,6 +87,7 @@ fun DocxScreen(
     var attempt by remember(item.id) { mutableIntStateOf(0) }
     var askEdit by remember(item.id) { mutableStateOf(false) }
     var askOpen by remember(item.id) { mutableStateOf(false) }
+    var actions by remember(item.id) { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(item.id, attempt) {
@@ -129,7 +131,7 @@ fun DocxScreen(
                 onBack = onBack,
                 onEdit = { askEdit = true },
                 onShare = { router.present(Route.Share(item.id)) },
-                onDetails = { router.present(Route.Details(item.id)) },
+                onActions = { actions = true },
             )
         },
         scroll = null,
@@ -209,6 +211,17 @@ fun DocxScreen(
         onAskEdit = { askEdit = it },
         onAskOpen = { askOpen = it },
     )
+
+    if (actions) {
+        FileActionsSheet(
+            item = item,
+            services = services,
+            router = router,
+            onDismiss = { actions = false },
+            scope = scope,
+            onOpen = {},
+        )
+    }
 }
 
 @Composable

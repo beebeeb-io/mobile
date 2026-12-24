@@ -46,6 +46,7 @@ import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
 import io.beebeeb.drive.kit.StatePage
@@ -118,6 +119,7 @@ fun SheetScreen(
     var showEdit by remember(item.id) { mutableStateOf(false) }
     var confirmOpen by remember(item.id) { mutableStateOf(false) }
     var sheetIndex by remember(item.id) { mutableIntStateOf(0) }
+    var actions by remember(item.id) { mutableStateOf(false) }
 
     LaunchedEffect(item.id, attempt) {
         state = SheetState.Loading
@@ -155,6 +157,11 @@ fun SheetScreen(
         if (item.offline == OfflineState.No) R.string.text_make_available_offline else R.string.text_remove_offline
     )
     val menu = listOf(
+        AMenuItem(
+            label = stringResource(R.string.text_more_actions),
+            icon = AkIcon.MoreH,
+            onClick = { actions = true },
+        ),
         AMenuItem(
             label = offlineLabel,
             icon = AkIcon.DownloadCircle,
@@ -315,6 +322,16 @@ fun SheetScreen(
                     if (!openCopy(context, services, item)) router.toast(noApp)
                 }
             },
+        )
+    }
+    if (actions) {
+        FileActionsSheet(
+            item = item,
+            services = services,
+            router = router,
+            onDismiss = { actions = false },
+            scope = scope,
+            onOpen = {},
         )
     }
 }

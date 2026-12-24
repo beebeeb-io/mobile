@@ -58,6 +58,7 @@ import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.TextDocument
+import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.formatSize
 import io.beebeeb.drive.kit.opening
 import io.beebeeb.drive.kit.unlocking
@@ -216,6 +217,7 @@ private fun textMenu(
     editable: Boolean,
     onEdit: (() -> Unit)?,
     onShare: () -> Unit,
+    onActions: () -> Unit,
     services: Services,
     router: Router,
 ): List<AMenuItem> {
@@ -224,6 +226,7 @@ private fun textMenu(
     val shareLabel = stringResource(R.string.text_share)
     val offlineLabel = stringResource(R.string.text_make_available_offline)
     val detailsLabel = stringResource(R.string.text_details)
+    val moreLabel = stringResource(R.string.text_more_actions)
     val copyLabel = stringResource(R.string.text_copy_name)
     val copiedLabel = stringResource(R.string.text_file_name_copied)
     val keepingLabel = stringResource(R.string.text_keeping_on_phone)
@@ -241,6 +244,7 @@ private fun textMenu(
             )
         }
         add(AMenuItem(label = detailsLabel, icon = AkIcon.Info, onClick = { router.push(Route.Details(item.id)) }))
+        add(AMenuItem(label = moreLabel, icon = AkIcon.MoreH, onClick = onActions))
         add(
             AMenuItem(label = copyLabel, icon = AkIcon.Copy, onClick = {
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(null, item.name))
@@ -282,6 +286,7 @@ fun TextScreen(
     var segment by remember(item.id) { mutableStateOf(0) }
     var linkUrl by remember { mutableStateOf<String?>(null) }
     var confirmOpen by remember { mutableStateOf(false) }
+    var actions by remember(item.id) { mutableStateOf(false) }
 
     val colors = syntaxColors()
     val source by produceState<SourceState?>(null, document.text, ext, colors, document.totalLines) {
@@ -325,7 +330,15 @@ fun TextScreen(
             )
         }
     }
-    val menu = textMenu(item = item, editable = editable, onEdit = onEdit, onShare = doShare, services = services, router = router)
+    val menu = textMenu(
+        item = item,
+        editable = editable,
+        onEdit = onEdit,
+        onShare = doShare,
+        onActions = { actions = true },
+        services = services,
+        router = router,
+    )
 
     val renderedScroll = rememberScrollState()
     val mdSourceScroll = rememberScrollState()
@@ -527,6 +540,16 @@ fun TextScreen(
             onCopied = { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) router.toast(copiedLabel) },
         )
     }
+    if (actions) {
+        FileActionsSheet(
+            item = item,
+            services = services,
+            router = router,
+            onDismiss = { actions = false },
+            scope = scope,
+            onOpen = {},
+        )
+    }
 }
 
 /** DA-1511: a Word or PowerPoint file from before 2007 has no preview; it opens in another app or stays on this phone. */
@@ -551,7 +574,16 @@ fun OlderOfficeScreen(
     val keeping = stringResource(R.string.text_keeping_on_phone)
     val noApp = stringResource(R.string.text_no_app)
     var confirm by remember { mutableStateOf(false) }
-    val menu = textMenu(item = item, editable = false, onEdit = null, onShare = onShare, services = services, router = router)
+    var actions by remember(item.id) { mutableStateOf(false) }
+    val menu = textMenu(
+        item = item,
+        editable = false,
+        onEdit = null,
+        onShare = onShare,
+        onActions = { actions = true },
+        services = services,
+        router = router,
+    )
 
     AScreen(
         bar = {
@@ -598,6 +630,16 @@ fun OlderOfficeScreen(
                     }
                 }
             },
+        )
+    }
+    if (actions) {
+        FileActionsSheet(
+            item = item,
+            services = services,
+            router = router,
+            onDismiss = { actions = false },
+            scope = scope,
+            onOpen = {},
         )
     }
 }

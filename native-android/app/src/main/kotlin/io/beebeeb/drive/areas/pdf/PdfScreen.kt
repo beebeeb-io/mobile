@@ -51,6 +51,7 @@ import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
 import io.beebeeb.drive.kit.StatePage
@@ -105,6 +106,7 @@ fun PdfScreen(
     var pendingLink by remember(item.id) { mutableStateOf<String?>(null) }
     var zoom by remember(item.id) { mutableFloatStateOf(PDF_MIN_ZOOM) }
     var page by remember(item.id) { mutableIntStateOf(0) }
+    var actions by remember(item.id) { mutableStateOf(false) }
 
     LaunchedEffect(item.id, attempt) {
         state = PdfState.Loading
@@ -181,7 +183,7 @@ fun PdfScreen(
                         router.present(Route.Share(item.id))
                     },
                     ABarAction(AkIcon.More, label = stringResource(R.string.pdf_more)) {
-                        router.present(Route.Details(item.id))
+                        actions = true
                     },
                 ),
             )
@@ -288,6 +290,17 @@ fun PdfScreen(
                 }),
             ),
             text = link,
+        )
+    }
+
+    if (actions) {
+        FileActionsSheet(
+            item = item,
+            services = services,
+            router = router,
+            onDismiss = { actions = false },
+            scope = scope,
+            onOpen = {},
         )
     }
 }
