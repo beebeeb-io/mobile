@@ -86,7 +86,7 @@ private fun SaveHost(
         )
         SavePhase.Unreadable -> UnreadableDialog(onOk = { vm.closedDialog() })
         SavePhase.Picker -> SavePickerSheet(vm = vm, onClose = { vm.closeFromPicker() })
-        SavePhase.Saving -> SaveSavingSheet(vm = vm, ui = ui, onDismiss = { vm.onFinish?.invoke() })
+        SavePhase.Saving -> SaveSavingSheet(vm = vm, ui = ui)
         SavePhase.Saved -> SaveSavedSheet(ui = ui, onClose = { vm.onFinish?.invoke() })
         SavePhase.Failed -> FailedDialog(
             onCancel = { vm.cancelFailed() },

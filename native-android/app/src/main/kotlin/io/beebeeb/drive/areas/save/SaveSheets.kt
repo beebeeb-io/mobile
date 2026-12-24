@@ -48,13 +48,10 @@ import kotlinx.coroutines.delay
 /** DA-0903: saving. As high as its content; Cancel stops what was started; putting it away lets the upload go on. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SaveSavingSheet(vm: SaveViewModel, ui: SaveUi, onDismiss: () -> Unit) {
+fun SaveSavingSheet(vm: SaveViewModel, ui: SaveUi) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
-        onDismissRequest = {
-            vm.dismissSaving()
-            onDismiss()
-        },
+        onDismissRequest = { vm.dismissSaving() },
         sheetState = state,
         containerColor = Ak.colors.sheet,
         contentColor = Ak.colors.ink,

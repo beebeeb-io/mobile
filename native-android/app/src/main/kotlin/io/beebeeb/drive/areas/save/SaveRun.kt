@@ -1,5 +1,6 @@
 package io.beebeeb.drive.areas.save
 
+import android.widget.Toast
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.ConflictChoice
@@ -25,6 +26,7 @@ fun SaveViewModel.save(folder: FileID?, label: String) {
     folderId = folder
     folderLabel = label
     dismissed = false
+    sourcesOpen = false
     ourIds = mutableSetOf()
     stagedFiles = emptyList()
     initialIds = services.transfers.items.value.map { it.id }.toSet()
@@ -94,6 +96,8 @@ fun SaveViewModel.keepBoth() {
     if (job?.isActive == true) return
     val next = keepBothNames.ifEmpty { named }
     keepBothNames = emptyList()
+    dismissed = false
+    sourcesOpen = false
     _ui.update { it.copy(clash = null) }
     job = app.scope.launch(Dispatchers.IO) {
         beginSaving(next)
@@ -116,11 +120,12 @@ private suspend fun SaveViewModel.runSave(targets: List<Pair<SharedItem, String>
     val folder = folderId
     try {
         val staged = if (stagedFiles.size == targets.size && stagedFiles.all { it.file.exists() }) {
+            openedSources()
             stagedFiles
         } else {
             withContext(Dispatchers.IO) {
                 val dir = cacheDir ?: SaveCache.fresh(app).also { cacheDir = it }
-                SaveCache.copyAll(app, items, dir)
+                SaveCache.copyAll(app, items, dir) { openedSources() }
             }
         }
         stagedFiles = staged
@@ -232,11 +237,26 @@ private fun SaveViewModel.saved() {
     }
 }
 
+/** The shared streams are all open: the work no longer needs the activity, so a sheet that was put away closes now. */
+private fun SaveViewModel.openedSources() {
+    sourcesOpen = true
+    if (dismissed) viewModelScope.launch(Dispatchers.Main) { onFinish?.invoke() }
+}
+
 private fun SaveViewModel.failed(kind: SaveTrouble) {
     if (dismissed) {
         stagedFiles = emptyList()
         SaveCache.delete(cacheDir)
         cacheDir = null
+        val text = when (kind) {
+            SaveTrouble.StorageFull -> app.getString(R.string.save_storage_title) + " " + app.getString(R.string.save_storage_text)
+            SaveTrouble.Unreadable -> app.getString(R.string.save_unreadable_title) + " " + app.getString(R.string.save_unreadable_text)
+            SaveTrouble.Failed -> app.getString(R.string.save_failed_title) + " " + app.getString(R.string.save_failed_text)
+        }
+        viewModelScope.launch(Dispatchers.Main) {
+            Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+            onFinish?.invoke()
+        }
         return
     }
     when (kind) {
@@ -250,6 +270,7 @@ private fun SaveViewModel.failed(kind: SaveTrouble) {
 fun SaveViewModel.retry() {
     if (job?.isActive == true) return
     dismissed = false
+    sourcesOpen = false
     job = app.scope.launch(Dispatchers.IO) {
         beginSaving(named)
         val failedRows = services.transfers.items.value.filter { it.id in ourIds && it.state is UploadState.Failed }
@@ -262,7 +283,7 @@ fun SaveViewModel.retry() {
                 runSave(named)
             } else {
                 try {
-                    val staged = SaveCache.copyAll(app, items, cacheDir ?: SaveCache.fresh(app).also { cacheDir = it })
+                    val staged = SaveCache.copyAll(app, items, cacheDir ?: SaveCache.fresh(app).also { cacheDir = it }) { openedSources() }
                     stagedFiles = staged
                 } catch (e: CancellationException) {
                     throw e
@@ -305,6 +326,11 @@ fun SaveViewModel.cancelFailed() {
 /** The sheet was put away while saving: the work goes on, the sheet closes (DA-0903). */
 fun SaveViewModel.dismissSaving() {
     dismissed = true
+    if (sourcesOpen || job?.isActive != true) {
+        onFinish?.invoke()
+    } else {
+        _ui.update { it.copy(phase = SavePhase.Checking) }
+    }
 }
 
 /** Closed on DA-0902 or the sign-in dialogs: nothing is saved. */

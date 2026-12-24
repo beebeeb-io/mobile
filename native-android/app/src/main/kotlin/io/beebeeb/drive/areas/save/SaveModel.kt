@@ -11,6 +11,7 @@ import io.beebeeb.drive.core.FilesService
 import io.beebeeb.drive.core.PlanInfo
 import io.beebeeb.kit.AkIcon
 import java.io.File
+import java.io.InputStream
 import java.util.UUID
 
 /** One item shared into Beebeeb, read from the other app's content address. */
@@ -112,16 +113,26 @@ object SaveCache {
     fun fresh(context: Context): File = File(root(context), UUID.randomUUID().toString()).apply { mkdirs() }
 
     /** Copies every shared item into [into]. Throws when one can no longer be opened. */
-    fun copyAll(context: Context, items: List<SharedItem>, into: File): List<StagedFile> {
+    fun copyAll(context: Context, items: List<SharedItem>, into: File, onOpened: () -> Unit = {}): List<StagedFile> {
         val resolver = context.contentResolver
-        val out = ArrayList<StagedFile>(items.size)
-        for ((i, item) in items.withIndex()) {
-            val target = File(into, "${i}_${safeName(item.name)}")
-            val input = resolver.openInputStream(item.url) ?: throw DriveError(DriveError.Kind.Unreadable, "")
-            input.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
-            out.add(StagedFile(item.name, target, target.length()))
+        val inputs = ArrayList<Pair<SharedItem, InputStream>>(items.size)
+        try {
+            for (item in items) {
+                val input = resolver.openInputStream(item.url) ?: throw DriveError(DriveError.Kind.Unreadable, "")
+                inputs.add(item to input)
+            }
+            onOpened()
+            val out = ArrayList<StagedFile>(items.size)
+            for ((i, pair) in inputs.withIndex()) {
+                val (item, input) = pair
+                val target = File(into, "${i}_${safeName(item.name)}")
+                input.use { src -> target.outputStream().use { dst -> src.copyTo(dst) } }
+                out.add(StagedFile(item.name, target, target.length()))
+            }
+            return out
+        } finally {
+            for ((_, input) in inputs) runCatching { input.close() }
         }
-        return out
     }
 
     /** A new copy of [file] in a folder of its own, for [io.beebeeb.drive.core.UploadSource.Picked]. */

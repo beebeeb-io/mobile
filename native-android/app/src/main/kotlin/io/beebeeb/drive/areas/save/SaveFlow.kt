@@ -79,6 +79,7 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
     internal var stagedFiles: List<StagedFile> = emptyList()
     internal var job: Job? = null
     internal var dismissed = false
+    @Volatile internal var sourcesOpen = false
 
     fun start(activity: FragmentActivity, intent: Intent) {
         if (started) return
