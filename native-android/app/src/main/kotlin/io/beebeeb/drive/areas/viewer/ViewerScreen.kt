@@ -78,7 +78,7 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
     }
 
     if (item.kind == FileKind.Audio) {
-        AudioRoute(items, start, services, router)
+        AudioRoute(items, item.id, services, router)
         return
     }
 
