@@ -91,7 +91,7 @@ internal fun MessageHost(
 
     val shape = RoundedCornerShape(20.dp)
     val background = if (isSystemInDarkTheme()) Color(0xFF2C2C2E) else Color(0xFF000000)
-    val actionLabel = stringResource(R.string.actions_undo)
+    val actionLabel = toast.action ?: stringResource(R.string.actions_undo)
 
     Box(
         modifier = modifier
