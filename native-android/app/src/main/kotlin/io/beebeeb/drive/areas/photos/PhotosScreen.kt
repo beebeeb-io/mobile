@@ -252,7 +252,9 @@ fun PhotosScreen(services: Services, router: Router) {
             loadChips(current)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            router.toast(e.words ?: errorText)
+        }
         if (myEpoch != epoch) return@LaunchedEffect
         if (current != PhotoSource.All && chips.none { it.source == current }) {
             source = PhotoSource.All
@@ -480,7 +482,9 @@ fun PhotosScreen(services: Services, router: Router) {
                                 if (src == source && sections == list) selection = all
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (_: Exception) {}
+                            } catch (e: Exception) {
+                                router.toast(e.words ?: errorText)
+                            }
                         }
                     }
                 },
