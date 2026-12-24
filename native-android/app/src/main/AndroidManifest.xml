@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <!-- Audio keeps playing when the app is not in front (P39, DA-1503 and DA-1504). Its card needs no notification permission. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- First-time setup (P36): photo backup, contacts and calendar backup. Notifications use POST_NOTIFICATIONS above. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -62,6 +64,16 @@
             android:name=".live.transfers.UploadJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Plays audio in a media session while the app is away; Android draws its lock-screen card and its buttons (DA-1503, DA-1504). -->
+        <service
+            android:name=".areas.audio.AudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
 
         <!-- Hands the camera app a private place to write a photo it takes for a folder (DA-0418). Its files are never shared or readable by another app. -->
         <provider
