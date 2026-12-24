@@ -29,6 +29,8 @@ import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.BannerPage
+import io.beebeeb.drive.kit.BannerStack
 import io.beebeeb.drive.kit.NameDialog
 import io.beebeeb.kit.ABar
 import io.beebeeb.kit.ABarAction
@@ -182,6 +184,7 @@ internal fun SharedScreen(services: Services, router: Router, start: Int = 0) {
     AScreen(modifier = Modifier.fillMaxSize(), bar = bar, fab = fab, scroll = null) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
+                BannerStack(page = BannerPage.List, services = services, router = router)
                 ASeg(
                     items = listOf(
                         stringResource(R.string.shared_seg_with_me),
