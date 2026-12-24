@@ -19,6 +19,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
@@ -139,18 +140,12 @@ private fun BrandRow() {
 /** A rounded bar 0 to 1: amber for the part, line for the rest. */
 @Composable
 private fun Meter(fraction: Float) {
-    val f = fraction.coerceIn(0f, 1f)
-    val full = (LocalSize.current.width - 28.dp).coerceAtLeast(0.dp)
-    Box(
-        modifier = GlanceModifier.fillMaxWidth().height(4.dp).background(WidgetPalette.track).cornerRadius(2.dp),
-    ) {
-        if (f > 0f) {
-            Box(
-                modifier = GlanceModifier.width(full * f).height(4.dp)
-                    .background(WidgetPalette.amber).cornerRadius(2.dp),
-            ) {}
-        }
-    }
+    LinearProgressIndicator(
+        progress = fraction.coerceIn(0f, 1f),
+        modifier = GlanceModifier.fillMaxWidth().height(4.dp).cornerRadius(2.dp),
+        color = WidgetPalette.amber,
+        backgroundColor = WidgetPalette.track,
+    )
 }
 
 private val routeKey = ActionParameters.Key<String>(WidgetRouteActivity.EXTRA_ROUTE)
