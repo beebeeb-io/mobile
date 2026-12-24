@@ -10,6 +10,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import io.beebeeb.drive.account.AccountPageRoute
+import io.beebeeb.drive.account.plansPages
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.shell.DriveShell
 import io.beebeeb.kit.ASecureWindow
@@ -45,6 +46,7 @@ class MainActivity : FragmentActivity() {
                                 onClose = { parts.router.dismiss() },
                             )
                         }
+                        plansPages(gate, parts.router)
                     },
                 )
             }

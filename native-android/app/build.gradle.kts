@@ -103,6 +103,8 @@ dependencies {
     // The look, and everything around the account. `account` also brings core's functions (uniffi.beebeeb_uniffi) and coroutines.
     implementation(libs.kit)
     implementation(libs.account)
+    // The Google Play plan store of android-kit (P50); Google's billing library stays inside it.
+    implementation(libs.billing)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

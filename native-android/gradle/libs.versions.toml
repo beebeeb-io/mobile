@@ -21,6 +21,8 @@ documentfile = "1.1.0"
 [libraries]
 kit = { module = "io.beebeeb.android:kit" }
 account = { module = "io.beebeeb.android:account" }
+# Google Play's store for plans; the only Google library in the app, and it lives in android-kit (rule 8).
+billing = { module = "io.beebeeb.android:billing" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }

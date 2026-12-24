@@ -40,6 +40,7 @@ import io.beebeeb.account.BeebeebProduct
 import io.beebeeb.account.BeebeebSplash
 import io.beebeeb.account.FirstStartResult
 import io.beebeeb.account.ProductSetup
+import io.beebeeb.billing.GooglePlayStore
 import io.beebeeb.drive.BuildConfig
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.Route
@@ -85,6 +86,8 @@ class AccountGate(app: Application, private val router: Router) {
                 text = "A passkey, the app lock, photo backup and the Files app. About a minute.",
                 action = "Set up Drive",
             ),
+            // Google Play sells Drive's plans; the account package asks it for prices and sends every purchase to our server (P50).
+            planStore = GooglePlayStore(app),
             // Before signing out, while the session still works: clear what the live layer can. What stays is shown by the shell.
             beforeSignOut = {
                 val stayed = DriveLive.signOut()
