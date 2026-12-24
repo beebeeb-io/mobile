@@ -34,6 +34,9 @@ import io.beebeeb.drive.kit.StatePage
 import io.beebeeb.drive.kit.words
 import io.beebeeb.kit.ABar
 import io.beebeeb.kit.ABarAction
+import io.beebeeb.kit.ABtn
+import io.beebeeb.kit.ABtnKind
+import io.beebeeb.kit.ABtnSize
 import io.beebeeb.kit.AProgress
 import io.beebeeb.kit.ARowLine
 import io.beebeeb.kit.AScreen
@@ -59,6 +62,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
     var items by remember { mutableStateOf<List<FileItem>?>(null) }
     var next by remember { mutableStateOf<String?>(null) }
     var loadingMore by remember { mutableStateOf(false) }
+    var moreFailed by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<TrashSummary?>(null) }
     var failure by remember { mutableStateOf<Throwable?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -104,6 +108,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
                 summary
             }
             selection = selection.intersect(fresh.map { it.id }.toSet())
+            moreFailed = false
             failure = null
             null
         } catch (c: CancellationException) {
@@ -235,6 +240,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
             } catch (c: CancellationException) {
                 throw c
             } catch (_: Throwable) {
+                moreFailed = true
             }
             loadingMore = false
         }
@@ -353,9 +359,21 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
             }
             if (next != null) {
                 item(key = "more") {
-                    LaunchedEffect(next) { loadMore() }
+                    LaunchedEffect(next, moreFailed) { if (!moreFailed) loadMore() }
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                        AProgress(Modifier.fillMaxWidth())
+                        if (moreFailed) {
+                            ABtn(
+                                label = stringResource(R.string.kit_try_again),
+                                onClick = {
+                                    moreFailed = false
+                                    loadMore()
+                                },
+                                kind = ABtnKind.Text,
+                                size = ABtnSize.Medium,
+                            )
+                        } else {
+                            AProgress(Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }

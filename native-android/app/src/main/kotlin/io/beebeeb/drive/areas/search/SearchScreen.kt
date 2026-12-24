@@ -389,9 +389,11 @@ fun SearchScreen(services: Services, router: Router) {
                                             }
                                         },
                                         onLongClick = {
-                                            keyboard?.hide()
-                                            selecting = true
-                                            selection = setOf(item.id)
+                                            if (!item.isBackupsRoot) {
+                                                keyboard?.hide()
+                                                selecting = true
+                                                selection = setOf(item.id)
+                                            }
                                         },
                                         onMore = { openSheet = item },
                                     )

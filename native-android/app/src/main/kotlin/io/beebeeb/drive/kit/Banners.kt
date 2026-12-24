@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 enum class BannerPage { List, Other, Outside }
 
 /** "18,240" with the commas of the phone's own language group. */
-internal fun countText(value: Int): String = NumberFormat.getIntegerInstance(Locale.UK).format(value)
+internal fun countText(value: Int): String = NumberFormat.getIntegerInstance(Locale.getDefault()).format(value)
 
 /**
  * What the person closed, and at what number, so that it stays closed until the number goes up (DA-0102, DA-0103).

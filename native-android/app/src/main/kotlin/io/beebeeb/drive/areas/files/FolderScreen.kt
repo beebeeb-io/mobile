@@ -64,6 +64,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import io.beebeeb.drive.kit.unlocking
+import io.beebeeb.drive.areas.status.GettingReadyStrip
 
 private fun scrollFraction(state: LazyListState): Float {
     val info = state.layoutInfo
@@ -283,7 +285,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     val bare = items != null && rowItems.isEmpty()
     val showTrash = folder == null && !selecting && (trash?.count ?: 0) > 0
     val showTools = items != null && !bare && failure == null
-    val showFab = !selecting && failure == null && items != null && !bare
+    val showFab = !selecting && failure == null && items != null && !bare && !readOnlyFolder
 
     LaunchedEffect(selecting, bare) {
         if (selecting || bare) menuOpen = false
@@ -520,6 +522,11 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
+                            if (folder == null) {
+                                item(key = "ready", span = { GridItemSpan(maxLineSpan) }) {
+                                    GettingReadyStrip(services, router)
+                                }
+                            }
                             if (b != null) {
                                 item(key = "backups") {
                                     FileGridTile(
@@ -564,6 +571,9 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = LocalAScreenEnd.current),
                         ) {
+                            if (folder == null) {
+                                item(key = "ready") { GettingReadyStrip(services, router) }
+                            }
                             if (b != null) {
                                 item(key = "backups") {
                                     ARowLine(line = false, edge = AkSize.textEdge) {
