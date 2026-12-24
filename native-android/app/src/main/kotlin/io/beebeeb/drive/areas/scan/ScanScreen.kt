@@ -217,13 +217,13 @@ private fun ScanNameDialog(
         val day = Instant.now().dayText()
         val wanted = context.getString(R.string.scan_default_name, day)
         val free = try {
-            services.transfers.freeName(wanted, folder)
+            services.transfers.freeName("$wanted.pdf", folder)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            wanted
+            "$wanted.pdf"
         }
-        value = "$free.pdf"
+        value = free
         ready = true
         delay(120)
         focus.requestFocus()
@@ -248,10 +248,9 @@ private fun ScanNameDialog(
         }
         checked = false
         delay(250)
-        val stem = clean.removeSuffix(".pdf")
         try {
-            val free = services.transfers.freeName(stem, folder)
-            takenName = if (free != stem) clean else null
+            val free = services.transfers.freeName(clean, folder)
+            takenName = if (free != clean) clean else null
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
