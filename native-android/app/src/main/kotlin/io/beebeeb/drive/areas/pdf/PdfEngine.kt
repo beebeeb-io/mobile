@@ -3,6 +3,7 @@ package io.beebeeb.drive.areas.pdf
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -177,6 +178,28 @@ class PdfEngine private constructor(
         return false
     }
 
+    /** Every match of [query] on [index], with the places each one covers in points from the top left. */
+    suspend fun find(index: Int, query: String): List<List<RectF>> {
+        if (query.isEmpty() || Build.VERSION.SDK_INT < 35) return emptyList()
+        return withContext(Dispatchers.IO) {
+            lock.withLock {
+                if (released) return@withLock emptyList()
+                try {
+                    val page = renderer.openPage(index)
+                    try {
+                        PlatformPdf.find(page, query)
+                    } finally {
+                        page.close()
+                    }
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        }
+    }
+
     /** Every place [query] stands in the file, any case, page by page, without overlap. */
     suspend fun search(query: String): List<PdfHit> = withContext(Dispatchers.IO) {
         if (query.isEmpty() || Build.VERSION.SDK_INT < 35) return@withContext emptyList()
@@ -184,16 +207,8 @@ class PdfEngine private constructor(
         val count = pageCount
         for (i in 0 until count) {
             currentCoroutineContext().ensureActive()
-            val body = text(i) ?: continue
-            var from = 0
-            var on = 0
-            while (from <= body.length - query.length) {
-                val at = body.indexOf(query, from, ignoreCase = true)
-                if (at < 0) break
-                on += 1
-                out.add(PdfHit(i, on))
-                from = at + query.length
-            }
+            val found = find(i, query).size
+            for (on in 1..found) out.add(PdfHit(i, on))
         }
         out
     }

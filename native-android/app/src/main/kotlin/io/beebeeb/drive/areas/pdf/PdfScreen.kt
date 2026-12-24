@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.PreviewContent
@@ -307,10 +308,11 @@ private fun ReadyPages(
 ) {
     val c = Ak.colors
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val cache = remember(current.engine) { PdfCache(current.engine, max = 5) }
     val listState = rememberLazyListState()
     DisposableEffect(current.engine) {
-        onDispose { scope.launch { current.engine.release() } }
+        onDispose { (context.applicationContext as DriveApp).scope.launch { current.engine.release() } }
     }
     val count = current.sizes.size
     Column(modifier) {

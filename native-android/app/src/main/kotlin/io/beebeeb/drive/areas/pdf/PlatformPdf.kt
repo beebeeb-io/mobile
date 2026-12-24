@@ -47,11 +47,11 @@ internal object PlatformPdf {
         }
     }
 
-    /** Where [query] stands on a page, in points from the top left; empty where this phone cannot search. */
-    fun find(page: PdfRenderer.Page, query: String): List<RectF> {
+    /** Every match of [query] on a page, with the places it covers in points from the top left; empty where this phone cannot search. */
+    fun find(page: PdfRenderer.Page, query: String): List<List<RectF>> {
         if (Build.VERSION.SDK_INT < 35) return emptyList()
         return try {
-            page.searchText(query).flatMap { it.bounds }
+            page.searchText(query).map { it.bounds }
         } catch (_: Throwable) {
             emptyList()
         }

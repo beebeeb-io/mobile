@@ -1,5 +1,6 @@
 package io.beebeeb.drive.areas.pdf
 
+import android.graphics.RectF
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -176,7 +177,7 @@ fun PdfPageList(
                         )
                         val curOn = if (current?.page == index) current.on else -1
                         if (query.isNotEmpty()) {
-                            PdfMarks(engine, index, query, curOn, Modifier.fillMaxSize())
+                            PdfMarks(engine, index, size, query, curOn, Modifier.fillMaxSize())
                         }
                         PdfLinks(engine, index, size, onLink, Modifier.fillMaxSize())
                     }
@@ -191,12 +192,14 @@ fun PdfPageList(
 
 /** Soft yellow for every match on the page, amber for the one the arrows stand on (DA-1506). */
 @Composable
-private fun PdfMarks(engine: PdfEngine, page: Int, query: String, currentOn: Int, modifier: Modifier) {
-    val body by produceState<String?>(initialValue = null, engine, page) { value = engine.text(page) }
-    val text = body
-    if (text.isNullOrEmpty()) return
-    val marks = remember(text, query, currentOn) { layoutMarks(text, query, currentOn) }
+private fun PdfMarks(engine: PdfEngine, page: Int, size: PdfPageSize, query: String, currentOn: Int, modifier: Modifier) {
+    val found by produceState<List<List<RectF>>>(initialValue = emptyList(), engine, page, query) {
+        value = engine.find(page, query)
+    }
+    val marks = remember(found, currentOn) { layoutMarks(found, currentOn) }
     if (marks.isEmpty()) return
+    val wPts = size.width.coerceAtLeast(1).toFloat()
+    val hPts = size.height.coerceAtLeast(1).toFloat()
     val soft = Color(0xFFFBF0D4)
     val strong = Color(0xFFF7B900)
     Layout(
@@ -211,15 +214,15 @@ private fun PdfMarks(engine: PdfEngine, page: Int, query: String, currentOn: Int
         val h = constraints.maxHeight
         val placeables = measurables.mapIndexed { i, m ->
             val b = marks.getOrNull(i) ?: return@mapIndexed m.measure(Constraints())
-            val pw = ((b.right - b.left) * w).roundToInt().coerceAtLeast(4)
-            val ph = ((b.bottom - b.top) * h).roundToInt().coerceAtLeast(8)
+            val pw = ((b.right - b.left) / wPts * w).roundToInt().coerceAtLeast(4)
+            val ph = ((b.bottom - b.top) / hPts * h).roundToInt().coerceAtLeast(8)
             m.measure(Constraints.fixed(pw, ph))
         }
         layout(w, h) {
             marks.forEachIndexed { i, b ->
                 val p = placeables[i]
-                val x = (b.left * w).roundToInt().coerceIn(0, (w - p.width).coerceAtLeast(0))
-                val y = (b.top * h).roundToInt().coerceIn(0, (h - p.height).coerceAtLeast(0))
+                val x = (b.left / wPts * w).roundToInt().coerceIn(0, (w - p.width).coerceAtLeast(0))
+                val y = (b.top / hPts * h).roundToInt().coerceIn(0, (h - p.height).coerceAtLeast(0))
                 p.placeRelative(x, y)
             }
         }
@@ -228,29 +231,12 @@ private fun PdfMarks(engine: PdfEngine, page: Int, query: String, currentOn: Int
 
 private data class MarkBox(val left: Float, val right: Float, val top: Float, val bottom: Float, val current: Boolean)
 
-/** Where the matches stand, in fractions of the page's width and height, line by line. */
-private fun layoutMarks(body: String, query: String, currentOn: Int): List<MarkBox> {
-    if (query.isEmpty()) return emptyList()
-    val lines = body.split('\n')
-    if (lines.isEmpty()) return emptyList()
-    val maxLine = (lines.maxOfOrNull { it.length } ?: 1).coerceAtLeast(1)
-    val lineHeight = 1f / lines.size
+/** Where the matches stand, in points from the top left, one box for each place a match covers. */
+private fun layoutMarks(found: List<List<RectF>>, currentOn: Int): List<MarkBox> {
     val out = ArrayList<MarkBox>()
-    var on = 0
-    lines.forEachIndexed { li, line ->
-        if (line.isNotEmpty()) {
-            var from = 0
-            while (from <= line.length - query.length) {
-                val at = line.indexOf(query, from, ignoreCase = true)
-                if (at < 0) break
-                on += 1
-                val left = at.toFloat() / maxLine
-                val right = ((at + query.length).toFloat() / maxLine).coerceAtMost(1f)
-                val top = li * lineHeight
-                out.add(MarkBox(left, right, top, top + lineHeight, on == currentOn))
-                from = at + query.length
-            }
-        }
+    found.forEachIndexed { index, rects ->
+        val on = index + 1
+        for (r in rects) out.add(MarkBox(r.left, r.right, r.top, r.bottom, on == currentOn))
     }
     return out
 }
