@@ -27,6 +27,8 @@ import io.beebeeb.drive.core.UploadItem
 import io.beebeeb.drive.core.UploadState
 import io.beebeeb.drive.kit.formatSize
 import io.beebeeb.drive.live.DriveLive
+import io.beebeeb.account.AccountState
+import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
 
 /** "Uploading 3 of 5" and "53 MB left" for the notification; null when nothing is on its way. */
@@ -145,16 +147,23 @@ internal object UploadBackground {
 
     /** True when Android took the work. */
     fun start(context: Context): Boolean = runCatching {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startJob(context) else { startWork(context); true }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val job = runCatching { startJob(context) }.getOrDefault(false)
+            if (job) return@runCatching true
+            startWork(context)
+            true
+        } else {
+            startWork(context)
+            true
+        }
     }.getOrDefault(false)
 
     fun stop(context: Context) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
-            } else {
-                WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
             }
+            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
         }
     }
 
@@ -186,6 +195,12 @@ internal object UploadBackground {
     /** Runs the live layer's upload step until nothing is left or [shouldStop] says so. True when work remains. */
     internal suspend fun drain(shouldStop: () -> Boolean, onUpdate: (List<UploadItem>) -> Unit): Boolean {
         val live = liveTransfers() ?: return false
+        // A new process starts here: wait for the account, then open the session and its queue.
+        runCatching { DriveLive.context.account.state.first { it !is AccountState.Loading } }
+        runCatching {
+            live.c.open()
+            live.ready()
+        }
         return live.drainInBackground(shouldStop, onUpdate)
     }
 }
