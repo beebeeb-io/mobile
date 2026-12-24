@@ -45,6 +45,7 @@ import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.FileKind
 import io.beebeeb.drive.core.FileVersion
+import io.beebeeb.drive.core.OfflineState
 import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
@@ -66,6 +67,7 @@ import io.beebeeb.kit.ASkeleton
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
@@ -271,9 +273,13 @@ private fun DocumentBody(
     when {
         viewer == ViewerKind.None -> DocumentFrame(item, onBack, router, services) {
             LimitlessState(
+                item = item,
+                services = services,
+                router = router,
+                scope = scope,
                 icon = AkIcon.Doc,
                 title = stringResource(R.string.document_no_preview_title),
-                text = stringResource(R.string.document_no_preview_text),
+                text = stringResource(R.string.document_no_preview_text, item.name, formatSize(item.size)),
                 action = stringResource(R.string.document_open_other),
                 style = StateButtonStyle.Glass,
                 busy = exporting,
@@ -359,9 +365,13 @@ private fun DocumentBody(
                 ViewerKind.Excel -> SheetScreen(item = item, services = services, router = router, newer = newer, onShowNewer = { newer = null; retry() }, onBack = onBack)
                 else -> DocumentFrame(item, onBack, router, services) {
                     LimitlessState(
+                        item = item,
+                        services = services,
+                        router = router,
+                        scope = scope,
                         icon = AkIcon.Doc,
                         title = stringResource(R.string.document_no_preview_title),
-                        text = stringResource(R.string.document_no_preview_text),
+                        text = stringResource(R.string.document_no_preview_text, item.name, formatSize(item.size)),
                         action = stringResource(R.string.document_open_other),
                         style = StateButtonStyle.Glass,
                         busy = exporting,
@@ -371,9 +381,13 @@ private fun DocumentBody(
             }
             is PreviewContent.Image, is PreviewContent.Stream, PreviewContent.Unsupported -> DocumentFrame(item, onBack, router, services) {
                 LimitlessState(
+                    item = item,
+                    services = services,
+                    router = router,
+                    scope = scope,
                     icon = AkIcon.Doc,
                     title = stringResource(R.string.document_no_preview_title),
-                    text = stringResource(R.string.document_no_preview_text),
+                    text = stringResource(R.string.document_no_preview_text, item.name, formatSize(item.size)),
                     action = stringResource(R.string.document_open_other),
                     style = StateButtonStyle.Glass,
                     busy = exporting,
@@ -555,6 +569,10 @@ private fun TooLargePage(item: FileItem, room: Long?, onBack: () -> Unit, router
 
 @Composable
 private fun LimitlessState(
+    item: FileItem,
+    services: Services,
+    router: Router,
+    scope: CoroutineScope,
     icon: AkIcon,
     title: String,
     text: String,
@@ -563,6 +581,8 @@ private fun LimitlessState(
     busy: Boolean,
     onAction: () -> Unit,
 ) {
+    val keeping = stringResource(R.string.text_keeping_on_phone)
+    val offline = stringResource(R.string.text_make_available_offline)
     StatePage(
         icon = icon,
         title = title,
@@ -575,6 +595,17 @@ private fun LimitlessState(
                 busy = busy,
                 onClick = onAction,
             )
+            if (item.offline == OfflineState.No) {
+                StateButton(
+                    title = offline,
+                    style = StateButtonStyle.Plain,
+                    onClick = {
+                        scope.launch {
+                            runCatching { services.files.setOffline(item.id, true) }.onSuccess { router.toast(keeping) }
+                        }
+                    },
+                )
+            }
         },
     )
 }

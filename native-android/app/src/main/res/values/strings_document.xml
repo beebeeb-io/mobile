@@ -9,8 +9,8 @@
     <string name="document_too_large_title">Too large to preview here</string>
     <string name="document_too_large_text">%1$s is %2$s, more than this phone has room to decrypt (%3$s free). Nothing was downloaded. Free up space on this phone, or open it on your computer.</string>
     <string name="document_storage">Storage</string>
-    <string name="document_no_preview_title">Couldn\'t show this document</string>
-    <string name="document_no_preview_text">No preview</string>
+    <string name="document_no_preview_title">No preview for this kind of file</string>
+    <string name="document_no_preview_text">%1$s · %2$s. Open it in another app, or keep it on this phone to open it offline.</string>
     <string name="document_open_other">Open in another app</string>
     <string name="document_no_app">No app could open it.</string>
 </resources>
