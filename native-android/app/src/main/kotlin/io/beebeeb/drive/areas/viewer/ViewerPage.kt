@@ -185,6 +185,8 @@ fun ViewerPage(
         )
         else -> ViewerState(
             text = stringResource(R.string.viewer_could_not_open),
+            retryLabel = stringResource(R.string.viewer_open_other),
+            onRetry = onOpenOther,
             backLabel = stringResource(R.string.viewer_back),
             onBack = onSwipeDown,
         )

@@ -29,6 +29,9 @@ import io.beebeeb.drive.kit.unlocking
 import io.beebeeb.drive.kit.words
 import io.beebeeb.kit.AkIcon
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /**
  * The audio area's routes. The preview route belongs to the viewer's pages; that page
@@ -52,15 +55,19 @@ fun AudioRoute(items: List<FileID>, start: FileID, services: Services, router: R
         files = null
         failure = null
         try {
-            val loaded = items.mapNotNull { id ->
-                try {
-                    services.files.unlocking(id) { services.files.item(id) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    null
-                }
-            }.filter { it.kind == FileKind.Audio }
+            val loaded = coroutineScope {
+                items.map { id ->
+                    async {
+                        try {
+                            services.files.unlocking(id) { services.files.item(id) }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    }
+                }.awaitAll()
+            }.filterNotNull().filter { it.kind == FileKind.Audio }
             if (loaded.isEmpty()) {
                 failure = context.getString(R.string.audio_could_not_load)
             } else {

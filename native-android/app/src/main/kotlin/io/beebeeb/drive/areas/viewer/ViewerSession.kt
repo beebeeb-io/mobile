@@ -23,6 +23,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -84,7 +87,7 @@ class ViewerSession(
         loading = true
         failure = null
         try {
-            val loaded = items.mapNotNull { id -> loadItem(id) }
+            val loaded = coroutineScope { items.map { async { loadItem(it) } }.awaitAll() }.filterNotNull()
             if (loaded.isEmpty()) {
                 failure = context.getString(R.string.viewer_could_not_load)
             } else {

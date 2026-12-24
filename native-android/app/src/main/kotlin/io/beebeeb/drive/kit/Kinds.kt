@@ -120,17 +120,21 @@ val List<FileVersion>.previous: FileVersion?
  */
 fun opening(item: FileItem, among: List<FileItem> = emptyList()): Route {
     return when (item.kind) {
-        FileKind.Pdf, FileKind.Word, FileKind.Excel, FileKind.Powerpoint,
-        FileKind.Markdown, FileKind.Code, FileKind.Text, FileKind.Html,
-        FileKind.Zip, FileKind.Archive -> Route.Document(item.id)
-        else -> {
-            val pages = if (among.any { it.id == item.id }) {
-                among.filter { !it.isFolder && !it.waitingUpload }
-            } else {
+        FileKind.Image, FileKind.Raw, FileKind.Video, FileKind.Audio -> {
+            val sound = item.kind == FileKind.Audio
+            val same = among.filter {
+                !it.isFolder && !it.waitingUpload && (!it.locked || it.id == item.id) &&
+                    (if (sound) it.kind == FileKind.Audio else it.kind == FileKind.Image || it.kind == FileKind.Raw || it.kind == FileKind.Video)
+            }
+            val at = same.indexOfFirst { it.id == item.id }
+            val pages = if (at < 0) {
                 listOf(item)
+            } else {
+                same.subList((at - 12).coerceAtLeast(0), (at + 13).coerceAtMost(same.size))
             }
             Route.Preview(items = pages.map { it.id }, start = item.id)
         }
+        else -> Route.Document(item.id)
     }
 }
 
