@@ -32,6 +32,7 @@ import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
 import io.beebeeb.drive.kit.StatePage
 import io.beebeeb.drive.kit.formatSize
+import io.beebeeb.drive.kit.opening
 import io.beebeeb.drive.kit.unlocking
 import io.beebeeb.drive.kit.words
 import io.beebeeb.kit.ABanner
@@ -204,9 +205,8 @@ fun BackupFolderScreen(
             openFolder(item)
             return
         }
-        val ids = items.filter { !it.isFolder }.map { it.id }
         sheet = null
-        router.cover(Route.Preview(items = if (ids.contains(item.id)) ids else listOf(item.id), start = item.id))
+        router.cover(opening(item, items))
     }
 
     fun deleteOne(item: FileItem) {
