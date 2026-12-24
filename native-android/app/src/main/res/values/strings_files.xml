@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Files tab and a folder (DA-0401, DA-0420, DA-0420b, DA-0421, DA-1106, DA-0114) -->
+    <string name="files_title">Files</string>
+    <string name="files_list_view">List view</string>
+    <string name="files_grid_view">Grid view</string>
+    <string name="files_sort">Sort</string>
+    <string name="files_search">Search</string>
+    <string name="files_add">Add</string>
+    <string name="files_add_files">Add files</string>
+    <string name="files_nothing_here">Nothing here yet</string>
+    <string name="files_empty_text">Add files or photos. They\'re encrypted on this phone before they upload.</string>
+    <string name="files_backups_sub">Photos, contacts, mail and more</string>
+    <string name="files_trash">Trash</string>
+    <string name="files_locked_text">Tap to authenticate and open this folder.</string>
+    <string name="files_unlock">Unlock</string>
+    <string name="files_error">Something went wrong.</string>
+
+    <!-- Sort menu (DA-0404) -->
+    <string name="files_sort_by">Sort by</string>
+    <string name="files_sort_name">Name</string>
+    <string name="files_sort_date">Date changed</string>
+    <string name="files_sort_size">Size</string>
+    <string name="files_sort_type">Type</string>
+    <string name="files_order">Order</string>
+    <string name="files_order_az">A to Z</string>
+    <string name="files_order_za">Z to A</string>
+    <string name="files_order_newest">Newest first</string>
+    <string name="files_order_oldest">Oldest first</string>
+    <string name="files_order_largest">Largest first</string>
+    <string name="files_order_smallest">Smallest first</string>
+    <string name="files_folders_first">Folders first</string>
+
+    <!-- Selecting (DA-0403) -->
+    <string name="files_selected_of">%1$s of %2$s selected</string>
+    <string name="files_share">Share</string>
+    <string name="files_offline">Offline</string>
+    <string name="files_move">Move</string>
+    <string name="files_select_all">Select all</string>
+    <string name="files_details">Details</string>
+    <string name="files_rename">Rename</string>
+    <string name="files_duplicate">Duplicate</string>
+    <string name="files_select_action">Select</string>
+    <string name="files_more_action">More</string>
+    <string name="files_kept_phone">Kept on this phone</string>
+    <string name="files_could_not_keep">Couldn\'t keep it on this phone.</string>
+    <string name="files_moved">Moved</string>
+    <string name="files_renamed">Renamed</string>
+
+    <!-- Tabs of the Files screen (the shell's bar) -->
+    <string name="files_tab_shared">Shared</string>
+    <string name="files_tab_settings">Settings</string>
+</resources>
