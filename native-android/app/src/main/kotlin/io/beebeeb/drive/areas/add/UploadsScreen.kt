@@ -75,6 +75,7 @@ internal object UploadStops {
     class Pending internal constructor(
         val id: String,
         val remove: Boolean,
+        val wasPaused: Boolean,
         val deadline: Long,
         internal val services: Services,
     ) {
@@ -89,8 +90,12 @@ internal object UploadStops {
     fun stop(item: UploadItem, services: Services) {
         _pending.value?.let { applyNow(it) }
         val remove = item.state is UploadState.Failed || item.state is UploadState.Done
-        val p = Pending(item.id, remove, SystemClock.elapsedRealtime() + 10_000, services)
+        val wasPaused = item.state is UploadState.Paused
+        val p = Pending(item.id, remove, wasPaused, SystemClock.elapsedRealtime() + 10_000, services)
         _pending.value = p
+        if (!remove) {
+            scope.launch { runCatching { services.transfers.pause(item.id) } }
+        }
         p.job = scope.launch {
             val left = p.deadline - SystemClock.elapsedRealtime()
             if (left > 0) delay(left)
@@ -102,6 +107,9 @@ internal object UploadStops {
         _pending.value?.let { p ->
             p.job?.cancel()
             _pending.value = null
+            if (!p.remove && !p.wasPaused) {
+                scope.launch { runCatching { p.services.transfers.resume(p.id) } }
+            }
         }
     }
 
@@ -179,15 +187,16 @@ fun UploadsSheet(services: Services, router: Router) {
             }
         }
     }
+    val shown = items.filter { it.id != pending?.id }
     val groups = listOf(
-        R.string.add_group_attention to items.filter { it.state is UploadState.Failed },
-        R.string.add_group_uploading to items.filter {
+        R.string.add_group_attention to shown.filter { it.state is UploadState.Failed },
+        R.string.add_group_uploading to shown.filter {
             it.state is UploadState.Preparing || it.state is UploadState.Sending
         },
-        R.string.add_group_waiting to items.filter {
+        R.string.add_group_waiting to shown.filter {
             it.state is UploadState.Waiting || it.state is UploadState.WaitingForWifi || it.state is UploadState.Paused
         },
-        R.string.add_group_done to items.filter { it.state is UploadState.Done },
+        R.string.add_group_done to shown.filter { it.state is UploadState.Done },
     ).filter { it.second.isNotEmpty() }
 
     ModalBottomSheet(
