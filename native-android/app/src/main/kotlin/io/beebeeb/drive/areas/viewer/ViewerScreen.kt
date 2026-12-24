@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.beebeeb.drive.R
+import io.beebeeb.drive.areas.audio.AudioRoute
 import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileKind
@@ -24,7 +25,7 @@ import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.kit.FileThumbnail
-import io.beebeeb.drive.kit.ThumbSize
+import io.beebeeb.drive.core.ThumbSize
 import io.beebeeb.kit.AMenuItem
 import io.beebeeb.kit.AThumbKind
 import io.beebeeb.kit.AViewer
@@ -51,6 +52,7 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
     LaunchedEffect(currentId, session.contentTick) {
         val id = currentId ?: return@LaunchedEffect
         val item = session.entries.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        if (item.kind == FileKind.Audio) return@LaunchedEffect
         session.loadContent(id, item)
     }
 
@@ -72,6 +74,11 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
             LaunchedEffect(Unit) { router.dismiss() }
             ViewerState(busy = true)
         }
+        return
+    }
+
+    if (item.kind == FileKind.Audio) {
+        AudioRoute(items, start, services, router)
         return
     }
 
