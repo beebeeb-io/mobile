@@ -6,6 +6,7 @@ import io.beebeeb.drive.core.ConflictChoice
 import io.beebeeb.drive.core.UploadItem
 import io.beebeeb.drive.core.UploadSource
 import io.beebeeb.drive.core.UploadState
+import io.beebeeb.drive.live.transfers.UploadStaging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -27,7 +28,8 @@ fun SaveViewModel.save(folder: FileID?, label: String) {
     ourIds = mutableSetOf()
     stagedFiles = emptyList()
     initialIds = services.transfers.items.value.map { it.id }.toSet()
-    named = items.map { it to it.name }
+    val wanted = unique(items.map { UploadStaging.safeName(it.name) })
+    named = items.zip(wanted)
     job = app.scope.launch(Dispatchers.IO) {
         val plan = services.plan.value
         if (plan != null && plan.tooSmallFor(items)) {
@@ -37,14 +39,14 @@ fun SaveViewModel.save(folder: FileID?, label: String) {
         _ui.update { it.copy(folderName = label, savedLine = "", clash = null) }
         // Names already used in that folder: show it with Keep both (DA-0409).
         val checked = try {
-            items.map { item -> item to services.transfers.freeName(item.name, folder) }
+            items.mapIndexed { i, item -> Triple(item, wanted[i], services.transfers.freeName(wanted[i], folder)) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
             null
         }
-        val clashing = checked?.firstOrNull { (item, free) -> !free.equals(item.name, ignoreCase = true) }
-        val targets = apart(checked ?: named)
+        val clashing = checked?.firstOrNull { it.second != it.third }
+        val targets = apart(checked?.map { it.first to it.third } ?: named)
         if (clashing != null) {
             keepBothNames = targets
             _ui.update { it.copy(phase = SavePhase.Picker, clash = clashing.first.name) }
@@ -52,6 +54,16 @@ fun SaveViewModel.save(folder: FileID?, label: String) {
         }
         beginSaving(targets)
         runSave(targets)
+    }
+}
+
+/** A second equal name, ignoring capitals, gets " (1)", " (2)" before the extension. */
+private fun unique(names: List<String>): List<String> {
+    val used = mutableListOf<String>()
+    return names.map { name ->
+        val own = if (used.any { it.equals(name, ignoreCase = true) }) keepBothName(name, false, used) else name
+        used += own
+        own
     }
 }
 
@@ -149,7 +161,8 @@ private suspend fun SaveViewModel.awaitRows() {
     var quietTicks = 0
     while (true) {
         val all = services.transfers.items.value
-        val mine = all.filter { it.id !in initialIds && it.folder == folder && (it.id in ourIds || it.name in named.map { n -> n.second }) }
+        val own = all.filter { it.id !in initialIds && it.folder == folder && (it.id in ourIds || it.name in named.map { n -> n.second }) }
+        val mine = if (own.size < expected) all.filter { it.id !in initialIds && it.folder == folder } else own
         ourIds.addAll(mine.map { it.id })
         _ui.update { it.copy(rows = buildRows(mine)) }
         if (mine.any { it.state is UploadState.Failed }) {
