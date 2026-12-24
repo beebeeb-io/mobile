@@ -120,7 +120,7 @@ internal fun TrashConfirmDialog(
     dialog: TrashConfirm,
     account: AccountClient?,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (String) -> Unit,
 ) {
     if (account != null) {
         val title = if (dialog.empty) {
@@ -133,7 +133,7 @@ internal fun TrashConfirmDialog(
         BeebeebConfirm(
             account = account,
             title = title,
-            onConfirmed = { onConfirm() },
+            onConfirmed = onConfirm,
             onCancel = onDismiss,
         )
         return
@@ -147,7 +147,7 @@ internal fun TrashConfirmDialog(
         codeLabel = stringResource(R.string.trash_code_label),
         cancelLabel = stringResource(R.string.trash_cancel),
         onDismiss = onDismiss,
-        onConfirm = { onConfirm() },
+        onConfirm = { onConfirm("") },
     )
 }
 

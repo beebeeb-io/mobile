@@ -18,6 +18,8 @@
     <string name="backup_noun_tablet">tablet</string>
     <string name="backup_noun_computer">computer</string>
     <string name="backup_noun_device">device</string>
+    <string name="backup_again">Back up again</string>
+    <string name="backup_anyway">Back up anyway</string>
     <string name="backup_again_this">%1$s still on this phone may back up again unless backup is off here.</string>
     <string name="backup_again_other">%1$s still on the %2$s may back up again unless backup is off there.</string>
     <string name="backup_delete_what_photos_bytes">%1$s and %2$s will be moved to Trash.</string>

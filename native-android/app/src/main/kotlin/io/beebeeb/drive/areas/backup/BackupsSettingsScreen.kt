@@ -134,6 +134,19 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
         }
     }
 
+    fun fixCategory(kind: BackupStatus.Kind, fix: BackupStatus.Fix?) {
+        if (fix == BackupStatus.Fix.OpenSettings) { services.system.openSettings(); return }
+        scope.launch {
+            try {
+                if (fix == BackupStatus.Fix.Anyway) services.backup.replaceRefused(kind) else services.backup.runNow(false)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (e: Throwable) {
+                router.toast(e.words ?: errSave)
+            }
+        }
+    }
+
     fun togglePermission(perm: Permission, next: BackupSettings) {
         scope.launch {
             val state = services.system.permission(perm)
@@ -243,6 +256,21 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
                         }
                     }
                 }
+                if (status.phase == BackupStatus.Phase.Blocked && !status.noAccess) {
+                    item(key = "again") {
+                        AGroup {
+                            item {
+                                ARow(title = stringResource(R.string.backup_again), onClick = {
+                                    scope.launch {
+                                        try { services.backup.backUpAgain() }
+                                        catch (c: CancellationException) { throw c }
+                                        catch (e: Throwable) { router.toast(e.words ?: errSave) }
+                                    }
+                                })
+                            }
+                        }
+                    }
+                }
                 if (status.failed > 0) {
                     item(key = "failures") {
                         AGroup(first = true) {
@@ -318,6 +346,23 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
                                 },
                             )
                         }
+                        val contactsState = status.contacts
+                        val contactsProblem = contactsState?.problem
+                        if (settings.contacts && contactsState != null && contactsProblem != null) item {
+                            ARow(
+                                title = contactsProblem,
+                                wrap = true,
+                                lead = ALead.Tile(AkIcon.Warn, tone = AkTone.Amber),
+                                sub = if (contactsState.nothing) null else stringResource(
+                                    when (contactsState.fix) {
+                                        BackupStatus.Fix.Anyway -> R.string.backup_anyway
+                                        BackupStatus.Fix.OpenSettings -> R.string.backup_access_open
+                                        else -> R.string.backup_try_again
+                                    },
+                                ),
+                                onClick = if (contactsState.nothing) null else ({ fixCategory(BackupStatus.Kind.Contacts, contactsState.fix) }),
+                            )
+                        }
                         item {
                             ASwitchRow(
                                 title = stringResource(R.string.backup_calendar),
@@ -327,6 +372,23 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
                                     if (on) togglePermission(Permission.Calendar, settings.copy(calendar = true))
                                     else save(settings.copy(calendar = false))
                                 },
+                            )
+                        }
+                        val calendarState = status.calendar
+                        val calendarProblem = calendarState?.problem
+                        if (settings.calendar && calendarState != null && calendarProblem != null) item {
+                            ARow(
+                                title = calendarProblem,
+                                wrap = true,
+                                lead = ALead.Tile(AkIcon.Warn, tone = AkTone.Amber),
+                                sub = if (calendarState.nothing) null else stringResource(
+                                    when (calendarState.fix) {
+                                        BackupStatus.Fix.Anyway -> R.string.backup_anyway
+                                        BackupStatus.Fix.OpenSettings -> R.string.backup_access_open
+                                        else -> R.string.backup_try_again
+                                    },
+                                ),
+                                onClick = if (calendarState.nothing) null else ({ fixCategory(BackupStatus.Kind.Calendar, calendarState.fix) }),
                             )
                         }
                     }

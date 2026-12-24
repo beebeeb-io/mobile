@@ -21,17 +21,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.beebeeb.account.AccountClient
 import io.beebeeb.drive.R
+import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.core.TrashProgress
 import io.beebeeb.drive.core.TrashSummary
 import io.beebeeb.drive.kit.FileRow
 import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
 import io.beebeeb.drive.kit.StatePage
 import io.beebeeb.drive.kit.words
+import io.beebeeb.drive.live.files.ConfirmationTokens
 import io.beebeeb.kit.ABar
 import io.beebeeb.kit.ABarAction
 import io.beebeeb.kit.ABtn
@@ -47,6 +50,7 @@ import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.LocalAScreenEnd
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /**
@@ -119,7 +123,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
     }
 
     LaunchedEffect(files, attempt) {
-        launch { files.changes.collect { load() } }
+        launch { files.changes.conflate().collect { load() } }
         val error = load()
         if (error != null && items == null) failure = error
     }
@@ -133,7 +137,6 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
         } else if (wasEmptying) {
             wasEmptying = false
             load()
-            router.toast(emptiedText)
         }
     }
 
@@ -190,26 +193,30 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
 
     fun act(chosen: TrashConfirm) {
         confirm = null
-        if (chosen.empty) {
-            scope.launch {
-                try {
+        scope.launch {
+            try {
+                if (chosen.empty) {
                     files.emptyTrash()
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (_: Throwable) {
-                    router.toast(couldNotEmptyText)
-                }
-            }
-        } else {
-            scope.launch {
-                try {
-                    files.deleteForever(chosen.ids)
+                    load()
+                    router.toast(emptiedText)
+                } else {
+                    // One proof deletes at most TrashProgress.part items; the rest asks again.
+                    val rest = chosen.ids.drop(TrashProgress.part)
+                    val restBytes = items.orEmpty().filter { it.id in rest }.sumOf { it.size }
+                    files.deleteForever(chosen.ids.take(TrashProgress.part))
                     selection = emptySet()
                     load()
-                } catch (c: CancellationException) {
-                    throw c
-                } catch (_: Throwable) {
-                    router.toast(couldNotDeleteText)
+                    if (rest.isNotEmpty()) confirm = chosen.copy(ids = rest, count = rest.size, bytes = restBytes)
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                load()
+                if (chosen.empty && account != null && (t as? DriveError)?.code == "confirmation_required") {
+                    // More than one batch: what is left needs its own proof.
+                    confirm = TrashConfirm(emptyList(), summary?.count ?: chosen.count, summary?.bytes ?: chosen.bytes, true)
+                } else {
+                    router.toast(t.words ?: if (chosen.empty) couldNotEmptyText else couldNotDeleteText)
                 }
             }
         }
@@ -407,8 +414,8 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
             dialog = dialog,
             account = account,
             onDismiss = { confirm = null },
-            onConfirm = {
-                // The token or code is collected; the service calls take no token yet (P10/P19).
+            onConfirm = { token ->
+                ConfirmationTokens.offer(token)
                 act(dialog)
             },
         )

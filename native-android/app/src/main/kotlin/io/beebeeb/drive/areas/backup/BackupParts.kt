@@ -390,12 +390,26 @@ internal fun ConfirmGate(
     onConfirm: (String?) -> Unit,
 ) {
     if (account != null) {
-        BeebeebConfirm(
-            account = account,
-            title = confirmTitle,
-            onConfirmed = { token -> onConfirm(token) },
-            onCancel = onDismiss,
-        )
+        var ask by remember { mutableStateOf(true) }
+        val failed = error ?: if (wrong) stringResource(R.string.backup_error_delete) else null
+        if (ask) {
+            BeebeebConfirm(
+                account = account,
+                title = confirmTitle,
+                onConfirmed = { token -> ask = false; onConfirm(token) },
+                onCancel = onDismiss,
+            )
+        } else if (!busy && failed != null) {
+            ADialog(
+                title = dialogTitle,
+                text = failed,
+                onDismiss = onDismiss,
+                actions = listOf(
+                    ADialogAction(label = stringResource(R.string.actions_cancel), onClick = onDismiss),
+                    ADialogAction(label = stringResource(R.string.backup_try_again), onClick = { ask = true }),
+                ),
+            )
+        }
     } else {
         BackupCodeDialog(
             title = dialogTitle,
