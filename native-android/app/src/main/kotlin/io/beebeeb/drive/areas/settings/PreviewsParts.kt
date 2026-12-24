@@ -341,6 +341,11 @@ internal fun sampleHint(
     } else {
         return null
     }
-    return "${previewSizeName(current.pixels)} ${previewFormatName(current.format)} · " +
-        "${formatBytes(previewSize)}, original ${formatBytes(originalBytes)}"
+    return stringResource(
+        R.string.previews_hint,
+        previewSizeName(current.pixels),
+        previewFormatName(current.format),
+        formatBytes(previewSize),
+        formatBytes(originalBytes),
+    )
 }
