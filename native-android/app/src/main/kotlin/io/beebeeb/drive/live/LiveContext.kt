@@ -211,6 +211,7 @@ class LiveContext private constructor(
         var switched = false
         var opens = false
         var user = ""
+        var previous: String? = null
         var oldStore: StoreHandle? = null
         adoptLock.withLock {
             val session = withContext(io) { account.session() } ?: return false
@@ -220,7 +221,8 @@ class LiveContext private constructor(
                 runCatching { session.masterKey.close() }
             }
             user = session.userId
-            switched = isOpen && userId != null && userId != user
+            previous = userId
+            switched = isOpen && previous != null && previous != user
             opens = !isOpen || switched
             if (switched) {
                 oldStore = store
@@ -235,9 +237,16 @@ class LiveContext private constructor(
             oldStore?.let { old -> withContext(io) { runCatching { old.close() } } }
             if (opens) {
                 val owner = withContext(io) { owners.getString("user", null) }
-                if (owner != null && owner != user) {
-                    signOut(needsServer = false)
-                    removeFolder(owner)
+                val old = owner?.takeIf { it != user } ?: previous?.takeIf { switched && it != user }
+                if (old != null) {
+                    val target = userId
+                    userId = old
+                    try {
+                        signOut(needsServer = false)
+                    } finally {
+                        userId = target
+                    }
+                    removeFolder(old)
                     removeCopies()
                 }
                 withContext(io) { owners.edit().putString("user", user).commit() }
@@ -304,9 +313,10 @@ class LiveContext private constructor(
     /** Somebody signed this device out: everything of the account goes. Throws when something stayed; the account package then asks again. */
     suspend fun revoked(accountId: String) {
         withContext(Dispatchers.IO) {
+            if (userId == accountId) signOut(needsServer = false)
             val owner = userId ?: owners.getString("user", null)
             if (owner == null || owner == accountId) {
-                signOut(needsServer = false)
+                if (userId != accountId) signOut(needsServer = false)
                 for (action in revokedActions) {
                     try {
                         action(accountId)
