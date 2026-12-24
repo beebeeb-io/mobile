@@ -24,6 +24,7 @@ import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.SyncState
 import io.beebeeb.drive.core.UploadState
+import io.beebeeb.drive.live.transfers.UploadNotifications
 import io.beebeeb.kit.ABanner
 import io.beebeeb.kit.ATextAction
 import io.beebeeb.kit.AkIcon
@@ -139,6 +140,7 @@ fun BannerStack(
     val announcement by services.system.announcement.collectAsState()
     val filesLocation by services.system.filesLocation.collectAsState()
     val uploads by services.transfers.items.collectAsState()
+    val clashes by services.transfers.conflicts.collectAsState()
     val context = LocalContext.current
 
     LaunchedEffect(syncState, inside) {
@@ -155,6 +157,7 @@ fun BannerStack(
     }
 
     val failedUploads = if (inside) uploads.count { it.state is UploadState.Failed } else 0
+    val sending = if (inside) UploadNotifications.progressOf(uploads) else null
     val stuck = if (inside) mem.problems ?: failedUploads else 0
     val unsaved = if (inside) backup.failed else 0
     LaunchedEffect(stuck, inside) { if (inside && stuck < mem.sync) mem.dismissSync(stuck) }
@@ -197,6 +200,13 @@ fun BannerStack(
             updated = mem.updated ?: (syncState as? SyncState.Idle)?.updated,
             modifier = modifier,
         )
+        inside && clashes.isNotEmpty() -> ABanner(
+            title = stringResource(R.string.add_conflicts_link),
+            modifier = modifier,
+            tone = AkTone.Amber,
+            icon = AkIcon.Warn,
+            action = ATextAction(label = stringResource(R.string.status_view), onClick = { router.present(Route.Conflict(clashes.first().id)) }),
+        )
         stuck > mem.sync -> ABanner(
             title = pluralStringResource(R.plurals.status_sync_title, stuck, countText(stuck)),
             modifier = modifier,
@@ -224,6 +234,13 @@ fun BannerStack(
             ),
             onClose = { mem.dismissBackup(unsaved) },
             announce = true,
+        )
+        sending != null -> ABanner(
+            title = stringResource(R.string.uploads_notify_title, sending.step, sending.total),
+            modifier = modifier,
+            tone = AkTone.Neutral,
+            icon = AkIcon.Upload,
+            action = ATextAction(label = stringResource(R.string.status_view), onClick = { router.present(Route.Uploads) }),
         )
         showAlmost -> ABanner(
             title = stringResource(R.string.status_almost_title),

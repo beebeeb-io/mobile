@@ -84,6 +84,6 @@ class UploadJobService : JobService() {
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun attachNotification(params: JobParameters, notification: android.app.Notification) {
-        setNotification(params, UploadNotifications.ID, notification, JOB_END_NOTIFICATION_POLICY_DETACH)
+        setNotification(params, UploadNotifications.ID, notification, JOB_END_NOTIFICATION_POLICY_REMOVE)
     }
 }

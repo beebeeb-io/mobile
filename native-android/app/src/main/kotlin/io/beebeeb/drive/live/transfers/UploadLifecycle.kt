@@ -11,12 +11,18 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import uniffi.beebeeb_uniffi.NetworkSignal
 import uniffi.beebeeb_uniffi.UploadServiceHandle
 
 /** Opening, restoring after a restart, closing and signing out; and the loops that move core's queue forward. */
 
+/** One opening at a time: a second one waits and then finds the queue open. */
 internal suspend fun LiveTransfers.open() {
+    opening.withLock { openOnce() }
+}
+
+private suspend fun LiveTransfers.openOnce() {
     if (up != null) return
     val account = c.userId ?: return
     val dir = File(c.userDir(account), "uploads").also { it.mkdirs() }
@@ -30,10 +36,11 @@ internal suspend fun LiveTransfers.open() {
     }
     uid = account
     rec = records
-    up = handles.uploads
-    ev = handles.uploads.events()
     staging.sources(account)
     lookup.sweep(account, records)
+    // Only now may a screen add files: the sweep would take a source that is just being staged.
+    up = handles.uploads
+    ev = handles.uploads.events()
     val before = clears.get()
     try {
         restore(records, handles.uploads, account)
@@ -119,6 +126,8 @@ internal suspend fun LiveTransfers.close() {
         clashed.clear()
         errors.clear()
         queueing.clear()
+        moving.clear()
+        backed.clear()
     }
     saves.clear()
     sentSaves.clear()

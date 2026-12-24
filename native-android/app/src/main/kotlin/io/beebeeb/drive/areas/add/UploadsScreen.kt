@@ -205,7 +205,7 @@ fun UploadsSheet(services: Services, router: Router) {
                 Text(it, style = Ak.type.sub, color = Ak.colors.sub, modifier = Modifier.padding(top = 4.dp))
             }
             Spacer(Modifier.height(12.dp))
-            if (items.isEmpty()) {
+            if (items.isEmpty() && conflicts.isEmpty()) {
                 AEmpty(
                     icon = AkIcon.Upload,
                     title = stringResource(R.string.add_no_uploads),

@@ -96,7 +96,7 @@ fun ScanScreen(folder: FileID?, services: Services, router: Router) {
                 // The readable pages and the PDF are gone as soon as the encrypted copy is ready.
                 pages = emptyList()
                 close()
-                if (services.transfers.conflicts.value.isNotEmpty()) router.present(Route.Conflicts)
+                services.transfers.conflicts.value.firstOrNull()?.let { router.present(Route.Conflict(it.id)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

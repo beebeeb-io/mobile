@@ -135,7 +135,7 @@ internal suspend fun LiveTransfers.enqueueStaged(path: String, name: String, fol
                 currentNameEncrypted = file.nameEncrypted,
             )
             try {
-                c.core { service.enqueueReplacement(data) }
+                c.core { service.enqueueReplacement(data).also { records.put(Waiting(path, name, folder, replacing, it, mime, bytes)) } }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -153,7 +153,7 @@ internal suspend fun LiveTransfers.enqueueStaged(path: String, name: String, fol
                 parentId = folder,
                 sharedFolderId = null,
             )
-            c.core { service.enqueue(data) }
+            c.core { service.enqueue(data).also { records.put(Waiting(path, name, folder, null, it, mime, bytes)) } }
         }
         val fileId = try {
             c.core { service.list().lastOrNull { it.id == id }?.fileId }
@@ -162,7 +162,6 @@ internal suspend fun LiveTransfers.enqueueStaged(path: String, name: String, fol
         } catch (_: Throwable) {
             null
         }
-        records.remove(path)
         records.put(Waiting(path, name, folder, fileId, id, mime, bytes))
         synchronized(lock) {
             errors.remove(path)

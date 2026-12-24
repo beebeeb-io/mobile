@@ -165,7 +165,6 @@ internal class UploadRecords(private val dir: File) {
             dir.mkdirs()
             val tmp = File(dir, file.name + ".tmp")
             tmp.writeText(text)
-            if (file.exists()) file.delete()
             if (!tmp.renameTo(file)) {
                 file.writeText(text)
                 tmp.delete()

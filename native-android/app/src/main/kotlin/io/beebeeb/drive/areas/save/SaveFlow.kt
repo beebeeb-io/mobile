@@ -92,21 +92,10 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
         items = shared
         _ui.update { it.copy(items = shared) }
         when (savedPhase) {
-            PHASE_AUTHED -> {
-                started = true
-                authed = true
-                _ui.update { it.copy(phase = SavePhase.Picker) }
-            }
             PHASE_SIGNIN -> {
                 started = true
                 _ui.update { it.copy(phase = SavePhase.SignIn) }
                 afterAuthIfSignedIn()
-            }
-            PHASE_SAVING -> {
-                // The upload goes on in the background; this activity starts the choosing again.
-                started = true
-                authed = true
-                _ui.update { it.copy(phase = SavePhase.Picker) }
             }
             else -> {
                 started = true

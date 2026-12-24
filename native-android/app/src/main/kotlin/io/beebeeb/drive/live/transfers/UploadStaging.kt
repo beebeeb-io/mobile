@@ -7,6 +7,7 @@ import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.DriveError.Kind
 import io.beebeeb.drive.core.UploadSource
 import io.beebeeb.drive.live.LiveContext
+import io.beebeeb.drive.live.system.FreeSpace
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -75,7 +76,7 @@ internal class UploadStaging(private val c: LiveContext) {
                 is UploadSource.File -> try {
                     copyUri(source.url, target, name)
                 } catch (_: IOException) {
-                    throw UploadErrors.unreadable(name)
+                    throw failed(target, name)
                 }
                 is UploadSource.Picked -> try {
                     copyPicked(source, target)
@@ -84,7 +85,7 @@ internal class UploadStaging(private val c: LiveContext) {
                 } catch (e: DriveError) {
                     throw e
                 } catch (_: IOException) {
-                    throw UploadErrors.unreadable(name)
+                    throw failed(target, name)
                 }
                 is UploadSource.Photo -> throw UploadErrors.gone()
             }
@@ -155,10 +156,23 @@ internal class UploadStaging(private val c: LiveContext) {
 
     private suspend fun copyPicked(source: UploadSource.Picked, target: File) {
         val original = source.load()
-        original.inputStream().use { input -> target.outputStream().use { sink -> input.copyTo(sink) } }
-        runCatching { original.delete() }
+        // Mostly in the app's own storage already: moved, not copied.
+        if (!original.renameTo(target)) {
+            original.inputStream().use { input -> target.outputStream().use { sink -> input.copyTo(sink) } }
+            runCatching { original.delete() }
+        }
         val parent = original.parentFile
         if (parent != null && parent.name != "camera" && parent.list()?.isEmpty() == true) runCatching { parent.delete() }
+    }
+
+    /** Says that the phone is full when that is why the copy failed. */
+    private fun failed(target: File, name: String): DriveError {
+        val free = target.parentFile?.let { FreeSpace.on(it) }
+        return if (free != null && free < (50L shl 20)) {
+            DriveError(DriveError.Kind.Other, "There isn't enough space on this phone to prepare $name.", "phone_full")
+        } else {
+            UploadErrors.unreadable(name)
+        }
     }
 
     private fun displayName(uri: Uri): String {

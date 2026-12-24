@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.isActive
+import uniffi.beebeeb_uniffi.keepBothName
 
 /** The saving itself: name clash, copies on the phone, the upload rows and the sheets after DA-0903 (in [SaveFlow]'s state). */
 /** Tapped "Save to <folder>" in DA-0902. */
@@ -42,14 +43,25 @@ fun SaveViewModel.save(folder: FileID?, label: String) {
         } catch (_: Throwable) {
             null
         }
-        if (checked != null && checked.any { (item, free) -> !free.equals(item.name, ignoreCase = true) }) {
-            val first = checked.first { (item, free) -> !free.equals(item.name, ignoreCase = true) }
-            keepBothNames = checked
-            _ui.update { it.copy(phase = SavePhase.Picker, clash = first.first.name) }
+        val clashing = checked?.firstOrNull { (item, free) -> !free.equals(item.name, ignoreCase = true) }
+        val targets = apart(checked ?: named)
+        if (clashing != null) {
+            keepBothNames = targets
+            _ui.update { it.copy(phase = SavePhase.Picker, clash = clashing.first.name) }
             return@launch
         }
-        beginSaving(checked ?: named)
-        runSave(checked ?: named)
+        beginSaving(targets)
+        runSave(targets)
+    }
+}
+
+/** Two shared files can have the same name: each gets its own, so that its upload row is found again. */
+private fun apart(list: List<Pair<SharedItem, String>>): List<Pair<SharedItem, String>> {
+    val used = mutableListOf<String>()
+    return list.map { (item, name) ->
+        val own = if (used.any { it.equals(name, ignoreCase = true) }) keepBothName(name, false, used) else name
+        used += own
+        item to own
     }
 }
 

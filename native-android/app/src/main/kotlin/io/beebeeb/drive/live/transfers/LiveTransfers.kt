@@ -52,6 +52,7 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
     internal val lookup = UploadLookup(c, staging)
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     internal val ops = Mutex()
+    internal val opening = Mutex()
     internal val lock = Any()
 
     internal val itemsFlow = MutableStateFlow<List<UploadItem>>(emptyList())
@@ -78,8 +79,8 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
     internal val shown = ConcurrentHashMap<FileID, Int>()
     internal val revision = AtomicLong()
 
-    private val moving = HashSet<Long>()
-    private val backed = LinkedHashSet<FileID>()
+    internal val moving = HashSet<Long>()
+    internal val backed = LinkedHashSet<FileID>()
     private var backedAsked = 0L
 
     internal var loopJob: Job? = null
@@ -232,8 +233,10 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
                 (u.state == "failed" && latestFailed[u.fileId] == u.id)
             if (!show) continue
             val rowID = "core-${u.id}"
-            if (u.state == "queued" || u.state == "running") moving.add(u.id)
-            else if (u.state == "succeeded" && moving.remove(u.id)) synchronized(lock) { backed.add(u.fileId) }
+            synchronized(lock) {
+                if (u.state == "queued" || u.state == "running") moving.add(u.id)
+                else if (u.state == "succeeded" && moving.remove(u.id)) backed.add(u.fileId)
+            }
             if (u.state != "failed") waitingRows[u.fileId] = rowID
             rows += rowOf(rowID, u.name, null, u, null)
         }
@@ -303,6 +306,8 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
     }
 
     internal fun forgetDone() {
+        // While something is still going the finished ones belong to the same count.
+        if (active(itemsFlow.value)) return
         synchronized(lock) { done.clear() }
         revision.incrementAndGet()
         val next = itemsFlow.value.filterNot { it.state is UploadState.Done }
