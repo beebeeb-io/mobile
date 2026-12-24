@@ -118,6 +118,16 @@ class ViewerSession(
             }
             contents[id] = content
             if (info != null) infos[id] = info
+            // Pages away from the one on screen go: memory stays small and their readable copies are closed.
+            val near = entries.indices.filter { kotlin.math.abs(it - current) <= 1 }.map { entries[it].id }.toSet() + id
+            (contents.keys + originals.keys).toSet().filter { it !in near }.forEach {
+                contents.remove(it)
+                originals.remove(it)
+                showingOriginal.remove(it)
+                rawJpegs.remove(it)
+                runCatching { services.preview.close(it) }
+            }
+            rawJpegs.keys.filter { it !in near && it != id }.forEach { rawJpegs.remove(it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -128,6 +138,7 @@ class ViewerSession(
     fun dispose() {
         originalJobs.values.toList().forEach { it.cancel() }
         originalJobs.clear()
+        (contents.keys + originals.keys).toSet().forEach { runCatching { services.preview.close(it) } }
     }
 
     private suspend fun fetchOriginal(id: FileID): PreviewContent {
