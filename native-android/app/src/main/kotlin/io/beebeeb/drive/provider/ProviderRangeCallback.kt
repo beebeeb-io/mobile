@@ -2,7 +2,7 @@ package io.beebeeb.drive.provider
 
 import android.os.ProxyFileDescriptorCallback
 import android.system.ErrnoException
-import android.system.Errno
+import android.system.OsConstants
 import uniffi.beebeeb_uniffi.RangeReaderHandle
 
 /** Turns P21's range reader into the descriptor Android's file picker reads from. */
@@ -18,7 +18,7 @@ internal class ProviderRangeCallback(
         val bytes = try {
             reader.read(offset.toULong(), end.toULong())
         } catch (e: Exception) {
-            throw ErrnoException(Errno.EIO, "read", e)
+            throw ErrnoException("read", OsConstants.EIO, e)
         }
         val count = minOf(out.size, bytes.size)
         if (count > 0) System.arraycopy(bytes, 0, out, 0, count)

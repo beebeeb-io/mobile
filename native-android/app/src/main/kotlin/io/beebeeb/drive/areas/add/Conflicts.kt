@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -50,7 +51,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 
 /** One side of a clash, ready to show: which device, when and how big. */
-private data class Edition(val device: String?, val date: Instant, val size: Long)
+private data class Edition(val device: String?, val date: Instant?, val size: Long?)
 
 private data class Clash(
     val name: String,
@@ -63,6 +64,7 @@ private data class Clash(
  * DA-0429 Two versions: one file with two versions, from an upload that clashes with a file already here
  * ([Route.Conflict] with an upload conflict id) or from a sync problem ([Route.Conflict] with its id).
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TwoVersionsSheet(id: String, services: Services, router: Router) {
     val presented = rememberPresentedId(router)
@@ -240,7 +242,8 @@ private fun syncClash(problem: SyncProblem, note: String): Clash? {
 
 @Composable
 private fun EditionRow(title: String, edition: Edition) {
-    val line = "${edition.date.listText()} · ${formatSize(edition.size)}"
+    val parts = listOfNotNull(edition.date?.listText(), edition.size?.let { formatSize(it) })
+    val line = parts.joinToString(" · ")
     ARow(
         title = title,
         sub = line,

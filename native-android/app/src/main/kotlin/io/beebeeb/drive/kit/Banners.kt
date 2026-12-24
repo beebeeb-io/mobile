@@ -215,7 +215,7 @@ fun BannerStack(
         unsaved > mem.backup -> ABanner(
             title = pluralStringResource(R.plurals.status_backup_title, unsaved, countText(unsaved)),
             modifier = modifier,
-            text = if (backup.restIsBackedUp) stringResource(R.string.status_backup_text) else null,
+            text = if (services.backup.restIsBackedUp) stringResource(R.string.status_backup_text) else null,
             tone = AkTone.Amber,
             icon = AkIcon.Warn,
             action = ATextAction(

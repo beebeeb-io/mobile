@@ -68,7 +68,8 @@ internal class ManifestStore(app: Context, private val accountId: String) : Back
                     v.put("local_present", if (r.localPresent) 1 else 0)
                     v.put("retry_count", r.retryCount.toLong())
                     if (r.modifiedMs != null) v.put("modified_ms", r.modifiedMs) else v.putNull("modified_ms")
-                    if (r.sizeBytes != null) v.put("size_bytes", r.sizeBytes.toLong()) else v.putNull("size_bytes")
+                    val size = r.sizeBytes
+                    if (size != null) v.put("size_bytes", size.toLong()) else v.putNull("size_bytes")
                     v.put("created_at", r.modifiedMs?.toString() ?: now)
                     v.put("uploaded_account_id", accountId)
                     d.insertWithOnConflict("backup_assets", null, v, SQLiteDatabase.CONFLICT_REPLACE)

@@ -7,12 +7,13 @@ import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.FileKind
 import io.beebeeb.drive.core.ReceivedLink
-import io.beebeeb.drive.core.DriveError.Kind
 import io.beebeeb.drive.live.DriveErrors
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.KindOf
 import io.beebeeb.drive.live.toDriveError
 import io.beebeeb.drive.live.transfers.LiveTransfers
+import io.beebeeb.drive.live.transfers.checkAllowed
+import io.beebeeb.drive.live.transfers.uploadFile
 import kotlinx.coroutines.CancellationException
 import uniffi.beebeeb_uniffi.LinkState
 import uniffi.beebeeb_uniffi.ReceivedLinkData
@@ -144,7 +145,7 @@ class ReceivedLinks(private val c: LiveContext) {
                 throw storageError()
             }
             val item = try {
-                transfers.upload(copy, to)
+                transfers.uploadFile(copy, to)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

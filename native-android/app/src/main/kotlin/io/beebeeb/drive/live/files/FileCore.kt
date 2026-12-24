@@ -210,7 +210,7 @@ class FileCore private constructor(internal val c: LiveContext) {
 
     /** Core's cache takes its limit when it opens. One that holds more than a lowered limit is emptied now. */
     suspend fun limitDownloads(used: Long) {
-        if (used <= DOWNLOAD_LIMIT) return
+        if (used <= 0L || used.toULong() <= DOWNLOAD_LIMIT) return
         val h = handles()
         c.core { h.downloads.clearCache() }
     }

@@ -221,14 +221,11 @@ class LiveSystem internal constructor(
             val registry = activity.activityResultRegistry
             val key = "beebeeb.permission.${UUID.randomUUID()}"
             val launcher = registry.register(key, ActivityResultContracts.RequestPermission()) { allowed ->
-                registry.unregister(key)
                 if (continuation.isActive) continuation.resume(allowed)
             }
-            continuation.invokeOnCancellation { registry.unregister(key) }
             try {
                 launcher.launch(permission)
             } catch (_: IllegalStateException) {
-                registry.unregister(key)
                 if (continuation.isActive) continuation.resume(false)
             }
         }

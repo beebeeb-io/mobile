@@ -176,7 +176,7 @@ object PhotoBackup {
                 if (batch.checkFailed) return PassResult.Failed
                 if (batch.queued > 0u) kickUploadsFor(c)
                 if (batch.snapshotComplete) return if (batch.queued > 0u) PassResult.More else PassResult.Done
-                if (batch.queued == 0u && batch.alreadyBackedUp == 0u) {
+                if (batch.queued == 0uL && batch.alreadyBackedUp == 0uL) {
                     return if (src.accessLost) PassResult.NoAccess else PassResult.More
                 }
             }

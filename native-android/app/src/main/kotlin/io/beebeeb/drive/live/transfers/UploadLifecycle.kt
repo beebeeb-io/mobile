@@ -1,6 +1,8 @@
 package io.beebeeb.drive.live.transfers
 
+import io.beebeeb.drive.core.UploadItem
 import io.beebeeb.drive.live.files.FileCore
+import io.beebeeb.drive.live.files.WaitingUploads
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -103,6 +105,9 @@ internal suspend fun LiveTransfers.close() {
         errors.clear()
         queueing.clear()
     }
+    saves.clear()
+    sentSaves.clear()
+    shown.clear()
     revision.incrementAndGet()
     itemsFlow.value = emptyList()
     conflictsFlow.value = emptyList()

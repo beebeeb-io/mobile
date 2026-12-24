@@ -9,6 +9,7 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import android.provider.DocumentsProvider
 import android.database.Cursor
@@ -206,7 +207,9 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
         val size = data.sizeBytes.toLongSafe()
         val callback = ProviderRangeCallback(reader, size)
         try {
-            return context.contentResolver.openProxyFileDescriptor(
+            val storage = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+                ?: throw IOException("Unavailable")
+            return storage.openProxyFileDescriptor(
                 ParcelFileDescriptor.MODE_READ_ONLY,
                 callback,
                 Handler(Looper.getMainLooper()),
@@ -408,9 +411,10 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
                 var at: String? = documentId
                 var depth = 0
                 while (at != null && depth < 128) {
-                    if (at == parentDocumentId) return@withContext true
-                    if (at == ProviderContract.ROOT_DOC_ID) return@withContext false
-                    val item = c.core { service.item(at) } ?: return@withContext false
+                    val cur: String = at ?: break
+                    if (cur == parentDocumentId) return@withContext true
+                    if (cur == ProviderContract.ROOT_DOC_ID) return@withContext false
+                    val item = c.core { service.item(cur) } ?: return@withContext false
                     at = item.parentId
                     depth++
                 }
@@ -454,8 +458,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
         DocumentsContract.Document.MIME_TYPE_DIR,
         0L,
         0L,
-        DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE or
-            DocumentsContract.Document.FLAG_SUPPORTS_IS_CHILD,
+        DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE,
     )
 
     private fun pendingRow(id: String, name: String, mime: String): Array<Any?> = arrayOf(

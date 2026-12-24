@@ -51,8 +51,10 @@ internal object ProviderBackups {
         var at: String? = id
         var top = id
         val seen = HashSet<String>()
-        while (at != null && seen.add(at)) {
-            val item = runCatching { c.core { service.item(at) } }.getOrNull() ?: break
+        while (at != null) {
+            val cur: String = at ?: break
+            if (!seen.add(cur)) break
+            val item = runCatching { c.core { service.item(cur) } }.getOrNull() ?: break
             top = item.id
             at = item.parentId
         }

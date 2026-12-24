@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import io.beebeeb.drive.R
 import io.beebeeb.drive.areas.add.addPages
 import io.beebeeb.drive.areas.archive.archivePages
 import io.beebeeb.drive.areas.audio.audioPages

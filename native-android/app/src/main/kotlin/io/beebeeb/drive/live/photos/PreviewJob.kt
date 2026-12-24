@@ -53,6 +53,11 @@ object PreviewJob {
     private val _state = MutableStateFlow(RebuildState())
     val rebuildState: StateFlow<RebuildState> = _state.asStateFlow()
 
+    /** Puts a new state in; the screens that show the job read [rebuildState]. */
+    fun setState(state: RebuildState) {
+        _state.value = state
+    }
+
     /** Where P23 keeps the backup manifest, when it is not one of the places tried here. */
     @Volatile
     var manifestFile: File? = null
@@ -356,14 +361,14 @@ class PreviewWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
             done = 0
             failed = 0
             if (remaining.isEmpty()) {
-                PreviewJob.rebuildState.value = RebuildState(RebuildState.Phase.Done, 0, 0, 0)
+                PreviewJob.setState(RebuildState(RebuildState.Phase.Done, 0, 0, 0))
                 PreviewJob.forget(app)
                 return Result.success()
             }
             PreviewJob.saveRun(app, remaining, total, done, failed, mode, format, px, userId)
         }
 
-        PreviewJob.rebuildState.value = RebuildState(RebuildState.Phase.Running, done, total, failed)
+        PreviewJob.setState(RebuildState(RebuildState.Phase.Running, done, total, failed))
         val assets = PreviewJob.uploaded(app)
         val left = ArrayList(remaining)
         var quota = false
@@ -388,11 +393,11 @@ class PreviewWorker(appContext: Context, params: WorkerParameters) : CoroutineWo
             left.removeAt(0)
             done++
             PreviewJob.saveRun(app, left, total, done, failed, mode, format, px, userId)
-            PreviewJob.rebuildState.value = RebuildState(RebuildState.Phase.Running, done, total, failed)
+            PreviewJob.setState(RebuildState(RebuildState.Phase.Running, done, total, failed))
         }
 
         val phase = if (quota || failed > 0) RebuildState.Phase.Partial else RebuildState.Phase.Done
-        PreviewJob.rebuildState.value = RebuildState(phase, done, total, failed)
+        PreviewJob.setState(RebuildState(phase, done, total, failed))
         PreviewJob.forget(app)
         return Result.success()
     }

@@ -13,6 +13,7 @@ import io.beebeeb.drive.live.DriveErrors
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.WaitingUploads
 import io.beebeeb.drive.live.system.Networks
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,9 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
     internal val errors = mutableMapOf<String, DriveError>()
     internal val queueing = mutableSetOf<String>()
     internal val clears = AtomicLong()
+    internal val saves = ConcurrentHashMap<FileID, String>()
+    internal val sentSaves = ConcurrentHashMap<FileID, Int>()
+    internal val shown = ConcurrentHashMap<FileID, Int>()
     internal val revision = AtomicLong()
 
     internal var loopJob: Job? = null
@@ -124,6 +128,7 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
             }
             owned += u.id
             if (u.state == "succeeded") {
+                if (saves[u.fileId] == entry.path) baseOf(entry.path)?.let { sentSaves[u.fileId] = it }
                 records.remove(entry.path)
                 synchronized(lock) { errors.remove(entry.path); finished.add(entry.path to u.fileId) }
                 val row = UploadItem(entry.path, entry.name, entry.parent, 1.0, UploadState.Done, entry.size)

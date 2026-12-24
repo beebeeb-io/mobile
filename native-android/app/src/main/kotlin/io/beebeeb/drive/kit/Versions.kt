@@ -95,7 +95,7 @@ fun VersionsBody(
                             restoreOf = stringResource(R.string.actions_restore_version, whenText),
                             busy = busy == version.id,
                             onClick = {
-                                if (opening) return@item
+                                if (!opening) {
                                 opening = true
                                 scope.launch {
                                     try {
@@ -111,23 +111,25 @@ fun VersionsBody(
                                         router.toast(e.words ?: couldNotOpen)
                                     }
                                 }
+                                }
                             },
                             onRestore = {
-                                if (busy != null) return@item
-                                busy = version.id
-                                scope.launch {
-                                    try {
-                                        files.unlocking(current.item.id) {
-                                            files.restoreVersion(current.item.id, version.id)
+                                if (busy == null) {
+                                    busy = version.id
+                                    scope.launch {
+                                        try {
+                                            files.unlocking(current.item.id) {
+                                                files.restoreVersion(current.item.id, version.id)
+                                            }
+                                            current = files.unlocking(current.item.id) { files.details(current.item.id) }
+                                            restored = true
+                                        } catch (c: CancellationException) {
+                                            throw c
+                                        } catch (e: Exception) {
+                                            router.toast(e.words ?: couldNotRestore)
+                                        } finally {
+                                            busy = null
                                         }
-                                        current = files.unlocking(current.item.id) { files.details(current.item.id) }
-                                        restored = true
-                                    } catch (c: CancellationException) {
-                                        throw c
-                                    } catch (e: Exception) {
-                                        router.toast(e.words ?: couldNotRestore)
-                                    } finally {
-                                        busy = null
                                     }
                                 }
                             },

@@ -133,7 +133,7 @@ fun SyncProblemsScreen(services: Services, router: Router) {
     }
 
     AScreen(
-        bar = ABar(title = stringResource(R.string.add_sync_title), onBack = { closePresented(router, presented) }),
+        bar = { ABar(title = stringResource(R.string.add_sync_title), onBack = { closePresented(router, presented) }) },
         bottom = {
             AActions {
                 ABtn(
@@ -145,7 +145,7 @@ fun SyncProblemsScreen(services: Services, router: Router) {
                 )
             }
         },
-        scroll = false,
+        scroll = null,
     ) {
         if (live.isNotEmpty()) {
             Text(

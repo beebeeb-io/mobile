@@ -339,7 +339,7 @@ class LivePhotos(private val c: LiveContext) : PhotosService {
                 throw DriveError(DriveError.Kind.Other, "The stored previews could not be removed.", "previews")
             }
             PreviewJob.forget(c.app)
-            PreviewJob.rebuildState.value = RebuildState()
+            PreviewJob.setState(RebuildState())
             trim(0)
         }
     }
@@ -373,8 +373,8 @@ class LivePhotos(private val c: LiveContext) : PhotosService {
         }
     }
 
-    override suspend fun usage(of settings: PreviewSettings): PreviewUsage {
-        val count = runCatching { PreviewJob.missing(c, settings).size }.getOrDefault(0)
+    override suspend fun usage(of: PreviewSettings): PreviewUsage {
+        val count = runCatching { PreviewJob.missing(c, of).size }.getOrDefault(0)
         // Typical size of one preview.
         val typical = mapOf(
             1280 to 420_000L,
@@ -393,7 +393,7 @@ class LivePhotos(private val c: LiveContext) : PhotosService {
         val skipped = PreviewJob.skipped(c.app)
         return PreviewUsage(
             photos = count,
-            estimatedBytes = typical[settings.pixels]?.times(count.toLong()),
+            estimatedBytes = typical[of.pixels]?.times(count.toLong()),
             skipped = skipped,
             cacheBytes = cacheBytes(),
             cacheLimit = limit,

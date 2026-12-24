@@ -196,7 +196,7 @@ object BackupNotification {
         ).apply {
             setSound(null, null)
             enableVibration(false)
-            lockscreenVisibility = NotificationManager.VISIBILITY_PUBLIC
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)

@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import io.beebeeb.account.AccountClient
+import io.beebeeb.account.AccountPage
 import io.beebeeb.account.LockAfter
 import io.beebeeb.account.LockMethod
 import io.beebeeb.account.LockResult
@@ -32,6 +33,7 @@ import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.BackupSettings
 import io.beebeeb.drive.core.Permission
+import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.kit.ABanner
@@ -53,6 +55,7 @@ internal fun accountOf(context: Context): AccountClient? =
 /** DA-0201: Add a passkey. */
 @Composable
 internal fun PasskeyStep(
+    router: Router,
     onNext: () -> Unit,
     onSkip: () -> Unit,
 ) {
@@ -73,8 +76,8 @@ internal fun PasskeyStep(
                     error = failed
                     return@launch
                 }
-                // Assumed public API of the account package: opens Android's passkey sheet and adds it to this account.
-                account.addPasskey(activity)
+                // The account package's passkeys page adds one through Android's sheet after the account password.
+                router.push(Route.Account(AccountPage.Passkeys))
                 SetupMemory.savePasskeyAdded(context)
                 onNext()
             } catch (e: CancellationException) {
@@ -168,11 +171,14 @@ internal fun LockStep(
                     error = failed
                     return@launch
                 }
-                // Assumed public API of the account package: one prompt turns the lock on with the chosen delay.
-                when (lock.turnOn(activity, after)) {
+                // One prompt turns the lock on; when the delay differs, a second one sets it (AppLock.setAfter is the public one).
+                val turned = lock.turnOn(activity)
+                when (turned) {
                     LockResult.Confirmed -> {
-                        runCatching { services.settings.setLockOn(true) }
-                        runCatching { services.settings.setLockDelay(after.delay.inWholeSeconds.toInt()) }
+                        if (lock.settings.value.after != after) lock.setAfter(activity, after)
+                        val set = lock.settings.value
+                        runCatching { services.settings.setLockOn(set.on) }
+                        runCatching { services.settings.setLockDelay(set.after.delay.inWholeSeconds.toInt()) }
                         onNext()
                     }
                     LockResult.Cancelled, LockResult.Failed -> Unit

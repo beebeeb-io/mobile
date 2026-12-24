@@ -58,8 +58,8 @@ import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
 import io.beebeeb.kit.AkTone
-import io.beebeeb.kit.StateButton
-import io.beebeeb.kit.StatePage
+import io.beebeeb.drive.kit.StateButton
+import io.beebeeb.drive.kit.StatePage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -325,11 +325,10 @@ private fun PersonScreen(
                         listOf(FolderRole.View, FolderRole.Edit)
                     }
                     ASeg(
-                        options = options.map { it.title() },
+                        items = options.map { it.title() },
                         selected = options.indexOf(role).coerceAtLeast(0),
                         onSelect = { index -> options.getOrNull(index)?.let { changeRole(it) } },
                         modifier = Modifier.fillMaxWidth().padding(horizontal = AkSize.gutter, vertical = 8.dp),
-                        full = true,
                     )
                 }
             }
@@ -571,11 +570,10 @@ private fun InviteSheet(
                     listOf(FolderRole.View, FolderRole.Edit)
                 }
                 ASeg(
-                    options = options.map { it.title() },
+                    items = options.map { it.title() },
                     selected = options.indexOf(role).coerceAtLeast(0),
                     onSelect = { index -> options.getOrNull(index)?.let { role = it } },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = AkSize.gutter),
-                    full = true,
                 )
             }
             ANote(

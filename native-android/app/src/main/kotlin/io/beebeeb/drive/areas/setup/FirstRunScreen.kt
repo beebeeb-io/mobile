@@ -92,6 +92,7 @@ internal fun FirstRunScreen(services: Services, router: Router) {
 
     when (stage) {
         SetupStage.Passkey -> PasskeyStep(
+            router = router,
             onNext = { go(nextOf(SetupStage.Passkey)) },
             onSkip = { skipToSummary() },
         )
