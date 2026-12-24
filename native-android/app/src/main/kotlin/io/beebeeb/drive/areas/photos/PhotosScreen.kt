@@ -92,6 +92,7 @@ fun PhotosScreen(services: Services, router: Router) {
     val requested by router.photoSource.collectAsState()
 
     var source by remember { mutableStateOf<PhotoSource>(PhotoSource.All) }
+    var shownSource by remember { mutableStateOf<PhotoSource?>(null) }
     var chips by remember { mutableStateOf<List<PhotoChip>>(emptyList()) }
     var nothingChosen by remember { mutableStateOf(false) }
     var sections by remember { mutableStateOf<List<PhotoSection>?>(null) }
@@ -227,12 +228,15 @@ fun PhotosScreen(services: Services, router: Router) {
 
     LaunchedEffect(services, source, tick) {
         val myEpoch = ++epoch
-        selecting = false
-        selection = emptySet()
         failed = false
-        sections = null
-        days = emptyMap()
-        totals = null
+        if (shownSource != source) {
+            selecting = false
+            selection = emptySet()
+            sections = null
+            days = emptyMap()
+            totals = null
+        }
+        shownSource = source
         val current = source
         try {
             loadChips(current)
@@ -250,7 +254,7 @@ fun PhotosScreen(services: Services, router: Router) {
             if (myEpoch != epoch) return@LaunchedEffect
             sections = list
             totals = sum
-            days = list.associate { it.id to DayData(section = it, loading = true) }
+            days = list.associate { it.id to (days[it.id]?.copy(section = it) ?: DayData(section = it, loading = true)) }
             list.forEach { section ->
                 launch {
                     try {
@@ -271,7 +275,7 @@ fun PhotosScreen(services: Services, router: Router) {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (myEpoch == epoch) failed = true
+            if (myEpoch == epoch && sections == null) failed = true
         }
     }
 
