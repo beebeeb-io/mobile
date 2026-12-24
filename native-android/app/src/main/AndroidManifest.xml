@@ -3,6 +3,11 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Permissions come with the piece that needs them. The account package brings INTERNET, ACCESS_NETWORK_STATE, USE_BIOMETRIC and CAMERA. -->
+    <!-- Uploads: the progress notification and the work that goes on outside the app. RUN_USER_INITIATED_JOBS lets Android 14 and later run an upload the person started. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
     <!-- The account package has backup rules too. Those of this app leave out everything. -->
     <application
@@ -43,6 +48,12 @@
                 <data android:path="/cli-auth" />
             </intent-filter>
         </activity>
+
+        <!-- Uploads that go on outside the app on Android 14 and later (a user-initiated job). Before that WorkManager runs in the foreground. -->
+        <service
+            android:name=".live.transfers.UploadJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Hands the camera app a private place to write a photo it takes for a folder (DA-0418). Its files are never shared or readable by another app. -->
         <provider
