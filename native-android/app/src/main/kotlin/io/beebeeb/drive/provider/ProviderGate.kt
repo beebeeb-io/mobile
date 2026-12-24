@@ -8,6 +8,9 @@ import io.beebeeb.account.AccountState
 import io.beebeeb.drive.MainActivity
 import io.beebeeb.drive.live.DriveLive
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Who may read or write through the file picker: only a signed-in account whose app lock is not engaged.
@@ -22,6 +25,19 @@ internal object ProviderGate {
 
     fun requireAccess(context: Context) {
         val c = runCatching { DriveLive.context }.getOrNull() ?: authRequired(context)
+        // The process was just started by the picker: give the account package a moment to adopt the kept session instead of asking at once.
+        if (c.userId == null) {
+            runCatching {
+                runBlocking {
+                    withTimeoutOrNull(5_000) {
+                        while (c.userId == null && c.account.state.value !is AccountState.SignedOut) {
+                            runCatching { c.open() }
+                            if (c.userId == null) delay(50)
+                        }
+                    }
+                }
+            }
+        }
         val state = runCatching { c.account.state.value }.getOrNull()
         if (c.userId == null || state !is AccountState.SignedIn) authRequired(context)
         val lock = c.account.lock
@@ -45,12 +61,17 @@ internal object ProviderGate {
     private fun pendingIntent(context: Context): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP,
-        )
+        ).putExtra(EXTRA_FILES_UNLOCK, true)
         return PendingIntent.getActivity(
             context,
-            0,
+            REQUEST_FILES_UNLOCK,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
+
+    /** Set on the intent that opens the app after the Files app asked for an unlock or sign-in. */
+    const val EXTRA_FILES_UNLOCK = "files_unlock"
+
+    private const val REQUEST_FILES_UNLOCK = 41
 }
