@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- First-time setup (DA-0201 to 0208) and the first-time guide (DA-0301 to 0305). -->
+<resources>
+    <!-- Shared -->
+    <string name="setup_skip">Skip setup</string>
+    <string name="setup_not_now">Not now</string>
+    <string name="setup_continue">Continue</string>
+    <string name="setup_failed">Something went wrong. Try again.</string>
+
+    <!-- DA-0201 Passkey -->
+    <string name="setup_passkey_title">Add a passkey</string>
+    <string name="setup_passkey_add">Add a passkey</string>
+    <string name="setup_passkey_text">Sign in and unlock your files on a new device, with no codes. It doesn\'t replace your 12 words, so keep those safe.</string>
+    <string name="setup_passkey_saved">Saved by Android</string>
+    <string name="setup_passkey_saved_sub">In Google Password Manager or your password manager, protected by your screen lock.</string>
+    <string name="setup_passkey_private">Private</string>
+    <string name="setup_passkey_private_sub">Beebeeb can\'t use it to open your files by itself.</string>
+
+    <!-- DA-0202 App lock -->
+    <string name="setup_lock_title">Lock Beebeeb</string>
+    <string name="setup_lock_text">Ask for your fingerprint or face when you open the app, so nobody else can look through your files on this phone.</string>
+    <string name="setup_lock_row">App lock</string>
+    <string name="setup_lock_row_sub">Your screen lock works if your fingerprint or face doesn\'t</string>
+    <string name="setup_lock_after">Lock again after</string>
+    <string name="setup_lock_immediately">Immediately</string>
+    <string name="setup_lock_5">5 min</string>
+    <string name="setup_lock_30">30 min</string>
+    <string name="setup_lock_60">60 min</string>
+    <string name="setup_lock_note">Backups keep running while the app is locked. The Files app follows your screen lock instead.</string>
+    <string name="setup_lock_ask">Turn on app lock</string>
+
+    <!-- DA-0203 Photo backup -->
+    <string name="setup_photos_title">Back up your photos</string>
+    <string name="setup_photos_turn_on">Turn on photo backup</string>
+    <string name="setup_photos_text">Your photos and videos are encrypted on this phone before they upload.</string>
+    <string name="setup_photos_group">Which photos</string>
+    <string name="setup_photos_all">All photos</string>
+    <string name="setup_photos_all_sub">Everything, including new photos. Recommended.</string>
+    <string name="setup_photos_selected">Selected photos</string>
+    <string name="setup_photos_selected_sub">Only the ones you pick. You can add more later.</string>
+    <string name="setup_photos_mobile">Use mobile data</string>
+    <string name="setup_photos_mobile_sub">Off means photos upload on Wi-Fi only</string>
+    <string name="setup_photos_note">Deleting a photo from your phone keeps its backup.</string>
+    <string name="setup_photos_failed">Couldn\'t save the photo backup setting.</string>
+
+    <!-- DA-0203b Photo access is off -->
+    <string name="setup_photo_off_title">Photo access is off</string>
+    <string name="setup_photo_off_text">Beebeeb can\'t see your photos, so nothing was backed up. Allow access in Android settings, or skip this and turn it on later in Settings, then Backups.</string>
+    <string name="setup_photo_off_open">Open settings</string>
+    <string name="setup_photo_off_step1">Open settings</string>
+    <string name="setup_photo_off_step2">Tap Permissions, then Photos and videos</string>
+    <string name="setup_photo_off_step3">Choose Always allow all</string>
+    <string name="setup_photo_off_note">Come back to Beebeeb afterwards: this step sees the change and goes on by itself.</string>
+
+    <!-- DA-0204 Thumbnails and previews -->
+    <string name="setup_previews_title">Thumbnails and previews</string>
+    <string name="setup_previews_text">Photos open instantly from a saved preview, instead of downloading the full original.</string>
+    <string name="setup_previews_compare">Compare</string>
+    <string name="setup_previews_size">Preview size</string>
+    <string name="setup_previews_format">Format</string>
+    <string name="setup_previews_space">Space on this phone</string>
+    <string name="setup_previews_space_label">Space on this phone, in GB</string>
+    <string name="setup_previews_size_720">720p</string>
+    <string name="setup_previews_size_1080">1080p</string>
+    <string name="setup_previews_size_2k">2K</string>
+    <string name="setup_previews_size_4k">4K</string>
+    <string name="setup_previews_heic">HEIC</string>
+    <string name="setup_previews_jpeg">JPEG</string>
+    <string name="setup_previews_fit">All %1$s photos fit, about %2$s</string>
+    <string name="setup_previews_over">About %1$s for %2$s photos, more than the space on this phone.</string>
+    <string name="setup_previews_over_hint">Raise the space on this phone or pick a smaller preview.</string>
+    <string name="setup_previews_also">Also about %1$s in your Beebeeb storage. Measured on 50 of your photos.</string>
+    <string name="setup_previews_no_access">Allow access to your photos to see an estimate.</string>
+    <string name="setup_previews_no_photos">No photos yet to show a preview of.</string>
+    <string name="setup_previews_save_failed">Couldn\'t save the preview setting.</string>
+    <string name="setup_previews_sample">Sample photo</string>
+    <string name="setup_preview_hint">%1$s %2$s · %3$s, original %4$s</string>
+    <string name="setup_preview_hint_short">%1$s %2$s · %3$s</string>
+    <string name="setup_preview_hint_bare">%1$s %2$s</string>
+
+    <!-- DA-0205 Contacts and calendar -->
+    <string name="setup_people_title">Contacts and calendar</string>
+    <string name="setup_people_text">Keep encrypted copies, so you can restore them on a new phone.</string>
+    <string name="setup_contacts_row">Contacts</string>
+    <string name="setup_contacts_sub">Back up your contacts</string>
+    <string name="setup_calendar_row">Calendar</string>
+    <string name="setup_calendar_sub">Back up your calendars and events</string>
+    <string name="setup_people_note">Android asks for access when you turn one on.</string>
+    <string name="setup_contacts_refused">Contacts access was not allowed. You can allow it in Android settings.</string>
+    <string name="setup_calendar_refused">Calendar access was not allowed. You can allow it in Android settings.</string>
+    <string name="setup_people_open_settings">Open settings</string>
+    <string name="setup_people_failed">Couldn\'t save the backup setting.</string>
+
+    <!-- DA-0206 Files app -->
+    <string name="setup_files_title">Turn on Beebeeb in Files</string>
+    <string name="setup_files_text">See your Beebeeb files in Android\'s Files app, and when other apps ask you to pick a file.</string>
+    <string name="setup_files_row">Show Beebeeb in Files</string>
+    <string name="setup_files_picture">The list of places in Android\'s Files app, with Beebeeb Drive in it</string>
+    <string name="setup_files_open_from">Open from</string>
+    <string name="setup_files_downloads">Downloads</string>
+    <string name="setup_files_phone">Anna\'s phone</string>
+    <string name="setup_files_drive">Beebeeb Drive</string>
+    <string name="setup_files_failed">Couldn\'t change the Files app setting. Try again.</string>
+
+    <!-- DA-0207 Notifications -->
+    <string name="setup_notify_title">Stay informed</string>
+    <string name="setup_notify_text">Get told when a backup finishes, or when someone signs in to your account. No marketing, ever.</string>
+    <string name="setup_notify_allow">Allow notifications</string>
+    <string name="setup_notify_failed">Couldn\'t save the notification setting.</string>
+    <string name="setup_notify_turn_off_failed">Couldn\'t turn notifications off.</string>
+
+    <!-- DA-0208 Summary -->
+    <string name="setup_done_title">You\'re set up</string>
+    <string name="setup_done_text">You can change any of this later in Settings.</string>
+    <string name="setup_done_open">Open my Beebeeb</string>
+    <string name="setup_done_note">Your file list and thumbnails keep loading in the background.</string>
+    <string name="setup_summary_passkey">Passkey</string>
+    <string name="setup_summary_added">Added</string>
+    <string name="setup_summary_not_added">Not added</string>
+    <string name="setup_summary_lock">App lock</string>
+    <string name="setup_summary_photos">Photo backup</string>
+    <string name="setup_summary_photos_wifi">On, Wi-Fi only</string>
+    <string name="setup_summary_previews">Previews</string>
+    <string name="setup_summary_contacts">Contacts</string>
+    <string name="setup_summary_calendar">Calendar</string>
+    <string name="setup_summary_files">Files app</string>
+    <string name="setup_summary_notifications">Notifications</string>
+    <string name="setup_summary_on">On</string>
+    <string name="setup_summary_off">Off</string>
+    <string name="setup_summary_preview_value">%1$s %2$s</string>
+    <string name="setup_summary_failed">Couldn\'t save your setup. Try again.</string>
+
+    <!-- DA-0209 Compare -->
+    <string name="compare_close">Close</string>
+    <string name="compare_mode_stacked">Stacked</string>
+    <string name="compare_mode_wipe">Wipe</string>
+    <string name="compare_mode_hold">Hold to flip</string>
+    <string name="compare_original">Original · %1$s</string>
+    <string name="compare_side">%1$s %2$s · %3$s</string>
+    <string name="compare_divider">Divider</string>
+    <string name="compare_hint">Pinch to zoom · double-tap for 1:1</string>
+    <string name="compare_choose_photo">Choose photo</string>
+    <string name="compare_loading">Loading photo…</string>
+    <string name="compare_failed">Could not open this photo</string>
+    <string name="compare_try_again">Try again</string>
+    <string name="compare_none_title">No photos</string>
+    <string name="compare_none_text">Back up a photo to compare its original with a preview.</string>
+    <string name="compare_original_alt">Original</string>
+    <string name="compare_preview_alt">Preview at %1$s %2$s</string>
+
+    <!-- Guide DA-0301 to 0305 -->
+    <string name="guide_step">%1$d of 5</string>
+    <string name="guide_skip">Skip</string>
+    <string name="guide_next">Next</string>
+    <string name="guide_done">Done</string>
+    <string name="guide_step1_text">Add files, photos and scans here. They\'re encrypted before they upload.</string>
+    <string name="guide_step2_text">Share, move or keep a file on this phone.</string>
+    <string name="guide_step3_text">Files and folders you\'ve shared, or that others shared with you.</string>
+    <string name="guide_step4_text">Your backed-up photos. New ones upload on their own.</string>
+    <string name="guide_step5_text">Storage, devices, backups and app lock. You can see this guide again here.</string>
+</resources>
