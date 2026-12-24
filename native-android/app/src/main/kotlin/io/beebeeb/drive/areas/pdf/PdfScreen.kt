@@ -46,7 +46,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
+import io.beebeeb.drive.areas.text.NewerVersionBanner
 import io.beebeeb.drive.core.FileItem
+import io.beebeeb.drive.core.FileVersion
 import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
@@ -89,6 +91,8 @@ fun PdfScreen(
     services: Services,
     router: Router,
     modifier: Modifier = Modifier,
+    newer: FileVersion? = null,
+    onShowNewer: () -> Unit = {},
     onBack: () -> Unit = { router.dismiss() },
 ) {
     val c = Ak.colors
@@ -190,6 +194,7 @@ fun PdfScreen(
         },
     ) {
         Column(Modifier.fillMaxSize().background(c.tile)) {
+            NewerVersionBanner(version = newer, onShow = onShowNewer)
             if (findOpen && findState != null) {
                 PdfFindBar(
                     find = findState,

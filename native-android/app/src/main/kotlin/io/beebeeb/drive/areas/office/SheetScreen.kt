@@ -37,10 +37,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.beebeeb.drive.R
+import io.beebeeb.drive.areas.text.NewerVersionBanner
 import io.beebeeb.drive.areas.text.OfficeReadOnlyDialog
 import io.beebeeb.drive.areas.text.OpenElsewhereDialog
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileItem
+import io.beebeeb.drive.core.FileVersion
 import io.beebeeb.drive.core.OfflineState
 import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
@@ -109,6 +111,8 @@ fun SheetScreen(
     services: Services,
     router: Router,
     modifier: Modifier = Modifier,
+    newer: FileVersion? = null,
+    onShowNewer: () -> Unit = {},
     onBack: () -> Unit = { router.dismiss() },
 ) {
     val c = Ak.colors
@@ -207,6 +211,7 @@ fun SheetScreen(
         scroll = null,
     ) {
         Column(Modifier.fillMaxSize()) {
+            NewerVersionBanner(version = newer, onShow = onShowNewer)
             when (val current = state) {
                 SheetState.Loading -> Box(Modifier.fillMaxSize().padding(16.dp)) {
                     ASkeleton(rows = 8, modifier = Modifier.fillMaxSize())

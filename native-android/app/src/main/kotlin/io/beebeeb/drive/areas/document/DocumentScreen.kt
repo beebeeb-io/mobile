@@ -42,6 +42,7 @@ import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.FileKind
+import io.beebeeb.drive.core.FileVersion
 import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
@@ -63,6 +64,7 @@ import io.beebeeb.kit.ASkeleton
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /** The viewer a file of this kind opens in. */
@@ -184,6 +186,7 @@ private fun DocumentBody(
     var askOpen by remember(item.id) { mutableStateOf(false) }
     var askCopy by remember(item.id) { mutableStateOf<(() -> Unit)?>(null) }
     var exporting by remember(item.id) { mutableStateOf(false) }
+    var newer by remember(item.id) { mutableStateOf<FileVersion?>(null) }
 
     val freeRoom = room
     val tooLarge = viewer != ViewerKind.None && freeRoom != null && item.size > 0 && item.size + SPARE_BYTES > freeRoom
@@ -220,6 +223,33 @@ private fun DocumentBody(
         state = OpenState.Opening
         attempt += 1
     }
+
+    // DA-1519: while the file is open, a change from another device either reloads it (our own save) or shows the banner.
+    LaunchedEffect(item.id, attempt, online, state is OpenState.Ready) {
+        if (state !is OpenState.Ready) return@LaunchedEffect
+        val openedVersion = try {
+            services.files.details(item.id).versions.firstOrNull { it.current }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            null
+        } ?: return@LaunchedEffect
+        services.files.changes.collect { folder ->
+            if (folder == null || folder == item.parent) {
+                val now = try {
+                    services.files.details(item.id).versions.firstOrNull { it.current }
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (_: Throwable) {
+                    null
+                }
+                if (now != null && now.id != openedVersion.id) {
+                    if (services.preview.sentVersion(item.id) == now.number.toString()) retry() else newer = now
+                }
+            }
+        }
+    }
+
     val openElsewhere: () -> Unit = {
         if (!exporting) {
             exporting = true
@@ -301,6 +331,11 @@ private fun DocumentBody(
                     } else {
                         null
                     },
+                    newer = newer,
+                    onShowNewer = {
+                        newer = null
+                        retry()
+                    },
                     onBack = onBack,
                 )
             }
@@ -312,10 +347,10 @@ private fun DocumentBody(
                 onBack = onBack,
             )
             is PreviewContent.File -> when (viewer) {
-                ViewerKind.Pdf -> PdfScreen(item = item, services = services, router = router, onBack = onBack)
-                ViewerKind.Word -> DocxScreen(item = item, services = services, router = router, onBack = onBack)
-                ViewerKind.Powerpoint -> PptxScreen(item = item, services = services, router = router, onBack = onBack)
-                ViewerKind.Excel -> SheetScreen(item = item, services = services, router = router, onBack = onBack)
+                ViewerKind.Pdf -> PdfScreen(item = item, services = services, router = router, newer = newer, onShowNewer = { newer = null; retry() }, onBack = onBack)
+                ViewerKind.Word -> DocxScreen(item = item, services = services, router = router, newer = newer, onShowNewer = { newer = null; retry() }, onBack = onBack)
+                ViewerKind.Powerpoint -> PptxScreen(item = item, services = services, router = router, newer = newer, onShowNewer = { newer = null; retry() }, onBack = onBack)
+                ViewerKind.Excel -> SheetScreen(item = item, services = services, router = router, newer = newer, onShowNewer = { newer = null; retry() }, onBack = onBack)
                 else -> DocumentFrame(item, onBack, router, services) {
                     LimitlessState(
                         icon = AkIcon.Doc,

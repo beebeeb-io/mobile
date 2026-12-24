@@ -36,8 +36,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.beebeeb.drive.R
+import io.beebeeb.drive.areas.text.NewerVersionBanner
 import io.beebeeb.drive.areas.text.OlderOfficeScreen
 import io.beebeeb.drive.core.FileItem
+import io.beebeeb.drive.core.FileVersion
 import io.beebeeb.drive.core.PreviewContent
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
@@ -75,6 +77,8 @@ fun DocxScreen(
     services: Services,
     router: Router,
     modifier: Modifier = Modifier,
+    newer: FileVersion? = null,
+    onShowNewer: () -> Unit = {},
     onBack: () -> Unit = { router.dismiss() },
 ) {
     if (officeViewOf(item) == OfficeView.OldOffice) {
@@ -136,6 +140,7 @@ fun DocxScreen(
         },
         scroll = null,
     ) {
+        NewerVersionBanner(version = newer, onShow = onShowNewer)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when (val s = state) {
                 DocxState.Loading -> OfficeSkeleton()
