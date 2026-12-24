@@ -170,7 +170,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
     ): ParcelFileDescriptor = guarded {
         val context = ctx()
         val write = mode.contains('w')
-        val truncate = mode.contains('t')
+        val truncate = mode.contains('t') || mode == "w"
         runBlocking {
             ProviderGate.requireAccess(context)
             val c = DriveLive.context
@@ -231,44 +231,43 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             if (!p.file.parentFile!!.exists()) p.file.parentFile!!.mkdirs()
             if (truncate && p.file.exists()) p.file.delete()
             if (!p.file.exists()) p.file.createNewFile()
+            val stamp = p.file.lastModified() to p.file.length()
             return try {
                 ProviderWrites.openPfd(p.file, truncate) { error ->
-                    ProviderWrites.removePending(documentId)
-                    if (error == null) {
-                        runBlocking {
-                            runCatching { ProviderWrites.queueNew(context, c, p.name, p.parentId, p.file) }
-                        }
-                    } else {
-                        ProviderWrites.discard(p.file)
-                    }
+                    val unchanged = !truncate && p.replacing != null && p.file.isFile &&
+                        (p.file.lastModified() to p.file.length()) == stamp
+                    ProviderWrites.onClosed(context, c, p, error, unchanged)
                 }
             } catch (e: Exception) {
-                ProviderWrites.discard(p.file)
+                ProviderWrites.deletePending(documentId)
                 throw e
             }
         }
         val item = c.core { service.item(documentId) } ?: throw FileNotFoundException("No such document")
         if (item.isFolder) throw FileNotFoundException("Is a directory")
-        // The version that is being edited, read before its text. Unknown counts as the first, so core refuses it over a newer one and both are kept.
-        val base = runCatching { FileCore.of(c).current(documentId).versionNumber }.getOrNull() ?: 1
-        val file = ProviderWrites.tempFile(context, "edit")
+        val file = ProviderWrites.tempFile(context, c, "edit")
         try {
-            if (truncate) {
-                if (file.exists()) file.delete()
+            // The version that is being edited, fixed at opening: unknown counts as the first, so core refuses it over a newer one and both are kept.
+            val base = if (truncate) {
+                runCatching { FileCore.of(c).current(documentId).versionNumber }.getOrNull() ?: 1
             } else {
                 ProviderWrites.copyExisting(c, documentId, file)
             }
             if (!file.exists()) file.createNewFile()
+            val doc = ProviderWrites.createEdit(
+                context,
+                c,
+                file,
+                item.parentId,
+                item.name,
+                item.mimeType ?: "application/octet-stream",
+                documentId,
+                base,
+            )
+            val stamp = file.lastModified() to file.length()
             return ProviderWrites.openPfd(file, truncate) { error ->
-                if (error == null) {
-                    runBlocking {
-                        runCatching {
-                            ProviderWrites.queueReplacement(c, documentId, item.name, item.parentId, file, base)
-                        }
-                    }
-                } else {
-                    ProviderWrites.discard(file)
-                }
+                val unchanged = !truncate && file.isFile && (file.lastModified() to file.length()) == stamp
+                ProviderWrites.onClosed(context, c, doc, error, unchanged)
             }
         } catch (e: Exception) {
             ProviderWrites.discard(file)
@@ -314,7 +313,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
                 if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
                     c.core { service.createFolder(displayName, parent) }.id
                 } else {
-                    ProviderWrites.createPending(context, parent, displayName, mimeType).id
+                    ProviderWrites.createPending(context, c, parent, displayName, mimeType).id
                 }
             }
         }
@@ -326,11 +325,8 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             ProviderGate.requireAccess(context)
             val c = DriveLive.context
             withContext(c.io) {
-                val pending = ProviderWrites.removePending(documentId)
-                if (pending != null) {
-                    ProviderWrites.discard(pending.file)
-                    return@withContext
-                }
+                val pending = ProviderWrites.deletePending(documentId)
+                if (pending != null) return@withContext
                 val service = ProviderHub.service(context, c)
                 c.core { service.delete(documentId) }
             }
@@ -343,11 +339,8 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             ProviderGate.requireAccess(context)
             val c = DriveLive.context
             withContext(c.io) {
-                val pending = ProviderWrites.removePending(documentId)
-                if (pending != null) {
-                    ProviderWrites.discard(pending.file)
-                    return@withContext
-                }
+                val pending = ProviderWrites.deletePending(documentId)
+                if (pending != null) return@withContext
                 val service = ProviderHub.service(context, c)
                 c.core { service.delete(documentId) }
             }
