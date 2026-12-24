@@ -170,16 +170,10 @@ internal fun LockStep(
                     error = failed
                     return@launch
                 }
-                // One prompt turns the lock on; when the delay differs, a second one sets it (AppLock.setAfter is the public one).
-                val turned = lock.turnOn(activity)
+                // One prompt turns the lock on with the delay picked here (AppLock.turnOn(activity, after) is the public one).
+                val turned = lock.turnOn(activity, after)
                 when (turned) {
-                    LockResult.Confirmed -> {
-                        if (lock.settings.value.after != after) lock.setAfter(activity, after)
-                        val set = lock.settings.value
-                        runCatching { services.settings.setLockOn(set.on) }
-                        runCatching { services.settings.setLockDelay(set.after.delay.inWholeSeconds.toInt()) }
-                        onNext()
-                    }
+                    LockResult.Confirmed -> onNext()
                     LockResult.Cancelled, LockResult.Failed -> Unit
                     LockResult.Unavailable -> onNext()
                 }
