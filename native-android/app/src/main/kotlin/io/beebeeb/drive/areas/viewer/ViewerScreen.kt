@@ -220,9 +220,10 @@ fun ViewerScreen(items: List<FileID>, start: FileID, services: Services, router:
                         session.move(movedId, folderId, folderName)
                     },
                     onProtectedSettings = {
+                        val refused = session.protectedFor
                         session.protectedFor = null
                         router.clearPresented()
-                        router.setTab(AppTab.Settings)
+                        if (refused?.managedBy == "mail_backup") router.present(Route.MailBackup) else router.setTab(AppTab.Settings)
                     },
                     onProtectedDismiss = { session.protectedFor = null },
                     onPhoneMenuDismiss = { session.phoneMenuFor = null },

@@ -19,6 +19,7 @@
     <string name="actions_could_not_rename">Couldn\'t rename it.</string>
     <string name="actions_could_not_copy">Couldn\'t make a copy.</string>
     <string name="actions_keeping">Keeping on this phone</string>
+    <string name="actions_could_not_keep">Couldn\'t keep this on this phone.</string>
     <string name="actions_removed_phone">Removed from this phone</string>
     <string name="actions_restored">Restored</string>
     <string name="actions_could_not_restore">Couldn\'t restore.</string>

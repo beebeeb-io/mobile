@@ -103,8 +103,8 @@ fun ViewerOverlays(
             icon = AkIcon.Lock,
             onDismiss = onProtectedDismiss,
             actions = listOf(
-                ADialogAction(label = stringResource(R.string.actions_open_settings), onClick = onProtectedSettings),
                 ADialogAction(label = stringResource(R.string.actions_ok), onClick = onProtectedDismiss),
+                ADialogAction(label = stringResource(R.string.actions_open_settings), onClick = onProtectedSettings),
             ),
         )
     }

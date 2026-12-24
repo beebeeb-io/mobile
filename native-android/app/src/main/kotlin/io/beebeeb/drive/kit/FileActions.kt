@@ -115,6 +115,8 @@ fun FileActionsSheet(
     val couldNotRestore = stringResource(R.string.actions_could_not_restore)
     val duplicated = stringResource(R.string.actions_duplicated)
     val couldNotCopy = stringResource(R.string.actions_could_not_copy)
+    val couldNotKeep = stringResource(R.string.actions_could_not_keep)
+    val couldNotOpen = stringResource(R.string.actions_could_not_open)
     val keeping = stringResource(R.string.actions_keeping)
     val removedPhone = stringResource(R.string.actions_removed_phone)
     val couldNotMove = stringResource(R.string.actions_could_not_move)
@@ -159,11 +161,14 @@ fun FileActionsSheet(
             AList {
                 item {
                     ARow(title = stringResource(R.string.actions_open), lead = ALead.Icon(AkIcon.File), onClick = {
-                        onDismiss()
                         when {
-                            onOpen != null -> onOpen()
-                            item.isFolder -> router.push(Route.Folder(item.id))
-                            else -> router.present(opening(item))
+                            item.isBackupsRoot -> act(couldNotOpen) {
+                                if (item.locked && !files.unlock(item.id)) return@act
+                                router.push(Route.Backups)
+                            }
+                            onOpen != null -> { onDismiss(); onOpen() }
+                            item.isFolder -> { onDismiss(); router.push(Route.Folder(item.id)) }
+                            else -> { onDismiss(); router.present(opening(item)) }
                         }
                     })
                 }
@@ -179,7 +184,7 @@ fun FileActionsSheet(
                         lead = ALead.Icon(AkIcon.DownloadCircle),
                         onClick = {
                             val keep = !onPhone
-                            act(couldNotCopy) {
+                            act(couldNotKeep) {
                                 files.setOffline(item.id, keep)
                                 router.toast(if (keep) keeping else removedPhone)
                             }
@@ -270,14 +275,18 @@ fun FileActionsSheet(
         is ActionStep.Refused -> ADialog(
             title = stringResource(R.string.actions_protected_title), onDismiss = onDismiss, text = shown.text,
             actions = listOf(
+                ADialogAction(stringResource(R.string.actions_ok), onClick = onDismiss),
                 ADialogAction(stringResource(R.string.actions_open_settings), onClick = {
                     onDismiss()
-                    if (onOpenSettings != null) onOpenSettings() else {
-                        router.clearPresented()
-                        router.setTab(AppTab.Settings)
+                    when {
+                        item.managedBy == "mail_backup" -> router.present(Route.MailBackup)
+                        onOpenSettings != null -> onOpenSettings()
+                        else -> {
+                            router.clearPresented()
+                            router.setTab(AppTab.Settings)
+                        }
                     }
                 }),
-                ADialogAction(stringResource(R.string.actions_ok), onClick = onDismiss),
             ),
         )
     }
