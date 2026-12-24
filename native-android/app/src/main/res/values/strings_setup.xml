@@ -115,8 +115,6 @@
     <string name="setup_done_open">Open my Beebeeb</string>
     <string name="setup_done_note">Your file list and thumbnails keep loading in the background.</string>
     <string name="setup_summary_passkey">Passkey</string>
-    <string name="setup_summary_added">Added</string>
-    <string name="setup_summary_not_added">Not added</string>
     <string name="setup_summary_lock">App lock</string>
     <string name="setup_summary_photos">Photo backup</string>
     <string name="setup_summary_photos_wifi">On, Wi-Fi only</string>

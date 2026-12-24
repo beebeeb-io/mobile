@@ -80,7 +80,6 @@ internal object SetupMemory {
     private const val KEY_MOBILE = "mobile_data"
     private const val KEY_PIXELS = "preview_pixels"
     private const val KEY_FORMAT = "preview_format"
-    private const val KEY_PASSKEY = "passkey_added"
     private const val KEY_GUIDE = "guide_pending"
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -98,12 +97,6 @@ internal object SetupMemory {
 
     fun saveDraft(context: Context, choice: Int, mobileData: Boolean) {
         prefs(context).edit().putInt(KEY_PHOTOS, choice).putBoolean(KEY_MOBILE, mobileData).apply()
-    }
-
-    fun passkeyAdded(context: Context): Boolean = prefs(context).getBoolean(KEY_PASSKEY, false)
-
-    fun savePasskeyAdded(context: Context) {
-        prefs(context).edit().putBoolean(KEY_PASSKEY, true).apply()
     }
 
     fun previews(context: Context, canHeic: Boolean): PreviewSettings {
