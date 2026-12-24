@@ -276,12 +276,6 @@ fun SettingsScreen(services: Services, router: Router) {
                     }
                     item {
                         ARow(
-                            title = stringResource(R.string.settings_appearance),
-                            onClick = { router.push(Route.SettingsPage(SettingsPage.Appearance)) },
-                        )
-                    }
-                    item {
-                        ARow(
                             title = stringResource(R.string.settings_show_guide),
                             onClick = { router.startGuide() },
                         )
