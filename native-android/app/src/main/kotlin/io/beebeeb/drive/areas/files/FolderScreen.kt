@@ -3,10 +3,13 @@ package io.beebeeb.drive.areas.files
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -44,9 +47,11 @@ import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.TrashSummary
+import io.beebeeb.drive.core.UploadState
 import io.beebeeb.drive.core.ViewMode
 import io.beebeeb.drive.kit.FileActionsSheet
 import io.beebeeb.drive.kit.NameDialog
+import io.beebeeb.drive.kit.UploadBar
 import io.beebeeb.drive.kit.opening
 import io.beebeeb.drive.kit.words
 import io.beebeeb.kit.ABar
@@ -102,6 +107,9 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     val context = LocalContext.current
     val viewMode by services.settings.viewMode.collectAsState()
     val online by services.system.online.collectAsState()
+    val uploads by services.transfers.items.collectAsState()
+    val clashes by services.transfers.conflicts.collectAsState()
+    val uploadBar = uploads.any { it.state !is UploadState.Done } || clashes.isNotEmpty()
 
     var chosen by remember(folder) { mutableStateOf<FolderView?>(null) }
     val current = chosen ?: services.settings.folderView(folder) ?: FolderView(mode = viewMode)
@@ -479,26 +487,47 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     val openAdd = { router.present(Route.AddMenu(folder)) }
     val navSlot: (@Composable () -> Unit)? = if (folder == null) {
         {
-            ANav(
-                items = listOf(
-                    ANavItem(AkIcon.Folder, stringResource(R.string.files_title), selected = true) { router.setTab(AppTab.Files) },
-                    ANavItem(AkIcon.People, stringResource(R.string.files_tab_shared), selected = false) { router.setTab(AppTab.Shared) },
-                    ANavItem(AkIcon.Photo, stringResource(R.string.photos_title), selected = false) { router.setTab(AppTab.Photos) },
-                    ANavItem(AkIcon.Gear, stringResource(R.string.files_tab_settings), selected = false) { router.setTab(AppTab.Settings) },
-                ),
-                add = if (showFab) ABarAction(AkIcon.Plus, addLabel, onClick = openAdd) else null,
-            )
+            Column {
+                UploadBar(
+                    services = services,
+                    router = router,
+                    modifier = Modifier.padding(start = AkSize.gutter, end = AkSize.gutter, bottom = 8.dp),
+                )
+                ANav(
+                    items = listOf(
+                        ANavItem(AkIcon.Folder, stringResource(R.string.files_title), selected = true) { router.setTab(AppTab.Files) },
+                        ANavItem(AkIcon.People, stringResource(R.string.files_tab_shared), selected = false) { router.setTab(AppTab.Shared) },
+                        ANavItem(AkIcon.Photo, stringResource(R.string.photos_title), selected = false) { router.setTab(AppTab.Photos) },
+                        ANavItem(AkIcon.Gear, stringResource(R.string.files_tab_settings), selected = false) { router.setTab(AppTab.Settings) },
+                    ),
+                    add = if (showFab) ABarAction(AkIcon.Plus, addLabel, onClick = openAdd) else null,
+                )
+            }
         }
     } else {
         null
     }
-    val fabSlot: (@Composable () -> Unit)? = if (folder != null && showFab) {
-        { AFab(icon = AkIcon.Plus, label = addLabel, onClick = openAdd) }
-    } else {
-        null
+    val fabSlot: (@Composable () -> Unit)? = when {
+        folder != null && uploadBar -> {
+            {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = AkSize.gutter),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    UploadBar(services = services, router = router, modifier = Modifier.weight(1f))
+                    if (showFab) AFab(icon = AkIcon.Plus, label = addLabel, onClick = openAdd)
+                }
+            }
+        }
+        folder != null && showFab -> {
+            { AFab(icon = AkIcon.Plus, label = addLabel, onClick = openAdd) }
+        }
+        else -> null
     }
 
     AScreen(modifier = Modifier.fillMaxSize(), bar = bar, nav = navSlot, fab = fabSlot, scroll = null) {
+        val listBottom = LocalAScreenEnd.current + if (folder == null && uploadBar) 72.dp else 0.dp
         Box(Modifier.fillMaxSize()) {
             val fail = failure
             val b = backups
@@ -535,8 +564,9 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                         {
                             ARowLine(line = false, edge = AkSize.textEdge) {
                                 FilesListRow(
-                                    b, files, online, selecting, b.id in selection, canSelect(b), backupsSub,
+                                    b, files, online, selecting, b.id in selection, canSelect(b), backupsSub, uploads,
                                     onOpen = { openItem(b) }, onStartSelect = { startSelect(b) }, onMore = { actionItem = b },
+                                    onConflict = { router.present(Route.Conflict(it)) },
                                 )
                             }
                         }
@@ -557,7 +587,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                             columns = GridCells.Fixed(cols),
                             state = gridState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = LocalAScreenEnd.current),
+                            contentPadding = PaddingValues(bottom = listBottom),
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
@@ -608,7 +638,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = LocalAScreenEnd.current),
+                            contentPadding = PaddingValues(bottom = listBottom),
                         ) {
                             if (folder == null) {
                                 item(key = "ready") { GettingReadyStrip(services, router) }
@@ -617,8 +647,9 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                                 item(key = "backups") {
                                     ARowLine(line = false, edge = AkSize.textEdge) {
                                         FilesListRow(
-                                            b, files, online, selecting, b.id in selection, canSelect(b), backupsSub,
+                                            b, files, online, selecting, b.id in selection, canSelect(b), backupsSub, uploads,
                                             onOpen = { openItem(b) }, onStartSelect = { startSelect(b) }, onMore = { actionItem = b },
+                                            onConflict = { router.present(Route.Conflict(it)) },
                                         )
                                     }
                                 }
@@ -626,8 +657,9 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                             itemsIndexed(rowItems, key = { _, item -> item.id }) { index, item ->
                                 ARowLine(line = index > 0 || b != null, edge = AkSize.textEdge) {
                                     FilesListRow(
-                                        item, files, online, selecting, item.id in selection, canSelect(item), null,
+                                        item, files, online, selecting, item.id in selection, canSelect(item), null, uploads,
                                         onOpen = { openItem(item) }, onStartSelect = { startSelect(item) }, onMore = { actionItem = item },
+                                        onConflict = { router.present(Route.Conflict(it)) },
                                     )
                                 }
                             }

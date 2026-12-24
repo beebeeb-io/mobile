@@ -52,6 +52,7 @@ import io.beebeeb.drive.core.FilesService
 import io.beebeeb.drive.core.OfflineState
 import io.beebeeb.drive.core.ThumbSize
 import io.beebeeb.drive.core.TrashSummary
+import io.beebeeb.drive.core.UploadItem
 import io.beebeeb.drive.kit.FileRow
 import io.beebeeb.drive.kit.FileThumbnail
 import io.beebeeb.drive.kit.formatSize
@@ -129,9 +130,11 @@ internal fun FilesListRow(
     chosen: Boolean,
     canSelect: Boolean,
     backupsSubtitle: String?,
+    uploads: List<UploadItem>,
     onOpen: () -> Unit,
     onStartSelect: () -> Unit,
     onMore: () -> Unit,
+    onConflict: (String) -> Unit = {},
 ) {
     val selectLabel = stringResource(R.string.files_select_action)
     val moreLabel = stringResource(R.string.files_more_action)
@@ -161,11 +164,13 @@ internal fun FilesListRow(
                 if (actions.isNotEmpty()) customActions = actions
             },
         subtitle = backupsSubtitle,
+        uploads = uploads,
         selected = chosen,
         selecting = selecting && canSelect,
         onClick = if (selecting && !canSelect) null else onOpen,
         onLongClick = if (canSelect && !selecting) onStartSelect else null,
         onMore = if (selecting) null else onMore,
+        onConflict = onConflict,
         reachable = reachable,
     )
 }
