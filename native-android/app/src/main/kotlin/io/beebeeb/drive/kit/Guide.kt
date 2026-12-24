@@ -256,13 +256,13 @@ private fun GuideOverlay(
         PopupProperties(
             focusable = true,
             dismissOnClickOutside = false,
-            dismissOnBackPress = false,
+            dismissOnBackPress = true,
             clippingEnabled = false,
             usePlatformDefaultWidth = false,
         )
     }
 
-    Popup(popupPositionProvider = provider, properties = properties) {
+    Popup(popupPositionProvider = provider, onDismissRequest = onSkip, properties = properties) {
         Box(
             modifier
                 .fillMaxSize()

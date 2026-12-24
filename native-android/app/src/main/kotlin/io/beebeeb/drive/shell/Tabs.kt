@@ -23,6 +23,7 @@ import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.kit.GuideHost
 import io.beebeeb.drive.kit.UploadBar
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
@@ -138,6 +139,7 @@ fun DriveTabs(
             }
         }
         PresentedHost(services, router, extraRoutes)
+        GuideHost(services, router)
     }
 }
 
