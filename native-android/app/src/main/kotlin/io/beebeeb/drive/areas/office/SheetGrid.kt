@@ -273,7 +273,7 @@ private fun BodyRow(
             Row {
                 for (column in 0 until grid.columns) {
                     val width = bases.getOrElse(column) { 64.dp } * zoom
-                    val cell = row.getOrElse(column) { SheetCell("", false) }
+                    val cell = row.getOrElse(column) { EMPTY }
                     val name = SheetReader.columnName(column) + (index + 1)
                     val spoken = if (cell.text.isEmpty()) {
                         name
