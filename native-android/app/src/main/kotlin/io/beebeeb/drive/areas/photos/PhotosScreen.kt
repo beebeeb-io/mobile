@@ -41,6 +41,7 @@ import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.SettingsPage
 import io.beebeeb.drive.core.ThumbSize
 import io.beebeeb.drive.kit.FileThumbnail
+import io.beebeeb.drive.kit.words
 import io.beebeeb.kit.ABar
 import io.beebeeb.kit.ABarAction
 import io.beebeeb.kit.AMenuItem
@@ -127,6 +128,7 @@ fun PhotosScreen(services: Services, router: Router) {
     val acrossLabel = stringResource(R.string.photos_photos_across)
     val keptOnPhone = stringResource(R.string.photos_kept_on_phone)
     val movedToTrash = stringResource(R.string.photos_moved_to_trash)
+    val couldNotRestore = stringResource(R.string.actions_could_not_restore)
     val moveTitle = stringResource(R.string.photos_move_title)
     val errorText = stringResource(R.string.photos_error)
 
@@ -426,7 +428,9 @@ fun PhotosScreen(services: Services, router: Router) {
                                         services.files.restore(ids)
                                     } catch (e: CancellationException) {
                                         throw e
-                                    } catch (_: Exception) {}
+                                    } catch (e: Exception) {
+                                        router.toast(e.words ?: couldNotRestore)
+                                    }
                                 }
                             })
                         } catch (e: CancellationException) {
