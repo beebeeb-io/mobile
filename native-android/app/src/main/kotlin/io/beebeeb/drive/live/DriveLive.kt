@@ -11,6 +11,7 @@ import io.beebeeb.drive.live.photos.LivePhotos
 import io.beebeeb.drive.live.preview.LivePreview
 import io.beebeeb.drive.live.sharing.LiveRequests
 import io.beebeeb.drive.live.sharing.LiveSharing
+import io.beebeeb.drive.live.system.LivePlan
 import io.beebeeb.drive.live.system.LiveSettings
 import io.beebeeb.drive.live.system.LiveSystem
 import io.beebeeb.drive.live.transfers.LiveTransfers
@@ -43,6 +44,9 @@ object DriveLive {
     @Volatile
     private var liveServices: Services? = null
 
+    @Volatile
+    private var appScope: CoroutineScope? = null
+
     /** Core's client and session door. Usable after [start]. */
     val context: LiveContext
         get() = liveContext ?: error("DriveLive.start was not called")
@@ -62,6 +66,10 @@ object DriveLive {
         liveContext = c
         c.onClose { planState.value = null }
         c.onRevoked { planState.value = null }
+        appScope = scope
+        val livePlan = LivePlan(c)
+        onRefreshPlan { livePlan.refresh() }
+        c.onOpen { planChanged() }
         val files = LiveFiles(c)
         val preview = LivePreview(c)
         preview.offlineKept = { id -> files.offlineKept(id) }
@@ -118,6 +126,11 @@ object DriveLive {
     suspend fun revoked(userId: String) {
         planState.value = null
         liveContext?.revoked(userId)
+    }
+
+    /** Reads the plan again without holding anybody up: at opening and after the plan page. */
+    fun planChanged() {
+        appScope?.launch { refreshPlan() }
     }
 
     /** Asks whoever refreshes the plan to read it again; [Services.plan] follows. */

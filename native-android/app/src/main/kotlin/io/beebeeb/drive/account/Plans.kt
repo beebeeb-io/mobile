@@ -6,6 +6,7 @@ import androidx.navigation.compose.composable
 import io.beebeeb.account.AccountPage
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
+import io.beebeeb.drive.live.DriveLive
 
 /**
  * Buying a plan (DA-D01 to DA-D07b).
@@ -19,7 +20,7 @@ import io.beebeeb.drive.core.Router
  */
 fun NavGraphBuilder.plansPages(gate: AccountGate, router: Router) {
     composable<Route.Paywall> {
-        PlansRoute(gate = gate, onClose = { router.dismiss() })
+        PlansRoute(gate = gate, onClose = { router.dismiss(); DriveLive.planChanged() })
     }
 }
 
