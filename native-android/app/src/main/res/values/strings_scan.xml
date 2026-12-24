@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Scan a document (DA-0419, DA-0419b, DA-0419c). -->
+    <string name="scan_title">Scan a document</string>
+    <string name="scan_hint">Fit the page in the frame</string>
+    <string name="scan_take">Take photo</string>
+    <string name="scan_cancel">Cancel</string>
+    <string name="scan_failed">Couldn\'t take the page. Try again.</string>
+    <string name="scan_camera_title">Camera access needed</string>
+    <string name="scan_camera_text">Allow camera access to scan document pages into an encrypted PDF.</string>
+    <string name="scan_allow_camera">Allow camera</string>
+    <string name="scan_open_settings">Open settings</string>
+    <string name="scan_pages">%1$d pages</string>
+    <string name="scan_page_one">1 page</string>
+    <string name="scan_retake">Retake</string>
+    <string name="scan_save">Save</string>
+    <string name="scan_add_another">Add another page</string>
+    <string name="scan_page_of">Page %1$d of %2$d</string>
+    <string name="scan_page">Page %1$d</string>
+    <string name="scan_page_selected">Page %1$d, selected</string>
+    <string name="scan_discard_title">Discard this scan?</string>
+    <string name="scan_discard">Discard</string>
+    <string name="scan_name_title">Name your scan</string>
+    <string name="scan_default_name">Scan %1$s</string>
+    <string name="scan_could_not_make">Couldn\'t make the PDF. Please try again.</string>
+</resources>
