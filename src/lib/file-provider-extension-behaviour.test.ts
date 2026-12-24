@@ -452,6 +452,7 @@ __CLIENT_UPGRADE__
 __DOWNLOADED_FILE__
 __DEFAULT_CHUNK_SIZE__
 
+struct ChunkTooLarge: Error {}
 final class ApiClient {
   static let shared = ApiClient()
   __FILE_ENTRY_DTO__
@@ -522,7 +523,7 @@ final class ApiClient {
     let rows = try (scripted?.result ?? listings[key] ?? .success([])).get()
     return maxEntries.map { Array(rows.prefix($0)) } ?? rows
   }
-  func downloadEncrypted(fileId: String) async throws -> DownloadedEncryptedFile {
+  func downloadEncrypted(fileId: String, maxChunkSize: Int = .max) async throws -> DownloadedEncryptedFile {
     record("download \(fileId)")
     return try downloadResult.get()
   }
