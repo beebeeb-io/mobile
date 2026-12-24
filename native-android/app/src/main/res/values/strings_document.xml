@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Documents: choosing a viewer, decrypting and its states (P43: DA-1516 to DA-1518) -->
+    <string name="document_share">Share</string>
+    <string name="document_more">More</string>
+    <string name="document_decrypting_title">Decrypting on this phone</string>
+    <string name="document_progress_line">%1$s · %2$s of %3$s</string>
+    <string name="document_cancel">Cancel</string>
+    <string name="document_too_large_title">Too large to preview here</string>
+    <string name="document_too_large_text">%1$s is %2$s, more than this phone has room to decrypt (%3$s free). Nothing was downloaded. Free up space on this phone, or open it on your computer.</string>
+    <string name="document_storage">Storage</string>
+    <string name="document_no_preview_title">Couldn\'t show this document</string>
+    <string name="document_no_preview_text">No preview</string>
+    <string name="document_open_other">Open in another app</string>
+    <string name="document_no_app">No app could open it.</string>
+</resources>

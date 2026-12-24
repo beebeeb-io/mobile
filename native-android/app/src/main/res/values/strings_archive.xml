@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Archives (P43: DA-1515) -->
+    <string name="archive_share">Share</string>
+    <string name="archive_more">More</string>
+    <string name="archive_open_other">Open in another app</string>
+    <plurals name="archive_files">
+        <item quantity="one">1 file, %2$s unpacked.</item>
+        <item quantity="other">%1$s files, %2$s unpacked.</item>
+    </plurals>
+    <string name="archive_header_note">Files inside an archive can\'t be opened here. Open it in another app to unpack it.</string>
+    <string name="archive_password_protected">This archive is password-protected.</string>
+    <string name="archive_empty_title">Empty archive</string>
+    <string name="archive_empty_text">This archive contains no files.</string>
+</resources>
