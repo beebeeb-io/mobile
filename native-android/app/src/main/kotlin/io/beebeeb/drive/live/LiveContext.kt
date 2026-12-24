@@ -17,6 +17,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import uniffi.beebeeb_uniffi.AuthHttpResponse
 import uniffi.beebeeb_uniffi.EngineEventData
 import uniffi.beebeeb_uniffi.EventStreamHandle
@@ -385,6 +386,9 @@ class LiveContext private constructor(
                     throw e
                 } catch (_: Throwable) {
                 }
+            } else {
+                // An empty answer: give the thread back and let cancellation in.
+                yield()
             }
         }
     }
