@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Share sheet (DA-0407, 0407b, 0407c, 0607) -->
+    <string name="share_title">Share</string>
+    <string name="share_copy_link">Copy link</string>
+    <string name="share_copy_password">Copy password</string>
+    <string name="share_invite_someone">Invite someone</string>
+    <string name="share_send_a_copy">Send a copy</string>
+    <string name="share_folder">Folder</string>
+    <string name="share_anyone_with_link">Anyone with the link</string>
+    <string name="share_link_expires">Link expires</string>
+    <string name="share_password">Password</string>
+    <string name="share_off">Off</string>
+    <string name="share_on">On</string>
+    <string name="share_can_view">Can view</string>
+    <string name="share_can_download">Can download</string>
+    <string name="share_can_add">Can add</string>
+    <string name="share_can_edit">Can edit</string>
+    <string name="share_add_sub">Also add files and folders</string>
+    <string name="share_edit_sub">Also rename, move and delete what is in it</string>
+    <string name="share_upload_limit">Upload limit</string>
+    <string name="share_no_limit">No limit</string>
+    <string name="share_limit_1gb">1 GB</string>
+    <string name="share_limit_5gb">5 GB</string>
+    <string name="share_limit_10gb">10 GB</string>
+    <string name="share_in_1_day">In 1 day</string>
+    <string name="share_in_7_days">In 7 days</string>
+    <string name="share_in_30_days">In 30 days</string>
+    <string name="share_never">Never</string>
+    <string name="share_label">Label</string>
+    <string name="share_none">None</string>
+    <string name="share_save">Save</string>
+    <string name="share_cancel">Cancel</string>
+    <string name="share_set_password">Set password</string>
+    <string name="share_remove_password">Remove password</string>
+    <string name="share_password_title">Password for this link</string>
+    <string name="share_password_text">Anyone who opens the link has to type it first. Send it separately.</string>
+    <string name="share_password_hint">At least 4 characters</string>
+    <string name="share_preparing">%1$d of %2$d</string>
+    <string name="share_err_too_many">A folder can have at most 20 links.</string>
+    <string name="share_err_backups">Folders in Backups can\'t be shared. You can share a single file.</string>
+    <string name="share_folder_plural">Folders</string>
+    <string name="share_err_nested">This folder is inside a folder you share, or has one in it. Stop sharing that one first.</string>
+    <string name="share_err_old_folder">This folder was shared in an older way, and its keys can\'t be upgraded. Everyone who already has access keeps it.</string>
+    <string name="share_err_generic">Couldn\'t share this. Try again.</string>
+    <string name="share_err_send_copy">Couldn\'t send a copy.</string>
+    <string name="share_link_copied">Link copied</string>
+    <string name="share_password_copied">Password copied</string>
+    <string name="share_snapshot_note">The link holds the files that are in the folder now.</string>
+
+    <!-- People (DA-0511) -->
+    <string name="people_title">People</string>
+    <string name="people_you_owner">You · Owner</string>
+    <string name="people_sub">%1$s · %2$s</string>
+    <string name="people_you">You</string>
+    <string name="people_accepted_for_you">Accepted, waiting for you</string>
+    <string name="people_invited_waiting">Invited, waiting</string>
+
+    <!-- One person (DA-0512, 0512b) -->
+    <string name="share_folder_plural">Folders</string>
+    <string name="person_email">Email</string>
+    <string name="person_access">Access</string>
+    <string name="person_identity">Identity</string>
+    <string name="person_remove_group">Remove</string>
+    <string name="person_safety_number">Safety number</string>
+    <string name="person_not_compared">Not compared</string>
+    <string name="person_compared">Compared</string>
+    <string name="person_didnt_match">Didn\'t match</string>
+    <string name="person_remove_access">Remove access</string>
+    <string name="person_cant_change_access">Couldn\'t change the access.</string>
+    <string name="person_cant_remove">Couldn\'t remove access.</string>
+    <string name="person_identity_note">Optional. Comparing proves your files go to the real %1$s.</string>
+    <string name="person_accepted_folder">%1$s accepted. Approve this on the web.</string>
+    <string name="person_accepted_file">%1$s accepted. Approve it under Shared, By me.</string>
+    <string name="person_remove_title">Remove %1$s\'s access?</string>
+    <string name="person_remove_folder_text">%1$s can\'t open anything new in %2$s, and the shared folder leaves their list. Copies they already saved stay with them.</string>
+    <string name="person_remove_file_text">%1$s can\'t open anything new in %2$s, and the shared file leaves their list. Copies they already saved stay with them.</string>
+
+    <!-- Invite sheet and key change (DA-0514, 0515) -->
+    <string name="invite_title">Invite someone</string>
+    <string name="invite_send">Send invite</string>
+    <string name="invite_change_access">Change access</string>
+    <string name="invite_note">The first time you share with someone, Beebeeb supplies their key, so you\'re trusting Beebeeb for that step. You can compare safety numbers afterwards.</string>
+    <string name="invite_key_changed">%1$s\'s key has changed</string>
+    <string name="invite_key_changed_text">%1$s may have set up a new account, or someone may be trying to read what you share. Nothing new goes to %1$s until you choose.</string>
+    <string name="invite_compare">Compare safety numbers</string>
+    <string name="invite_share_anyway">Share anyway</string>
+    <string name="invite_cant_send">Couldn\'t send the invite.</string>
+    <string name="invite_safety_stopped">Sharing with %1$s is stopped. Compare safety numbers first.</string>
+
+    <!-- Safety number (DA-0513, 0513b) -->
+    <string name="safety_title">Safety number</string>
+    <string name="safety_they_match">They match</string>
+    <string name="safety_they_dont_match">They don\'t match</string>
+    <string name="safety_compare_again">Compare again</string>
+    <string name="safety_remove_access">Remove %1$s\'s access</string>
+    <string name="safety_stopped_title">Sharing with %1$s is stopped</string>
+    <string name="safety_stopped_sub">The safety numbers didn\'t match</string>
+    <string name="safety_stopped_note">Nothing new goes to %1$s until this is sorted out: no new files in folders you share with them, no new invites or links. What they already have stays with them.</string>
+    <string name="safety_compare_note">Compare this with %1$s, in person or on a call. It should be exactly the same on both devices.</string>
+    <string name="safety_again_note">Compare again when you can see or hear %1$s. If their number changed because they set up a new account, it will match their new key.</string>
+    <string name="safety_cant_save">Couldn\'t show the safety number.</string>
+</resources>
