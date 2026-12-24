@@ -179,7 +179,8 @@ a{color:$ink;text-decoration:underline;}
                 }
             }
             val raw = value ?: continue
-            if (raw.length > MAX_ATTR_VALUE) continue
+            val cap = if (tag == "img" && key == "src") MAX_IMAGE_CHARS else MAX_ATTR_VALUE
+            if (raw.length > cap) continue
             val text = OfficeEntities.decode(raw)
             val kept = when {
                 tag == "a" && key == "href" -> SAFE_HREF.containsMatchIn(text.trim())
