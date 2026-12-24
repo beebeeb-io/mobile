@@ -68,9 +68,11 @@ class AudioService : MediaSessionService() {
             },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, AudioSessionPlayer(player))
+        val made = MediaSession.Builder(this, AudioSessionPlayer(player))
             .setSessionActivity(open)
             .build()
+        session = made
+        addSession(made)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
