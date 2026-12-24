@@ -39,10 +39,10 @@ internal class LiveFiles(
     private val offline = OfflineFiles(c, core)
     private val writes = FileChanges(c, core, offline)
 
-    // P20 owns sync problems; until it is there the contract's names are called on it lazily, after the app is built.
-    private val transfers: LiveTransfers by lazy {
-        (DriveLive.services.transfers as? LiveTransfers) ?: LiveTransfers(c)
-    }
+    // P20 owns sync problems; the single transfers object of the running app is reached through DriveLive.
+    private val transfers: LiveTransfers
+        get() = DriveLive.services.transfers as? LiveTransfers
+            ?: error("DriveLive.services.transfers is not a LiveTransfers")
 
     override val changes: Flow<FileID?> get() = read.changes
     override val syncState: StateFlow<SyncState> get() = read.syncState
