@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleDisplayName</key><string>Beebeeb Drive</string>
+  <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+  <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+  <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+  <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+  <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>LSRequiresIPhoneOS</key><true/>
+  <key>BBApiBase</key><string>$(BB_API_BASE)</string>
+  <key>BBFirstBuild</key><string>$(BB_FIRST_BUILD)</string>
+  <key>BBCoreVersion</key><string>$(BB_CORE_VERSION)</string>
+  <key>NSAppTransportSecurity</key>
+  <dict><key>NSAllowsLocalNetworking</key><true/></dict>
+  <key>ITSAppUsesNonExemptEncryption</key><true/>
+  <key>ITSEncryptionExportComplianceCode</key><string>64c25f1a-bd4f-4c0f-98f8-9c80844890d0</string>
+  <key>UILaunchScreen</key><dict/>
+  <key>UIApplicationSceneManifest</key>
+  <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+  <key>UISupportedInterfaceOrientations</key>
+  <array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string></array>
+  <key>CADisableMinimumFrameDurationOnPhone</key><true/>
+  <key>NSSupportsLiveActivities</key><true/>
+  <key>UIBackgroundModes</key>
+  <array><string>audio</string><string>fetch</string><string>processing</string><string>remote-notification</string></array>
+  <key>BGTaskSchedulerPermittedIdentifiers</key>
+  <array><string>io.beebeeb.app.photo-backup</string><string>io.beebeeb.app.native-backup</string></array>
+  <key>NSUserActivityTypes</key>
+  <array><string>io.beebeeb.app.upload</string><string>io.beebeeb.app.search</string><string>io.beebeeb.app.scan</string></array>
+  <key>CFBundleURLTypes</key>
+  <array><dict><key>CFBundleURLSchemes</key><array><string>beebeeb</string><string>io.beebeeb.app</string></array></dict></array>
+  <key>UIApplicationShortcutItems</key>
+  <array>
+    <dict>
+      <key>UIApplicationShortcutItemType</key><string>io.beebeeb.upload</string>
+      <key>UIApplicationShortcutItemTitle</key><string>Upload File</string>
+      <key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeAdd</string>
+      <key>UIApplicationShortcutItemUserInfo</key><dict><key>url</key><string>beebeeb://upload</string></dict>
+    </dict>
+    <dict>
+      <key>UIApplicationShortcutItemType</key><string>io.beebeeb.scan</string>
+      <key>UIApplicationShortcutItemTitle</key><string>Scan Document</string>
+      <key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeCompose</string>
+      <key>UIApplicationShortcutItemUserInfo</key><dict><key>url</key><string>beebeeb://scan</string></dict>
+    </dict>
+    <dict>
+      <key>UIApplicationShortcutItemType</key><string>io.beebeeb.recent</string>
+      <key>UIApplicationShortcutItemTitle</key><string>Recent Files</string>
+      <key>UIApplicationShortcutItemIconType</key><string>UIApplicationShortcutIconTypeTime</string>
+      <key>UIApplicationShortcutItemUserInfo</key><dict><key>url</key><string>beebeeb://recent</string></dict>
+    </dict>
+  </array>
+  <key>NSFileProviderPresenceAuthorized</key><true/>
+  <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key><true/>
+  <key>NSFaceIDUsageDescription</key><string>Beebeeb Drive uses Face ID to unlock your files.</string>
+  <key>NSCameraUsageDescription</key><string>Beebeeb Drive uses the camera to scan documents and to take photos you add.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>Beebeeb Drive backs up your photos with end-to-end encryption.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>Beebeeb Drive saves downloaded photos to your library.</string>
+  <key>NSContactsUsageDescription</key><string>Beebeeb Drive backs up your contacts with end-to-end encryption.</string>
+  <key>NSCalendarsUsageDescription</key><string>Beebeeb Drive backs up your calendar with end-to-end encryption.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Beebeeb Drive backs up your calendar with end-to-end encryption.</string>
+</dict>
+</plist>
