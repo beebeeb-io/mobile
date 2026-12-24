@@ -54,7 +54,8 @@ interface FilesService {
 
     suspend fun setOffline(id: FileID, on: Boolean)
 
-    suspend fun trash(ids: List<FileID>)
+    /** [confirmToken]: the proof that moving a folder in Backups to Trash needs; nothing else takes one. */
+    suspend fun trash(ids: List<FileID>, confirmToken: String? = null)
 
     suspend fun trashed(after: String?): Page<FileItem>
 

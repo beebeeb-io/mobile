@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -29,6 +32,8 @@ import io.beebeeb.drive.kit.countText
 import io.beebeeb.drive.kit.dayText
 import io.beebeeb.drive.kit.formatSize
 import io.beebeeb.drive.kit.symbol
+import io.beebeeb.kit.ADialog
+import io.beebeeb.kit.ADialogAction
 import io.beebeeb.kit.ALead
 import io.beebeeb.kit.AList
 import io.beebeeb.kit.AProgress
@@ -112,8 +117,8 @@ internal data class TrashConfirm(
 )
 
 /**
- * DA-0749: the proof step before anything is deleted for good. BeebeebConfirm when the shell supplies the account,
- * otherwise the drawn code dialog. The service calls carry no token yet (P10/P19).
+ * DA-0749: the proof step before anything is deleted for good: first how much goes and that it can't come back, then BeebeebConfirm when
+ * the shell supplies the account, otherwise the drawn code dialog.
  */
 @Composable
 internal fun TrashConfirmDialog(
@@ -122,7 +127,30 @@ internal fun TrashConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
+    val itemsText = pluralStringResource(R.plurals.trash_items, dialog.count, countText(dialog.count))
+    val bold = stringResource(R.string.trash_dialog_bold, itemsText, formatSize(dialog.bytes))
+    val rest = stringResource(R.string.trash_dialog_rest)
     if (account != null) {
+        // A next part is a new question.
+        var warned by remember(dialog) { mutableStateOf(false) }
+        if (!warned) {
+            ADialog(
+                title = stringResource(if (dialog.empty) R.string.trash_empty_dialog_title else R.string.trash_delete_dialog_title),
+                onDismiss = onDismiss,
+                actions = listOf(
+                    ADialogAction(label = stringResource(R.string.trash_cancel), onClick = onDismiss),
+                    ADialogAction(
+                        label = stringResource(if (dialog.empty) R.string.trash_empty_action else R.string.trash_delete_forever),
+                        danger = true,
+                        onClick = { warned = true },
+                    ),
+                ),
+            ) {
+                Text(bold, style = Ak.type.body.copy(fontWeight = FontWeight.SemiBold), color = Ak.colors.ink)
+                Text(rest, Modifier.padding(top = 8.dp), style = Ak.type.sub, color = Ak.colors.sub)
+            }
+            return
+        }
         val title = if (dialog.empty) {
             stringResource(R.string.trash_confirm_empty_title)
         } else if (dialog.count == 1) {
@@ -138,12 +166,11 @@ internal fun TrashConfirmDialog(
         )
         return
     }
-    val itemsText = pluralStringResource(R.plurals.trash_items, dialog.count, countText(dialog.count))
     TrashProof(
         title = stringResource(if (dialog.empty) R.string.trash_empty_dialog_title else R.string.trash_delete_dialog_title),
         actionLabel = stringResource(if (dialog.empty) R.string.trash_empty_action else R.string.trash_delete_forever),
-        bold = stringResource(R.string.trash_dialog_bold, itemsText, formatSize(dialog.bytes)),
-        rest = stringResource(R.string.trash_dialog_rest),
+        bold = bold,
+        rest = rest,
         codeLabel = stringResource(R.string.trash_code_label),
         cancelLabel = stringResource(R.string.trash_cancel),
         onDismiss = onDismiss,

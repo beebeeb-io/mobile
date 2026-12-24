@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -78,6 +79,9 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
     var sheetItem by remember { mutableStateOf<FileItem?>(null) }
     var confirm by remember { mutableStateOf<TrashConfirm?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // The work goes on after leaving; a next question can only be asked while the screen is there.
+    val here = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(here) { onDispose { here.set(false) } }
     var wasEmptying by remember { mutableStateOf(false) }
 
     val titleText = stringResource(R.string.trash_title); val emptyAction = stringResource(R.string.trash_empty_action)
@@ -215,7 +219,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
                 throw c
             } catch (t: Throwable) {
                 load()
-                if (chosen.empty && account != null && (t as? DriveError)?.code == "confirmation_required") {
+                if (here.get() && chosen.empty && account != null && (t as? DriveError)?.code == "confirmation_required") {
                     // More than one batch: what is left needs its own proof.
                     confirm = TrashConfirm(emptyList(), summary?.count ?: chosen.count, summary?.bytes ?: chosen.bytes, true)
                 } else {

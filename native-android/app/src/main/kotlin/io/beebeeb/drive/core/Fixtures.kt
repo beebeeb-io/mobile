@@ -330,7 +330,7 @@ object Fixtures {
 
         override suspend fun setOffline(id: FileID, on: Boolean) {}
 
-        override suspend fun trash(ids: List<FileID>) {}
+        override suspend fun trash(ids: List<FileID>, confirmToken: String?) {}
 
         override suspend fun trashed(after: String?): Page<FileItem> = Page(listOf(Fixtures.trashed))
 

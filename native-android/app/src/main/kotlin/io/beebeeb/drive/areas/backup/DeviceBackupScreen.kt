@@ -208,7 +208,7 @@ fun DeviceBackupScreen(
                     dialogError = null
                 }
             },
-            onConfirm = {
+            onConfirm = { token ->
                 if (busy) return@ConfirmGate
                 busy = true
                 wrong = false
@@ -216,7 +216,7 @@ fun DeviceBackupScreen(
                 val target = now
                 scope.launch {
                     try {
-                        services.files.trash(listOf(target.id))
+                        services.files.trash(listOf(target.id), token)
                         busy = false
                         confirming = false
                         toastTrashed(services, router, scope, listOf(target.id), moved, restored, couldNotRestore)

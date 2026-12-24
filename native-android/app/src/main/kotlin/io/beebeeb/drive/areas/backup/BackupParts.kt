@@ -373,7 +373,7 @@ internal fun BackupCodeDialog(
 
 /**
  * The proof step before deleting or turning something off: BeebeebConfirm when the shell supplies the account,
- * otherwise the drawn code dialog. [onConfirm] gets the token or code; the service calls carry no token yet.
+ * otherwise the drawn code dialog. What goes is said first. [onConfirm] gets the token or code.
  */
 @Composable
 internal fun ConfirmGate(
@@ -390,9 +390,31 @@ internal fun ConfirmGate(
     onConfirm: (String?) -> Unit,
 ) {
     if (account != null) {
+        var warned by remember { mutableStateOf(false) }
         var ask by remember { mutableStateOf(true) }
         val failed = error ?: if (wrong) stringResource(R.string.backup_error_delete) else null
-        if (ask) {
+        if (!warned) {
+            ADialog(
+                title = dialogTitle,
+                onDismiss = onDismiss,
+                actions = listOf(
+                    ADialogAction(label = stringResource(R.string.actions_cancel), onClick = onDismiss),
+                    ADialogAction(label = actionLabel, danger = true, onClick = { warned = true }),
+                ),
+            ) {
+                Text(
+                    text = first,
+                    style = Ak.type.body.copy(fontWeight = FontWeight.SemiBold),
+                    color = Ak.colors.ink,
+                )
+                Text(
+                    text = rest,
+                    modifier = Modifier.padding(top = 8.dp),
+                    style = Ak.type.sub,
+                    color = Ak.colors.sub,
+                )
+            }
+        } else if (ask) {
             BeebeebConfirm(
                 account = account,
                 title = confirmTitle,

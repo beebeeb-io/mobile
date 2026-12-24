@@ -542,7 +542,7 @@ fun BackupFolderScreen(
             wrong = wrong,
             error = dialogError,
             onDismiss = { if (!busy) { codeFor = null; wrong = false; dialogError = null } },
-            onConfirm = {
+            onConfirm = { token ->
                 if (busy) return@ConfirmGate
                 busy = true
                 wrong = false
@@ -550,7 +550,7 @@ fun BackupFolderScreen(
                 val ids = targets.map { it.id }
                 scope.launch {
                     try {
-                        services.files.trash(ids)
+                        services.files.trash(ids, token)
                         busy = false
                         codeFor = null
                         selected = emptySet()

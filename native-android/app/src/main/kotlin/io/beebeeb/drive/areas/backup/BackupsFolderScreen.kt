@@ -451,7 +451,7 @@ fun BackupsFolderScreen(services: Services, router: Router, account: AccountClie
             wrong = wrong,
             error = dialogError,
             onDismiss = { if (!busy) { codeFor = null; wrong = false; dialogError = null } },
-            onConfirm = {
+            onConfirm = { token ->
                 if (busy) return@ConfirmGate
                 busy = true
                 wrong = false
@@ -459,7 +459,7 @@ fun BackupsFolderScreen(services: Services, router: Router, account: AccountClie
                 val ids = targets.map { it.key }
                 scope.launch {
                     try {
-                        services.files.trash(ids)
+                        services.files.trash(ids, token)
                         busy = false
                         codeFor = null
                         selected = emptySet()

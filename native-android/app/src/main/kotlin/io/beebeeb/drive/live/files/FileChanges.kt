@@ -133,7 +133,11 @@ internal class FileChanges(
         core.wrote(listOf(made.fileId), arrived = true)
     }
 
-    suspend fun trash(ids: List<FileID>) {
+    /**
+     * [confirmToken]: only for folders in Backups, which the server moves to Trash with a proof alone. Core's own call takes no proof yet;
+     * folders in Backups are never shared, so nothing of what core does for shared folders is skipped.
+     */
+    suspend fun trash(ids: List<FileID>, confirmToken: String? = null) {
         if (ids.isEmpty()) return
         val defaults = LiveDefaults.of(c.app)
         synchronized(this) {
@@ -142,7 +146,7 @@ internal class FileChanges(
                 if (offline.knows(id)) keptBefore += id
             }
         }
-        each(ids, gone = true, onDone = { done ->
+        val onDone: suspend (List<FileID>) -> Unit = { done ->
             markTrashed(done)
             offline.dropOffline(done)
             val waiting = WaitingUploads.all()
@@ -151,7 +155,21 @@ internal class FileChanges(
                 waiting[id]?.let { row -> runCatching { DriveLive.services.transfers.cancel(row) } }
             }
             trashChanged()
-        }) { files, id -> files.trash(id) }
+        }
+        if (confirmToken == null) {
+            each(ids, gone = true, onDone = onDone) { files, id -> files.trash(id) }
+            return
+        }
+        // One request: the proof is good for one.
+        try {
+            c.http.json("POST", "/api/v1/files/trash", JSONObject().put("ids", JSONArray(ids)), confirmToken = confirmToken)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            throw e.toDriveError()
+        }
+        onDone(ids)
+        core.wrote(ids, gone = true)
     }
 
     suspend fun restore(ids: List<FileID>) {

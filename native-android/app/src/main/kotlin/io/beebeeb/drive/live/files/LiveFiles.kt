@@ -116,7 +116,7 @@ internal class LiveFiles(
 
     override suspend fun setOffline(id: FileID, on: Boolean) = offline.setOffline(id, on)
 
-    override suspend fun trash(ids: List<FileID>) = writes.trash(ids)
+    override suspend fun trash(ids: List<FileID>, confirmToken: String?) = writes.trash(ids, confirmToken)
 
     override suspend fun trashed(after: String?): Page<FileItem> = writes.trashed(after)
 
