@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlinx.coroutines.Job
 
 /** What "Save to Beebeeb" shows at this moment (DA-0901 to DA-0908b). */
 sealed interface SavePhase {
@@ -81,6 +82,7 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
 
     fun start(activity: FragmentActivity, intent: Intent, savedPhase: String?) {
         if (started) return
+        viewModelScope.launch(Dispatchers.IO) { SaveCache.sweep(app) }
         val shared = ShareIn.read(app, intent)
         if (shared == null) {
             _ui.update { it.copy(phase = SavePhase.Unreadable) }

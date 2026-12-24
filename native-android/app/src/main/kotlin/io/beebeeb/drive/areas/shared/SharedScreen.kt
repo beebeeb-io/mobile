@@ -146,8 +146,8 @@ internal fun SharedScreen(services: Services, router: Router, start: Int = 0) {
     val requestsReady = controller.requests.items?.isNotEmpty() == true && controller.requests.error == null
 
     val sortShown = when (page) {
-        0 -> withLoaded && !nothingWith && controller.withMeError == null
-        1 -> byLoaded && !nothingBy && controller.linksError == null
+        0 -> withLoaded && !nothingWith && controller.withMeError == null && controller.invitesError == null
+        1 -> byLoaded && !nothingBy && controller.linksError == null && controller.invitesError == null
         else -> requestsReady
     }
     val addShown = page == 2 && requestsReady

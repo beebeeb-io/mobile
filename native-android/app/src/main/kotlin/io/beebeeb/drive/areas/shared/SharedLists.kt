@@ -37,7 +37,7 @@ internal fun WithMePage(
     zone: ZoneId,
     modifier: Modifier = Modifier,
 ) {
-    val err = controller.withMeError
+    val err = controller.withMeError ?: controller.invitesError
     when {
         err != null -> StatePage(
             icon = AkIcon.CloudOff,
@@ -130,7 +130,7 @@ internal fun ByMePage(
     zone: ZoneId,
     modifier: Modifier = Modifier,
 ) {
-    val err = controller.linksError
+    val err = controller.linksError ?: controller.invitesError
     when {
         err != null -> StatePage(
             icon = AkIcon.CloudOff,

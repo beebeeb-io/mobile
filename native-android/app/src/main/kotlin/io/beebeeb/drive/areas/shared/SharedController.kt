@@ -8,10 +8,13 @@ import androidx.compose.runtime.setValue
 import io.beebeeb.drive.R
 import io.beebeeb.drive.areas.sharing.SharedThing
 import io.beebeeb.drive.core.DriveError
+import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.Invite
 import io.beebeeb.drive.core.KeyWarning
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.core.ShareLink
+import io.beebeeb.drive.core.SharedWithMe
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +48,7 @@ class SharedController(
 
     var invites by mutableStateOf<List<Invite>>(emptyList())
     var invitesLoaded by mutableStateOf(false)
+    var invitesError by mutableStateOf<Throwable?>(null)
     var busy by mutableStateOf<Set<String>>(emptySet())
 
     var itemSheet by mutableStateOf<SharedWithMe?>(null)
@@ -70,12 +74,15 @@ class SharedController(
             services.sharing.invites()
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            invitesError = e
+            invitesLoaded = true
             null
         }
         if (freshInvites != null) {
             invites = freshInvites
             invitesLoaded = true
+            invitesError = null
         }
         try {
             val page = services.sharing.withMe(null)

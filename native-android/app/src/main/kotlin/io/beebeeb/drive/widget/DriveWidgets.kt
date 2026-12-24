@@ -84,7 +84,7 @@ class MediumWidget : GlanceAppWidget() {
             val widget = LocalContext.current
             val storage = WidgetContent.storage(widget, snap, medium = true)
             val backup = WidgetContent.backup(widget, snap, small = false)
-            MediumFrame(storage, backup)
+            MediumFrame(storage, backup, photosOff = !snap.photosOn)
         }
     }
 }
@@ -226,7 +226,7 @@ private fun SmallFrame(part: WidgetPart) {
 }
 
 @Composable
-private fun MediumFrame(storage: WidgetPart, backup: WidgetPart) {
+private fun MediumFrame(storage: WidgetPart, backup: WidgetPart, photosOff: Boolean = false) {
     val signedOut = storage.route == WidgetRoute.SignIn && backup.route == WidgetRoute.SignIn
     Row(
         modifier = GlanceModifier.fillMaxSize()
@@ -236,8 +236,8 @@ private fun MediumFrame(storage: WidgetPart, backup: WidgetPart) {
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (signedOut) {
-            // Signed out: one part in the middle tells the whole widget (DA-1011).
+        if (signedOut || photosOff) {
+            // Signed out (DA-1011) or photo backup off (DA-1001: only storage): one part tells the whole widget.
             Part(part = storage, modifier = GlanceModifier.fillMaxWidth().fillMaxHeight())
         } else {
             Part(part = storage, modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(end = 10.dp))
