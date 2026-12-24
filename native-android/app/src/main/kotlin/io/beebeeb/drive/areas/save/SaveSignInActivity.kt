@@ -1,7 +1,7 @@
 package io.beebeeb.drive.areas.save
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import io.beebeeb.account.BeebeebFirstStart
 import io.beebeeb.account.FirstStart
@@ -13,7 +13,7 @@ import io.beebeeb.kit.ASecureWindow
  * Sign-in on top of "Save to Beebeeb" (DA-0906). It runs in the same task, on top of the share activity, and hands back
  * RESULT_OK when someone is signed in and their keys are on this phone. Closing it halfway hands back RESULT_CANCELED.
  */
-class SaveSignInActivity : ComponentActivity() {
+class SaveSignInActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as DriveApp

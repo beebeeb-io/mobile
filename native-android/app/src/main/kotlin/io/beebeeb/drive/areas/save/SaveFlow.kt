@@ -68,7 +68,6 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
     internal var items: List<SharedItem> = emptyList()
     private var started = false
     private var authed = false
-    private var waitingSignIn = false
     internal var folderId: FileID? = null
     internal var folderLabel: String = ""
     internal var named: List<Pair<SharedItem, String>> = emptyList()
@@ -98,7 +97,6 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
             }
             PHASE_SIGNIN -> {
                 started = true
-                waitingSignIn = true
                 _ui.update { it.copy(phase = SavePhase.SignIn) }
                 afterAuthIfSignedIn()
             }
@@ -177,13 +175,11 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
                 null
             }
             if (session == null) {
-                waitingSignIn = true
                 _ui.update { it.copy(phase = SavePhase.SignIn) }
                 return@launch
             }
             runCatching { session.masterKey.close() }
             authed = true
-            waitingSignIn = false
             ready()
         }
     }
@@ -195,7 +191,6 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
                 _ui.update { it.copy(phase = SavePhase.SignIn) }
                 return@launch
             }
-            waitingSignIn = false
             afterAuthIfSignedIn()
         }
     }
@@ -214,7 +209,6 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
             }
             runCatching { session.masterKey.close() }
             authed = true
-            waitingSignIn = false
             ready()
         }
     }
