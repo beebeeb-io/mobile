@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.beebeeb.account.AccountPage
 import io.beebeeb.account.AccountState
+import io.beebeeb.drive.BuildConfig
 import io.beebeeb.drive.R
 import io.beebeeb.drive.areas.setup.accountOf
 import io.beebeeb.drive.areas.setup.formatBytes
@@ -45,7 +46,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 private const val SUPPORT_URL = "https://beebeeb.io/support"
 private const val PRIVACY_URL = "https://beebeeb.io/privacy"
-private const val PRIVACY_CONTROLS_URL = "https://beebeeb.io/privacy/controls"
 private const val STORAGE_LOCATION_URL = "https://app.beebeeb.io/settings/data-residency"
 private const val TERMS_URL = "https://beebeeb.io/legal"
 
@@ -178,9 +178,16 @@ fun SettingsScreen(services: Services, router: Router) {
                     item {
                         ARow(
                             title = stringResource(R.string.settings_sign_in_device),
+                            sub = stringResource(R.string.settings_sign_in_device_sub),
+                            lead = ALead.Tile(AkIcon.Plus),
+                            wrap = true,
                             onClick = { router.push(Route.Account(AccountPage.ApproveSignIn)) },
                         )
                     }
+                }
+            }
+            item {
+                AGroup {
                     if (profile != null) {
                         item {
                             ARow(
@@ -208,18 +215,21 @@ fun SettingsScreen(services: Services, router: Router) {
                         ARow(
                             title = stringResource(R.string.settings_app_lock),
                             value = lockValue,
+                            lead = ALead.Tile(AkIcon.Lock),
                             onClick = { router.push(Route.Account(AccountPage.AppLock)) },
                         )
                     }
                     item {
                         ARow(
                             title = stringResource(R.string.settings_sign_in_security),
+                            lead = ALead.Tile(AkIcon.Key),
                             onClick = { router.push(Route.Account(AccountPage.SignInAndSecurity)) },
                         )
                     }
                     item {
                         ARow(
                             title = stringResource(R.string.settings_devices),
+                            lead = ALead.Tile(AkIcon.Devices),
                             onClick = { router.push(Route.Account(AccountPage.Devices)) },
                         )
                     }
@@ -231,6 +241,7 @@ fun SettingsScreen(services: Services, router: Router) {
                         ARow(
                             title = stringResource(R.string.settings_backups),
                             value = backupsValue,
+                            lead = ALead.Tile(AkIcon.Sync),
                             onClick = { router.push(Route.SettingsPage(SettingsPage.Backups)) },
                         )
                     }
@@ -238,6 +249,7 @@ fun SettingsScreen(services: Services, router: Router) {
                         ARow(
                             title = stringResource(R.string.settings_thumbnails),
                             value = previewsValue,
+                            lead = ALead.Tile(AkIcon.Photo),
                             onClick = { router.push(Route.Thumbnails) },
                         )
                     }
@@ -249,6 +261,7 @@ fun SettingsScreen(services: Services, router: Router) {
                             } else {
                                 stringResource(R.string.settings_off)
                             },
+                            lead = ALead.Tile(AkIcon.Folder),
                             onClick = { router.push(Route.FilesApp) },
                         )
                     }
@@ -256,6 +269,7 @@ fun SettingsScreen(services: Services, router: Router) {
                         ARow(
                             title = stringResource(R.string.settings_trash),
                             value = trashValue,
+                            lead = ALead.Tile(AkIcon.Trash),
                             onClick = { router.push(Route.Trash) },
                         )
                     }
@@ -271,26 +285,30 @@ fun SettingsScreen(services: Services, router: Router) {
                             } else {
                                 stringResource(R.string.settings_off)
                             },
+                            lead = ALead.Tile(AkIcon.Bell),
                             onClick = { router.push(Route.SettingsPage(SettingsPage.Notifications)) },
                         )
                     }
                     item {
                         ARow(
                             title = stringResource(R.string.settings_show_guide),
+                            lead = ALead.Tile(AkIcon.Info),
                             onClick = { router.startGuide() },
                         )
                     }
                     item {
                         ARow(
-                            title = stringResource(R.string.settings_speed_test),
-                            onClick = { router.push(Route.SpeedTest) },
+                            title = stringResource(R.string.settings_help),
+                            lead = ALead.Tile(AkIcon.Help),
+                            external = true,
+                            onClick = { openUrl(context, SUPPORT_URL, openFailed) },
                         )
                     }
                     item {
                         ARow(
-                            title = stringResource(R.string.settings_help),
-                            external = true,
-                            onClick = { openUrl(context, SUPPORT_URL, openFailed) },
+                            title = stringResource(R.string.settings_speed_test),
+                            lead = ALead.Tile(AkIcon.Speed),
+                            onClick = { router.push(Route.SpeedTest) },
                         )
                     }
                 }
@@ -299,7 +317,16 @@ fun SettingsScreen(services: Services, router: Router) {
                 AGroup(title = stringResource(R.string.settings_group_privacy)) {
                     item {
                         ARow(
+                            title = stringResource(R.string.settings_privacy),
+                            lead = ALead.Tile(AkIcon.Shield),
+                            external = true,
+                            onClick = { openUrl(context, PRIVACY_URL, openFailed) },
+                        )
+                    }
+                    item {
+                        ARow(
                             title = stringResource(R.string.settings_export),
+                            lead = ALead.Tile(AkIcon.Export),
                             onClick = { router.push(Route.Account(AccountPage.Export)) },
                         )
                     }
@@ -307,29 +334,9 @@ fun SettingsScreen(services: Services, router: Router) {
                         ARow(
                             title = stringResource(R.string.settings_storage_location),
                             sub = stringResource(R.string.settings_europe),
+                            lead = ALead.Tile(AkIcon.Globe),
                             external = true,
                             onClick = { openUrl(context, STORAGE_LOCATION_URL, openFailed) },
-                        )
-                    }
-                    item {
-                        ARow(
-                            title = stringResource(R.string.settings_privacy_controls),
-                            external = true,
-                            onClick = { openUrl(context, PRIVACY_CONTROLS_URL, openFailed) },
-                        )
-                    }
-                    item {
-                        ARow(
-                            title = stringResource(R.string.settings_privacy),
-                            external = true,
-                            onClick = { openUrl(context, PRIVACY_URL, openFailed) },
-                        )
-                    }
-                    item {
-                        ARow(
-                            title = stringResource(R.string.settings_terms),
-                            external = true,
-                            onClick = { openUrl(context, TERMS_URL, openFailed) },
                         )
                     }
                 }
@@ -338,7 +345,17 @@ fun SettingsScreen(services: Services, router: Router) {
                 AGroup(title = stringResource(R.string.settings_group_about)) {
                     item {
                         ARow(
+                            title = stringResource(R.string.settings_terms),
+                            lead = ALead.Tile(AkIcon.Doc),
+                            external = true,
+                            onClick = { openUrl(context, TERMS_URL, openFailed) },
+                        )
+                    }
+                    item {
+                        ARow(
                             title = stringResource(R.string.settings_about),
+                            sub = "Version " + BuildConfig.VERSION_NAME,
+                            lead = ALead.Tile(AkIcon.Info),
                             onClick = { router.push(Route.About) },
                         )
                     }

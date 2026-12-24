@@ -157,7 +157,7 @@ fun NotificationsScreen(services: Services, router: Router) {
                 NotifySwitch(
                     title = stringResource(R.string.notify_shared),
                     sub = stringResource(R.string.notify_shared_sub),
-                    checked = androidOn && settings.shareReceived,
+                    checked = settings.shareReceived,
                     enabled = enabled,
                     onChange = { want -> save(settings.copy(shareReceived = want), askFirst = false) },
                 )
@@ -166,7 +166,7 @@ fun NotificationsScreen(services: Services, router: Router) {
                 NotifySwitch(
                     title = stringResource(R.string.notify_updates),
                     sub = stringResource(R.string.notify_updates_sub),
-                    checked = androidOn && settings.fileUpdated,
+                    checked = settings.fileUpdated,
                     enabled = enabled,
                     onChange = { want -> save(settings.copy(fileUpdated = want), askFirst = false) },
                 )
@@ -175,7 +175,7 @@ fun NotificationsScreen(services: Services, router: Router) {
                 NotifySwitch(
                     title = stringResource(R.string.notify_storage),
                     sub = stringResource(R.string.notify_storage_sub),
-                    checked = androidOn && settings.storageWarning,
+                    checked = settings.storageWarning,
                     enabled = enabled,
                     onChange = { want -> save(settings.copy(storageWarning = want), askFirst = false) },
                 )
@@ -186,7 +186,7 @@ fun NotificationsScreen(services: Services, router: Router) {
                 NotifySwitch(
                     title = stringResource(R.string.notify_backup_done),
                     sub = stringResource(R.string.notify_backup_done_sub),
-                    checked = androidOn && settings.backupComplete,
+                    checked = settings.backupComplete,
                     enabled = enabled,
                     onChange = { want -> save(settings.copy(backupComplete = want), askFirst = false) },
                 )

@@ -3,6 +3,7 @@
     <!-- DA-0701b Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_sign_in_device">Sign in a new device</string>
+    <string name="settings_sign_in_device_sub">Scan its QR code, or type its code</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_storage_value">%1$s of %2$s</string>
     <string name="settings_storage_files">Files %1$s</string>

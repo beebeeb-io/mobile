@@ -127,6 +127,12 @@ internal fun ChoiceSegs(
     }
     val formatIndex = formats.indexOf(current.format).coerceAtLeast(0)
     Column(Modifier.padding(horizontal = AkSize.gutter, vertical = 8.dp)) {
+        Text(
+            text = stringResource(R.string.previews_size),
+            style = Ak.type.label,
+            color = Ak.colors.sub,
+        )
+        Spacer(Modifier.height(6.dp))
         ASeg(
             items = sizes.map { previewSizeName(it) },
             selected = sizeIndex,
@@ -137,7 +143,13 @@ internal fun ChoiceSegs(
             modifier = Modifier.fillMaxWidth(),
             enabled = enabled,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = stringResource(R.string.previews_format),
+            style = Ak.type.label,
+            color = Ak.colors.sub,
+        )
+        Spacer(Modifier.height(6.dp))
         ASeg(
             items = formats.map { previewFormatName(it) },
             selected = formatIndex,
