@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import io.beebeeb.drive.R
@@ -42,6 +43,7 @@ fun NeedsConnection(
     var busy by remember { mutableStateOf(false) }
     var live by remember(item.id) { mutableStateOf(item) }
     val name = live.name
+    BackHandler(onBack = onBack)
 
     LaunchedEffect(files, item.id) {
         launch {
