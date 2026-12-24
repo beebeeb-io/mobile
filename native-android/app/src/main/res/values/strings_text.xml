@@ -105,4 +105,32 @@
     <string name="text_cell_line">%1$s, row %2$d: %3$s</string>
     <string name="text_cell_line_empty">%1$s, row %2$d</string>
     <string name="text_a11y_cell">%1$s, %2$s</string>
+
+    <!-- Editing (DA-1523 to DA-1526) -->
+    <string name="text_editor_done">Done</string>
+    <string name="text_editor_field">Text of %1$s</string>
+    <string name="text_editor_unsaved">Changes not saved yet</string>
+    <string name="text_editor_unsaved_version">Changes not saved yet · version %1$d</string>
+    <string name="text_editor_version">Version %1$d</string>
+    <string name="text_editor_saved_version">Saved · encrypted · version %1$d</string>
+    <string name="text_editor_saved_offline">Saved on this phone · uploads when you\'re back</string>
+    <string name="text_editor_version_n">version %1$d</string>
+    <string name="text_editor_unsaved_title">You have unsaved changes</string>
+    <string name="text_editor_unsaved_text">Save them as a new, encrypted version, or discard them.</string>
+    <string name="text_editor_save">Save</string>
+    <string name="text_editor_discard_changes">Discard changes</string>
+    <string name="text_editor_keep_editing">Keep editing</string>
+    <string name="text_editor_save_failed">Save failed</string>
+    <string name="text_editor_save_as_new">Save as a new file</string>
+    <string name="text_editor_could_not_show_other">Couldn\'t show the other version</string>
+    <string name="text_editor_newer_not_text">The newer version cannot be read here as text.</string>
+    <string name="text_editor_other_device">the other device</string>
+    <string name="text_editor_conflict_note">Changed on %1$s while you were editing</string>
+    <string name="text_editor_your_edit">Your edit · this phone</string>
+    <string name="text_editor_not_saved">not saved</string>
+    <string name="text_editor_newer">newer</string>
+    <string name="text_editor_lines_added_one">+%1$d line</string>
+    <string name="text_editor_lines_added_many">+%1$d lines</string>
+    <string name="text_editor_lines_removed_one">−%1$d line</string>
+    <string name="text_editor_lines_removed_many">−%1$d lines</string>
 </resources>
