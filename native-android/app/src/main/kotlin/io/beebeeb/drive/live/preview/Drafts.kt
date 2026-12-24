@@ -100,7 +100,6 @@ internal class Drafts(private val c: LiveContext) {
         val tmp = File.createTempFile("draft", ".tmp", dir)
         try {
             tmp.writeBytes(bytes)
-            if (file.exists()) file.delete()
             if (!tmp.renameTo(file)) {
                 file.writeBytes(bytes)
                 tmp.delete()
