@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared tab and file requests (DA-0501 to DA-0510). Texts as drawn or as in the iPhone app. -->
+    <string name="shared_title">Shared</string>
+    <string name="shared_seg_with_me">With me</string>
+    <string name="shared_seg_by_me">By me</string>
+    <string name="shared_seg_requests">Requests</string>
+    <string name="shared_sort">Sort</string>
+    <string name="shared_search">Search</string>
+    <string name="shared_open">Open</string>
+    <string name="shared_details">Details</string>
+    <string name="shared_leave">Leave</string>
+    <string name="shared_offline">Make available offline</string>
+    <string name="shared_rename">Rename</string>
+    <string name="shared_move">Move</string>
+    <string name="shared_waiting">Waiting for you</string>
+    <string name="shared_with_you">Shared with you</string>
+    <string name="shared_with_people">With people</string>
+    <string name="shared_links">Links</string>
+
+    <!-- Empty states (DA-0508, DA-0509, DA-0510). -->
+    <string name="shared_empty_with_title">Nothing shared with you</string>
+    <string name="shared_empty_with_text">When someone shares a file or folder with you, it appears here.</string>
+    <string name="shared_empty_by_title">You haven\'t shared anything</string>
+    <string name="shared_empty_by_pre">Use the </string>
+    <string name="shared_empty_by_post"> menu on any file or folder in Files to share it.</string>
+    <string name="shared_three_dots">three dots</string>
+    <string name="shared_empty_requests_title">No file requests</string>
+    <string name="shared_empty_requests_text">Ask anyone to send you files, even without a Beebeeb account.</string>
+    <string name="shared_new_request">New request</string>
+    <string name="shared_requests_title">Requests</string>
+
+    <!-- Invites and request cards. -->
+    <string name="shared_from">From %1$s</string>
+    <string name="shared_want_folder">%1$s wants to share this folder</string>
+    <string name="shared_want_file">%1$s wants to share this file</string>
+    <string name="shared_accepted_waiting">Accepted, waiting for %1$s</string>
+    <string name="shared_accepted_approve_file">%1$s accepted and waits for your approval</string>
+    <string name="shared_accepted_approve_folder">%1$s accepted. Approve this on the web.</string>
+    <string name="shared_someone">Someone</string>
+    <string name="shared_accept">Accept</string>
+    <string name="shared_approve">Approve</string>
+    <string name="shared_decline">Decline</string>
+    <string name="shared_accept_named">Accept %1$s</string>
+    <string name="shared_decline_named">Decline %1$s</string>
+    <string name="shared_pending">Pending</string>
+    <string name="shared_shared_file">Shared file</string>
+    <string name="shared_tag_open">Open</string>
+    <string name="shared_tag_closed">Closed</string>
+    <string name="shared_tag_expired">Expired</string>
+    <string name="shared_tag_paused">Paused</string>
+    <string name="shared_tag_full">Full</string>
+
+    <!-- Decline and stop questions. -->
+    <string name="shared_decline_title">Decline invite?</string>
+    <string name="shared_decline_incoming">%1$s would have to invite you again.</string>
+    <string name="shared_decline_outgoing">%1$s gets no access to %2$s. You can invite them again.</string>
+    <string name="shared_cant_accept">Couldn\'t accept the invite.</string>
+    <string name="shared_cant_decline">Couldn\'t decline the invite.</string>
+    <string name="shared_cancel">Cancel</string>
+    <string name="shared_stop_title">Stop sharing?</string>
+    <string name="shared_stop_link_text">The link stops working now.</string>
+    <string name="shared_stop_folder_text">The link stops working now. Someone who already saved the folder key could still decrypt files they downloaded.</string>
+    <string name="shared_stop_people_text">Everyone you invited to %1$s loses access. Copies they already saved stay with them.</string>
+    <string name="shared_stop_sharing">Stop sharing</string>
+    <string name="shared_sharing_stopped">Sharing stopped</string>
+    <string name="shared_cant_stop">Couldn\'t stop sharing.</string>
+    <string name="shared_cant_stop_none">Couldn\'t stop sharing. Nobody can be removed yet.</string>
+    <string name="shared_removed_list">Removed from your list</string>
+    <string name="shared_couldnt_leave">Couldn\'t leave.</string>
+    <string name="shared_couldnt_move">Couldn\'t move it.</string>
+    <string name="shared_couldnt_change_expiry">Couldn\'t change the expiry.</string>
+    <string name="shared_key_changed_title">Contact\'s key changed</string>
+    <string name="shared_key_changed_text">The key for %1$s changed since you last spoke. Compare their safety number first, or share anyway if you trust the new key.</string>
+    <string name="shared_compare">Compare safety numbers</string>
+    <string name="shared_share_anyway">Share anyway</string>
+
+    <!-- Rows for With me and By me. -->
+    <string name="shared_items_count">%1$d items</string>
+    <string name="shared_expires_in_days">Expires in %1$d days</string>
+    <string name="shared_expires_within_day">Expires within a day</string>
+    <string name="shared_expired_on">Expired %1$s</string>
+    <string name="shared_expired">Expired</string>
+    <string name="shared_never_expires">Never expires</string>
+    <string name="shared_with_password">, with password</string>
+    <string name="shared_all_opens_used">All opens used</string>
+    <string name="shared_not_on_phone">Not stored on this phone</string>
+    <string name="shared_bytes_of">%1$s of %2$s</string>
+    <plurals name="shared_views">
+        <item quantity="one">%d view</item>
+        <item quantity="other">%d views</item>
+    </plurals>
+    <plurals name="shared_of_views">
+        <item quantity="one">%1$d of %2$d view</item>
+        <item quantity="other">%1$d of %2$d views</item>
+    </plurals>
+    <string name="shared_could_not_load">Could not load</string>
+    <string name="shared_could_not_open">Couldn\'t open the item.</string>
+    <string name="shared_couldnt_offline">Couldn\'t keep it on this phone.</string>
+    <string name="shared_kept_offline">Kept on this phone</string>
+    <string name="shared_move_to">Move to</string>
+    <string name="shared_size_100_mb">100 MB</string>
+    <string name="shared_size_500_mb">500 MB</string>
+    <string name="shared_size_1_gb">1 GB</string>
+    <string name="shared_size_5_gb">5 GB</string>
+    <string name="shared_people">People</string>
+    <string name="shared_copy_link">Copy link</string>
+    <string name="shared_change_expiry">Change expiry</string>
+    <string name="shared_password">Password</string>
+    <string name="shared_link_copied">Link copied</string>
+    <string name="shared_in_1_day">In 1 day</string>
+    <string name="shared_in_7_days">In 7 days</string>
+    <string name="shared_in_30_days">In 30 days</string>
+    <string name="shared_never">Never</string>
+
+    <!-- DA-0506b: change or remove the password of a link. -->
+    <string name="shared_link_password_title">Password for this link</string>
+    <string name="shared_link_password_text">This link has a password. The old one can\'t be shown. Choose a new one, or remove it.</string>
+    <string name="shared_new_password">New password</string>
+    <string name="shared_change_password">Change password</string>
+    <string name="shared_remove_password">Remove password</string>
+    <string name="shared_password_changed">Password changed</string>
+    <string name="shared_copy_password">Copy password</string>
+    <string name="shared_password_removed">Password removed</string>
+    <string name="shared_show_password">Show password</string>
+    <string name="shared_hide_password">Hide password</string>
+    <string name="shared_password_short">At least 4 characters</string>
+    <string name="shared_no_password_title">This link has no password</string>
+    <string name="shared_no_password_text">Add a password so only people who know it can open the link.</string>
+    <string name="shared_set_password">Set password</string>
+
+    <!-- Requests list, sheet and new request (DA-0503, DA-0504, DA-0507). -->
+    <string name="shared_no_files">No files</string>
+    <string name="shared_of_files">%1$d of %2$d files</string>
+    <string name="shared_of_one_file">%1$d of 1 file</string>
+    <string name="shared_into">Into %1$s</string>
+    <string name="shared_expires_on">Expires %1$s</string>
+    <string name="shared_files_name">Files</string>
+    <string name="shared_files_go_to">Files go to</string>
+    <string name="shared_expires_label">Expires</string>
+    <string name="shared_most_files">Most files</string>
+    <string name="shared_total_size">Total size</string>
+    <string name="shared_no_limit">No limit</string>
+    <string name="shared_up_to_files">Up to %1$s files</string>
+    <string name="shared_one_file">1 file</string>
+    <string name="shared_title_label">Title</string>
+    <string name="shared_title_placeholder">e.g. Send me your signed contract</string>
+    <string name="shared_note_label">Note (optional)</string>
+    <string name="shared_note_placeholder">Shown on the upload page</string>
+    <string name="shared_create_link">Create link</string>
+    <string name="shared_request_footer">Anyone with the link can upload. They can\'t see other people\'s files or anything else in this folder.</string>
+    <string name="shared_save">Save</string>
+    <string name="shared_most_files_error">Enter a number from 1 to 1,000</string>
+    <string name="shared_most_files_hint">From 1 to 1,000</string>
+    <string name="shared_discard_title">Discard new request?</string>
+    <string name="shared_discard_text">What you filled in will be gone.</string>
+    <string name="shared_discard">Discard</string>
+    <string name="shared_keep_editing">Keep editing</string>
+    <string name="shared_link_missing">The request was made, but its link couldn\'t be read. Copy it from the request\'s menu.</string>
+    <string name="shared_couldnt_create">Couldn\'t create the request.</string>
+    <string name="shared_view_files">View files</string>
+    <string name="shared_close_request">Close request</string>
+    <string name="shared_remove">Remove</string>
+    <string name="shared_close_request_title">Close this request?</string>
+    <string name="shared_close_request_text">No new uploads will be accepted. Files already received are kept.</string>
+    <string name="shared_link_cant_copy">Couldn\'t copy the link. This request is missing the key needed to rebuild it.</string>
+    <string name="shared_link_couldnt_copy">Couldn\'t copy the link.</string>
+    <string name="shared_couldnt_close">Couldn\'t close the request.</string>
+    <string name="shared_couldnt_remove">Couldn\'t remove the request.</string>
+    <string name="shared_more">Load more</string>
+
+    <!-- Sort menu (DA-0404). -->
+    <string name="shared_sort_by">Sort by</string>
+    <string name="shared_name">Name</string>
+    <string name="shared_date_changed">Date changed</string>
+    <string name="shared_size">Size</string>
+    <string name="shared_type">Type</string>
+    <string name="shared_order">Order</string>
+    <string name="shared_a_to_z">A to Z</string>
+    <string name="shared_z_to_a">Z to A</string>
+    <string name="shared_newest_first">newest first</string>
+    <string name="shared_oldest_first">oldest first</string>
+    <string name="shared_largest_first">largest first</string>
+    <string name="shared_smallest_first">smallest first</string>
+    <string name="shared_folders_first">Folders first</string>
+    <string name="shared_folder_activity">Folder activity</string>
+
+    <!-- Received link sheet. -->
+    <string name="shared_received_title">Shared file</string>
+    <string name="shared_passphrase">Passphrase</string>
+    <string name="shared_password_protected">Password protected</string>
+    <string name="shared_password_protected_text">This file is protected with a passphrase. Enter it to access the file.</string>
+    <string name="shared_unlock_file">Unlock file</string>
+    <string name="shared_encrypted_footer">End-to-end encrypted · AES-256-GCM</string>
+    <string name="shared_link_unavailable">Link unavailable</string>
+    <string name="shared_try_again">Try again</string>
+    <string name="shared_try_in_browser">Try in browser</string>
+    <string name="shared_loading_share">Loading share info…</string>
+    <string name="shared_shared_by">Shared by</string>
+    <string name="shared_size_label">Size</string>
+    <string name="shared_expiry_label">Expiry</string>
+    <string name="shared_save_to_drive">Save to Drive</string>
+    <string name="shared_open_in_browser">Open in browser</string>
+    <string name="shared_saved_decrypted">Saved. Decrypted on this device.</string>
+    <string name="shared_folder_in_browser">Folder shares open in your browser.</string>
+    <string name="shared_open_original">Open the original full link (with #key=…) to decrypt this share on this device.</string>
+    <string name="shared_saving_to_drive">Saving to Drive</string>
+    <string name="shared_could_not_save">Could not save the file</string>
+    <string name="shared_save_to">Save to</string>
+    <string name="shared_could_not_open_link">Couldn\'t open the link.</string>
+
+    <!-- Folder activity. -->
+    <string name="shared_activity_title">Activity</string>
+    <string name="shared_no_activity">No activity yet.</string>
+    <string name="shared_via">via %1$s</string>
+    <plurals name="shared_items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+    <plurals name="shared_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="shared_activity_added">
+        <item quantity="one">%d file added</item>
+        <item quantity="other">%d files added</item>
+    </plurals>
+    <plurals name="shared_activity_added_via">
+        <item quantity="one">%1$d file added via %2$s</item>
+        <item quantity="other">%1$d files added via %2$s</item>
+    </plurals>
+    <plurals name="shared_activity_renamed">
+        <item quantity="one">%1$d item renamed by %2$s</item>
+        <item quantity="other">%1$d items renamed by %2$s</item>
+    </plurals>
+    <plurals name="shared_activity_deleted">
+        <item quantity="one">%1$d item deleted by %2$s, restorable from Trash for 30 days</item>
+        <item quantity="other">%1$d items deleted by %2$s, restorable from Trash for 30 days</item>
+    </plurals>
+    <plurals name="shared_activity_moved">
+        <item quantity="one">Item moved by %s</item>
+        <item quantity="other">Items moved by %s</item>
+    </plurals>
+</resources>
