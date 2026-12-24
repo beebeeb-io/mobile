@@ -197,15 +197,15 @@ private fun PersonRow(member: ShareMember, onClick: () -> Unit) {
     val role = member.role.title()
     val sub = when {
         member.isOwner -> stringResource(R.string.people_you_owner)
-        member.pending -> stringResource(
-            R.string.people_sub,
-            role,
-            stringResource(R.string.people_invited_waiting),
-        )
         member.claimed -> stringResource(
             R.string.people_sub,
             role,
             stringResource(R.string.people_accepted_for_you),
+        )
+        member.pending -> stringResource(
+            R.string.people_sub,
+            role,
+            stringResource(R.string.people_invited_waiting),
         )
         else -> role
     }
