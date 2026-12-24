@@ -9,7 +9,7 @@ import io.beebeeb.drive.live.DriveLive
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.transfers.LiveTransfers
-import io.beebeeb.drive.live.transfers.enqueueStaged
+import io.beebeeb.drive.live.transfers.replaceWith
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -144,16 +144,9 @@ internal object ProviderWrites {
         discard(file)
     }
 
-    suspend fun queueReplacement(c: LiveContext, id: String, name: String, parentId: String?, file: File) {
+    suspend fun queueReplacement(c: LiveContext, id: String, name: String, parentId: String?, file: File, base: Int) {
         val live = DriveLive.services.transfers as? LiveTransfers ?: throw IOException("Uploads unavailable")
-        val userId = c.userId ?: throw IOException("Locked")
-        val staged = live.staging.stage(userId, UploadSource.Picked(name) { file })
-        discard(file)
-        try {
-            live.enqueueStaged(staged.first, staged.second, parentId, id)
-        } catch (e: Throwable) {
-            live.staging.discard(userId, staged.first)
-            throw e
-        }
+        if (c.userId == null) throw IOException("Locked")
+        live.replaceWith(file, name, id, parentId, base)
     }
 }

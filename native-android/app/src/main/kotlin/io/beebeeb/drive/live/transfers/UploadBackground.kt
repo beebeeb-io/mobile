@@ -143,11 +143,10 @@ internal object UploadBackground {
     private const val WORK_NAME = "uploads"
     private const val JOB_ID = 4208
 
-    fun start(context: Context) {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startJob(context) else startWork(context)
-        }
-    }
+    /** True when Android took the work. */
+    fun start(context: Context): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) startJob(context) else { startWork(context); true }
+    }.getOrDefault(false)
 
     fun stop(context: Context) {
         runCatching {
@@ -160,14 +159,16 @@ internal object UploadBackground {
     }
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    private fun startJob(context: Context) {
-        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
-        if (scheduler.getPendingJob(JOB_ID) != null) return
+    private fun startJob(context: Context): Boolean {
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return false
+        if (scheduler.getPendingJob(JOB_ID) != null) return true
         val info = JobInfo.Builder(JOB_ID, ComponentName(context, UploadJobService::class.java))
             .setUserInitiated(true)
+            // Android refuses a user-initiated job that names no network.
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setEstimatedNetworkBytes(-1L, -1L)
             .build()
-        scheduler.schedule(info)
+        return scheduler.schedule(info) == JobScheduler.RESULT_SUCCESS
     }
 
     private fun startWork(context: Context) {

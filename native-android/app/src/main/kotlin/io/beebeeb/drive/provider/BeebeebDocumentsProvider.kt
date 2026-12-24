@@ -261,7 +261,9 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
                 if (error == null) {
                     runBlocking {
                         runCatching {
-                            ProviderWrites.queueReplacement(c, documentId, item.name, item.parentId, file)
+                            // The version that is being edited. Unknown counts as the first, so core refuses it over a newer one and both are kept.
+                            val base = runCatching { FileCore.of(c).current(documentId).versionNumber }.getOrNull() ?: 1
+                            ProviderWrites.queueReplacement(c, documentId, item.name, item.parentId, file, base)
                         }
                     }
                 } else {

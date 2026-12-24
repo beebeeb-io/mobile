@@ -1,8 +1,10 @@
 package io.beebeeb.drive.live.transfers
 
+import io.beebeeb.drive.core.DriveError.Kind
 import io.beebeeb.drive.core.UploadItem
 import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.files.WaitingUploads
+import io.beebeeb.drive.live.toDriveError
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -54,6 +56,19 @@ internal suspend fun LiveTransfers.open() {
 
 private suspend fun LiveTransfers.restore(records: UploadRecords, service: UploadServiceHandle, account: String) {
     val list = c.core { service.list() }
+    // What a killed app left running would otherwise wait out its lease of eleven minutes.
+    for (u in list) {
+        if (u.state != "running") continue
+        try {
+            c.core {
+                service.pause(u.id)
+                service.resume(u.id)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        }
+    }
     val byID = list.associateBy { it.id }
     for (entry in records.waiting().toList()) {
         val u = entry.uploadID?.let { byID[it] }
@@ -137,28 +152,38 @@ private fun LiveTransfers.deleteFor(account: String) {
 internal suspend fun LiveTransfers.sendLoop() {
     var failures = 0
     var wasOnline = false
+    var savesAsked = 0L
     while (currentCoroutineContext().isActive) {
         val service = up ?: break
         val online = network.online.value
         try {
-            if (online && !wasOnline) c.core { service.publishPending() }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (online && (!wasOnline || now - savesAsked > 30_000)) {
+                savesAsked = now
+                queueSaves()
+            }
+            if (online && !wasOnline) {
+                try {
+                    publish(service)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
+            }
             wasOnline = online
+            processFinished()
             if (!active(itemsFlow.value)) {
                 failures = 0
                 delay(400)
                 continue
             }
             val signal = if (network.onMobileData.value) NetworkSignal.CELLULAR else NetworkSignal.WIFI
-            val sent = if (online) c.core { service.runNext(4u, signal, transport) } else 0u
+            val sent = if (online) sendNext(service, signal) else 0u
             drainEvents(service)
-            processFinished()
             refresh()
-            if (sent == 0u) {
-                failures = minOf(failures + 1, 6)
-                delay(minOf(1L shl minOf(failures, 5), 30L) * 1000L)
-            } else {
-                failures = 0
-            }
+            processFinished()
+            failures = 0
+            if (sent == 0u) delay(1000)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -169,8 +194,37 @@ internal suspend fun LiveTransfers.sendLoop() {
     }
 }
 
+/** Texts saved without a connection wait here, unknown to core: they are queued when it is back, and asked again every 30 seconds. */
+private suspend fun LiveTransfers.queueSaves() {
+    val records = rec ?: return
+    val account = uid ?: return
+    for (entry in records.waiting().toList()) {
+        if (entry.uploadID != null || !entry.path.startsWith("v/") || entry.fileID == null) continue
+        if (synchronized(lock) { queueing.contains(entry.path) }) continue
+        val known = synchronized(lock) { errors[entry.path] }
+        if (known != null && !waitsForLater(known) && known.kind != Kind.Other) continue
+        if (!staging.file(account, entry.path).isFile) continue
+        try {
+            requeueEntry(entry)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            val err = e.toDriveError()
+            synchronized(lock) { if (waitsForLater(err)) errors.remove(entry.path) else errors[entry.path] = err }
+        }
+    }
+}
+
 /** Runs upload steps for a background job until nothing is left or [shouldStop]. True when work remains. */
 internal suspend fun LiveTransfers.drainInBackground(shouldStop: () -> Boolean, onUpdate: (List<UploadItem>) -> Unit): Boolean {
+    // The process can have been started for this work: the session opens a moment later.
+    var waited = 0
+    while (up == null && waited < 60 && !shouldStop()) {
+        delay(500)
+        waited++
+    }
+    // Still signed in means that there can be work left; signed out means there is none.
+    if (up == null) return c.userId != null
     var failures = 0
     var wasOnline = false
     runCatching { refresh() }
@@ -183,13 +237,20 @@ internal suspend fun LiveTransfers.drainInBackground(shouldStop: () -> Boolean, 
             continue
         }
         try {
-            if (!wasOnline) c.core { service.publishPending() }
+            if (!wasOnline) {
+                try {
+                    publish(service)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                }
+            }
             wasOnline = true
             val signal = if (network.onMobileData.value) NetworkSignal.CELLULAR else NetworkSignal.WIFI
-            val sent = if (active(itemsFlow.value)) c.core { service.runNext(4u, signal, transport) } else 0u
+            val sent = if (active(itemsFlow.value)) sendNext(service, signal) else 0u
             drainEvents(service)
-            processFinished()
             refresh()
+            processFinished()
             onUpdate(itemsFlow.value)
             if (!active(itemsFlow.value)) return false
             if (sent == 0u) delay(if (failures++ < 2) 1000 else 3000) else failures = 0

@@ -94,11 +94,6 @@ class LivePreview(private val c: LiveContext) : PreviewService {
             texts.clear()
             progressFlow.value = emptyMap()
             archives.closeAll()
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    c.cacheDir().let { File(it, "open") }.deleteRecursively()
-                }
-            }
         }
         c.onSignOut("unsaved text") {
             texts.clear()

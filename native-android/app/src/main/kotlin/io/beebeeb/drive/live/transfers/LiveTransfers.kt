@@ -5,13 +5,18 @@ import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileKind
 import io.beebeeb.drive.core.TransfersService
+import android.content.ContentUris
+import android.provider.MediaStore
 import io.beebeeb.drive.core.UploadConflict
 import io.beebeeb.drive.core.UploadItem
 import io.beebeeb.drive.core.UploadSource
 import io.beebeeb.drive.core.UploadState
 import io.beebeeb.drive.live.DriveErrors
 import io.beebeeb.drive.live.LiveContext
+import io.beebeeb.drive.live.files.FileCore
+import io.beebeeb.drive.live.files.KindOf
 import io.beebeeb.drive.live.files.WaitingUploads
+import io.beebeeb.drive.live.photos.PreviewJob
 import io.beebeeb.drive.live.system.Networks
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -25,6 +30,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import uniffi.beebeeb_uniffi.NetworkSignal
+import uniffi.beebeeb_uniffi.ServiceException
+import uniffi.beebeeb_uniffi.ThumbnailEnqueueData
 import uniffi.beebeeb_uniffi.UploadData
 import uniffi.beebeeb_uniffi.UploadEventStreamHandle
 import uniffi.beebeeb_uniffi.UploadServiceHandle
@@ -36,6 +45,8 @@ import uniffi.beebeeb_uniffi.UploadServiceHandle
  */
 class LiveTransfers(internal val c: LiveContext) : TransfersService {
     internal val staging = UploadStaging(c)
+    /** Sending has its own thread: it lasts as long as the connection needs, and the rest of core must not wait for it. */
+    private val sendIo = Dispatchers.IO.limitedParallelism(1)
     internal val transport = UploadTransport(c.apiBase)
     internal val network = Networks.of(c.app)
     internal val lookup = UploadLookup(c, staging)
@@ -67,6 +78,10 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
     internal val shown = ConcurrentHashMap<FileID, Int>()
     internal val revision = AtomicLong()
 
+    private val moving = HashSet<Long>()
+    private val backed = LinkedHashSet<FileID>()
+    private var backedAsked = 0L
+
     internal var loopJob: Job? = null
     internal var tickJob: Job? = null
     @Volatile internal var backgroundWanted = false
@@ -80,18 +95,87 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
 
     // MARK: Core's queue to rows
 
-    internal fun processFinished() {
+    internal suspend fun processFinished() {
         val account = uid ?: return
-        val paths = synchronized(lock) {
-            val out = finished.toList()
-            finished.clear()
-            out
-        }
-        for ((path, _) in paths) {
+        val paths = synchronized(lock) { finished.toList().also { finished.clear() } }
+        for ((path, fileID) in paths) {
+            try {
+                thumbnail(fileID, staging.file(account, path))
+            } catch (e: CancellationException) {
+                // The upload is done; only its small pictures are not.
+                staging.discard(account, path)
+                throw e
+            } catch (_: Throwable) {
+            }
             staging.discard(account, path)
             synchronized(lock) { errors.remove(path) }
         }
+        backupThumbnails()
     }
+
+    /** Makes and sends the small pictures of a sent file, from the readable source on this phone. */
+    private suspend fun thumbnail(fileID: FileID, source: java.io.File) {
+        val kind = KindOf.of(source.name, mimeOf(source.name))
+        if (!source.isFile || (kind != FileKind.Image && kind != FileKind.Raw && kind != FileKind.Video)) return
+        val thumbs = FileCore.of(c).handles().thumbnails ?: return
+        val name = c.core { c.client.files().get(fileID) }.nameEncrypted
+        for (variant in listOf("small", "medium", "large")) {
+            sending { thumbs.enqueue(ThumbnailEnqueueData(fileID, name, source.path, variant, System.currentTimeMillis())) }
+        }
+        val signal = if (network.onMobileData.value) NetworkSignal.CELLULAR else NetworkSignal.WIFI
+        var failures = 0
+        for (step in 0 until 40) {
+            try {
+                if (sending { thumbs.runNextOwn(signal) } == null) return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: ServiceException.RetryAfter) {
+                return
+            } catch (_: ServiceException) {
+                if (++failures >= 4) return
+            }
+        }
+    }
+
+    /** Photos and videos of the camera backup: core names their original once it has marked them on its next pass. */
+    private suspend fun backupThumbnails() {
+        val ids = synchronized(lock) { backed.toList() }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (ids.isEmpty() || now - backedAsked < 30_000) return
+        backedAsked = now
+        val known = withContext(Dispatchers.IO) { PreviewJob.uploaded(c.app) }
+        for (id in ids) {
+            val media = known[id] ?: continue
+            synchronized(lock) { backed.remove(id) }
+            val uri = ContentUris.withAppendedId(MediaStore.Files.getContentUri("external"), media)
+            val path = withContext(Dispatchers.IO) {
+                runCatching {
+                    c.app.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }.getOrNull()
+            } ?: continue
+            val file = java.io.File(path)
+            if (!file.canRead()) continue
+            try {
+                thumbnail(id, file)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    internal suspend fun <T> sending(work: () -> T): T = try {
+        withContext(sendIo) { work() }
+    } catch (e: ServiceException.SessionExpired) {
+        c.refused(null)
+        throw e
+    } catch (e: ServiceException.SessionRequired) {
+        c.refused(null)
+        throw e
+    }
+
+    internal suspend fun sendNext(service: UploadServiceHandle, signal: NetworkSignal): UInt = sending { service.runNext(4u, signal, transport) }
+    internal suspend fun publish(service: UploadServiceHandle) { sending { service.publishPending() } }
 
     internal suspend fun refresh() = ops.withLock {
         val service = up ?: return@withLock
@@ -148,6 +232,8 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
                 (u.state == "failed" && latestFailed[u.fileId] == u.id)
             if (!show) continue
             val rowID = "core-${u.id}"
+            if (u.state == "queued" || u.state == "running") moving.add(u.id)
+            else if (u.state == "succeeded" && moving.remove(u.id)) synchronized(lock) { backed.add(u.fileId) }
             if (u.state != "failed") waitingRows[u.fileId] = rowID
             rows += rowOf(rowID, u.name, null, u, null)
         }
@@ -165,9 +251,12 @@ class LiveTransfers(internal val c: LiveContext) : TransfersService {
         WaitingUploads.set(waitingRows)
         UploadNotifications.sync(c.app, next)
         val want = active(next)
-        if (want != backgroundWanted) {
-            backgroundWanted = want
-            if (want) UploadBackground.start(c.app) else UploadBackground.stop(c.app)
+        if (want && !backgroundWanted) {
+            // Refused when the app is not in front: asked again at the next refresh.
+            backgroundWanted = UploadBackground.start(c.app)
+        } else if (!want && backgroundWanted) {
+            backgroundWanted = false
+            UploadBackground.stop(c.app)
         }
     }
 

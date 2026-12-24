@@ -51,11 +51,25 @@ internal suspend fun LiveTransfers.addAll(sources: List<UploadSource>, folder: F
                 enqueueStaged(path, finalName, folder, null)
             }
         } catch (e: CancellationException) {
+            // Stopped: none of the rows of this call may stay behind on 'Preparing'.
+            synchronized(lock) { preparing.removeAll { p -> rows.any { it.id == p.id } } }
             throw e
         } catch (e: Throwable) {
             if (clears.get() != mark) throw DriveErrors.silent
-            if (path != null) staging.discard(account, path)
-            if (failure == null) failure = e.toDriveError()
+            val err = e.toDriveError()
+            val kept = path
+            if (kept != null) {
+                // A camera photo or scan is the only copy: keep it as a failed row so Try again can send it.
+                if (err.kind == Kind.Offline || err.kind == Kind.Unreachable || err.kind is Kind.WaitSeconds) {
+                    synchronized(lock) { errors[kept] = err }
+                    runCatching { records.put(Waiting(kept, staging.nameOf(source), folder, null, null, mimeOf(staging.nameOf(source)), staging.file(account, kept).length())) }
+                } else if (clashHeld(records, kept)) {
+                    // Held for the person's choice; the record stands.
+                } else {
+                    staging.discard(account, kept)
+                }
+            }
+            if (failure == null) failure = err
         } finally {
             synchronized(lock) { preparing.removeAll { it.id == row.id } }
             runCatching { refresh() }
@@ -77,12 +91,9 @@ internal suspend fun LiveTransfers.askFor(path: String) {
     } catch (_: Throwable) {
         null
     }
-    if (data == null) {
-        records.removeHeld(path)
-        conflictsFlow.value = conflictsFlow.value.filterNot { it.id == path }
-        return
-    }
-    val updated = held.copy(version = data.versionNumber ?: 1)
+    // The question stays, also when the other file cannot be looked up now: this can be the only copy.
+    if (records.held().none { it.path == path }) return
+    val updated = held.copy(version = data?.let { it.versionNumber ?: 1 })
     records.setHeld(updated)
     val file = staging.file(account, path)
     val conflict = UploadConflict(
@@ -90,9 +101,9 @@ internal suspend fun LiveTransfers.askFor(path: String) {
         name = updated.name,
         folder = updated.folder,
         newSize = if (file.isFile) file.length() else null,
-        existingSize = data.sizeBytes.toLong(),
+        existingSize = data?.sizeBytes?.toLong(),
         newDate = if (file.isFile) Instant.ofEpochMilli(file.lastModified()) else null,
-        existingDate = data.modifiedAtMs?.let { Instant.ofEpochMilli(it) },
+        existingDate = data?.modifiedAtMs?.let { Instant.ofEpochMilli(it) },
         existingDevice = null,
     )
     conflictsFlow.value = conflictsFlow.value.filterNot { it.id == path } + conflict
@@ -198,7 +209,9 @@ internal suspend fun LiveTransfers.requeueEntry(entry: Waiting) {
     enqueueStaged(path, name, folder, null)
 }
 
-private fun waitsForLater(err: DriveError): Boolean = when (err.kind) {
+private fun clashHeld(records: UploadRecords, path: String): Boolean = records.held().any { it.path == path }
+
+internal fun waitsForLater(err: DriveError): Boolean = when (err.kind) {
     Kind.Locked, Kind.SignedOut, Kind.NeedsPassword, Kind.Offline, Kind.Unreachable -> true
     is Kind.WaitSeconds -> true
     else -> false
@@ -219,6 +232,7 @@ internal suspend fun LiveTransfers.resolveConflict(id: String, choice: ConflictC
                 when (choice) {
                     ConflictChoice.Skip -> {
                         staging.discard(account, path)
+                        records.remove(path)
                         records.removeHeld(path)
                         conflictsFlow.value = conflictsFlow.value.filterNot { it.id == path }
                     }
@@ -236,7 +250,7 @@ internal suspend fun LiveTransfers.resolveConflict(id: String, choice: ConflictC
                     ConflictChoice.Overwrite -> {
                         val existing = c.core { c.client.files().get(held.existing) }
                         val base = existing.versionNumber ?: 1
-                        if (base != (held.version ?: 1)) {
+                        if (base != held.version) {
                             records.setHeld(held.copy(version = base))
                             askFor(path)
                             movedAgain = true
@@ -244,17 +258,19 @@ internal suspend fun LiveTransfers.resolveConflict(id: String, choice: ConflictC
                         }
                         val versionPath = staging.markVersion(account, path, base)
                         records.remove(path)
+                        synchronized(lock) { queueing.add(versionPath) }
                         val size = staging.file(account, versionPath).length()
                         records.put(Waiting(versionPath, held.name, held.folder, held.existing, null, mimeOf(held.name), size))
                         try {
                             enqueueStaged(versionPath, held.name, held.folder, held.existing)
                         } catch (e: CancellationException) {
+                            synchronized(lock) { queueing.remove(versionPath) }
                             throw e
                         } catch (e: Throwable) {
+                            // The held entry still remembers the file under its old path; a second record would send it by itself.
+                            synchronized(lock) { queueing.remove(versionPath) }
                             records.remove(versionPath)
-                            val back = runCatching { staging.markNew(account, versionPath) }.getOrNull() ?: versionPath
-                            val backSize = staging.file(account, back).length()
-                            records.put(Waiting(back, held.name, held.folder, null, null, mimeOf(held.name), backSize))
+                            runCatching { staging.markNew(account, versionPath) }
                             throw e
                         }
                         records.removeHeld(path)

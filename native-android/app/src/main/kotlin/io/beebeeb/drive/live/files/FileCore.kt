@@ -15,6 +15,7 @@ import io.beebeeb.drive.core.OfflineState
 import io.beebeeb.drive.core.Page
 import io.beebeeb.drive.core.SyncState
 import io.beebeeb.drive.live.LiveContext
+import io.beebeeb.drive.live.photos.ThumbnailCodec
 import io.beebeeb.drive.live.toDriveError
 import java.io.File
 import java.time.Instant
@@ -121,6 +122,8 @@ class FileCore private constructor(internal val c: LiveContext) {
     private var loopJob: Job? = null
     @Volatile
     private var snapshotFailed = false
+    @Volatile
+    private var snapshotError: DriveError? = null
     private var sequence: Long? = null
     private val started = AtomicBoolean(false)
 
@@ -135,6 +138,7 @@ class FileCore private constructor(internal val c: LiveContext) {
     private class Ahead(val order: Int, val data: FileData?, val arrived: Boolean)
 
     init {
+        sweep(core = true)
         c.onOpen { start() }
         c.onClose {
             val keyGone = c.userId == null
@@ -214,7 +218,7 @@ class FileCore private constructor(internal val c: LiveContext) {
                     downloads = client.downloads(store, cache, DOWNLOAD_LIMIT, "mobile_app"),
                     uploads = client.uploads(store, staging, QUEUE_DEVICE, PRODUCT),
                     thumbnails = runCatching {
-                        client.thumbnails(store, NoCodec, File(cache, "thumbs").path, THUMB_LIMIT, "android", QUEUE_DEVICE, PRODUCT)
+                        client.thumbnails(store, ThumbnailCodec(), File(cache, "thumbs").path, THUMB_LIMIT, "android", QUEUE_DEVICE, PRODUCT)
                     }.getOrNull(),
                     sync = client.sync(c.storePath(userId), SyncDevice.id(c)),
                     events = client.events(),
@@ -267,6 +271,7 @@ class FileCore private constructor(internal val c: LiveContext) {
     /** The whole tree from the server, page by page in core. Until one has worked, every pull asks for it again. */
     private fun startSnapshot(): Job {
         snapshotFailed = false
+        snapshotError = null
         return scope.launch {
             try {
                 val h = handles()
@@ -274,8 +279,9 @@ class FileCore private constructor(internal val c: LiveContext) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                // Not thrown on: nobody waits for this job's answer, and Android would end the app. The next pull asks again.
+                snapshotError = e.toDriveError()
                 snapshotFailed = true
-                throw e
             }
         }
     }
@@ -286,6 +292,8 @@ class FileCore private constructor(internal val c: LiveContext) {
         loopJob = null
         snapshotJob?.cancel()
         snapshotJob = null
+        snapshotFailed = false
+        snapshotError = null
         opened = null
         synchronized(this) {
             seen.clear()
@@ -303,6 +311,27 @@ class FileCore private constructor(internal val c: LiveContext) {
         sequence = null
         syncStateFlow.value = SyncState.Idle(null)
         firstLoadFlow.value = null
+        sweep(core = false)
+    }
+
+    /**
+     * Readable copies do not outlive their use: shared copies and opened files at every start and stop, and at a
+     * start also core's cache and thumbnails (core fetches again what is gone).
+     */
+    private fun sweep(core: Boolean) {
+        runCatching { File(c.app.cacheDir, "export").listFiles()?.forEach { it.deleteRecursively() } }
+        val old = ArrayList<File>()
+        for (user in File(c.app.filesDir, "drive").listFiles().orEmpty()) {
+            val cache = File(user, "cache")
+            runCatching { File(cache, "open").deleteRecursively() }
+            if (!core) continue
+            cache.listFiles()?.filterTo(old) { it.isFile }
+            // Core's own folder since the repair of nr. 71.
+            File(cache, "core").listFiles()?.filterTo(old) { it.isFile }
+            File(cache, "thumbs").listFiles()?.filterTo(old) { it.isFile }
+        }
+        // The list is made now, so what is fetched from here on stays; the deleting itself does not hold up the start.
+        if (old.isNotEmpty()) scope.launch(Dispatchers.IO) { for (f in old) runCatching { f.delete() } }
     }
 
     private fun clear() {
@@ -332,11 +361,13 @@ class FileCore private constructor(internal val c: LiveContext) {
 
     private suspend fun pullOnce() {
         val h = handles()
+        if (snapshotFailed) snapshotJob = startSnapshot()
         val walk = snapshotJob?.takeIf { it.isActive }
         val initial = firstLoadFlow.value != null
         val covered = synchronized(this) { aheadCount }
         try {
             walk?.join()
+            if (snapshotFailed) throw snapshotError ?: DriveError(Kind.Offline, "You're offline.", "offline")
             c.core {
                 try {
                     h.sync.catchUp(CATCH_UP_LIMIT)
@@ -491,6 +522,7 @@ class FileCore private constructor(internal val c: LiveContext) {
         if (empty && !written && after == null && walk != null && sort == FileSortKind.NAME) {
             // Wait for the first walk so a first sign-in does not show an empty folder.
             walk.join()
+            snapshotError?.let { throw it }
             val again = page { files, store -> files.childrenPage(store, folder, sort, after, limit) }
             return withWrites(toPage(again), folder, start = true)
         }

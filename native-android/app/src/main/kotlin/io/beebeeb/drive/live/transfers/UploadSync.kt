@@ -171,6 +171,33 @@ internal suspend fun LiveTransfers.waitingSave(id: FileID): Pair<String, Int>? {
     return file.absolutePath to base
 }
 
+/** A Drive file another app has edited: the next version of [id], made from version [base]. The source is never thrown away here. */
+internal suspend fun LiveTransfers.replaceWith(file: File, name: String, id: FileID, folder: FileID?, base: Int) {
+    ready()
+    val records = rec ?: throw UploadErrors.locked()
+    val account = uid ?: throw UploadErrors.locked()
+    val staged = staging.stage(account, UploadSource.Picked(name) { file })
+    val path = staging.markVersion(account, staged.first, base)
+    try {
+        enqueueStaged(path, staged.second, folder, id)
+    } catch (e: CancellationException) {
+        keep(path, folder, id)
+        throw e
+    } catch (e: Throwable) {
+        val kind = e.toDriveError().kind
+        if (kind == Kind.Conflict || kind == Kind.NotFound || kind == UploadErrors.someoneElse().kind) {
+            // Changed or deleted somewhere else: both are kept.
+            val new = staging.markNew(account, path)
+            // In the records first, so it survives when this does not go through either.
+            keep(new, folder, null)
+            enqueueStaged(new, lookup.keepBoth(folder, staged.second, lookup.taken(folder, records, new)), folder, null)
+        } else {
+            keep(path, folder, id)
+        }
+    }
+    refresh()
+}
+
 /** The editor's new version, queued like any other: True = sent, False = it waits in the uploads. */
 internal suspend fun LiveTransfers.save(bytes: ByteArray, name: String, id: FileID, folder: FileID?, base: Int): Boolean {
     ready()
