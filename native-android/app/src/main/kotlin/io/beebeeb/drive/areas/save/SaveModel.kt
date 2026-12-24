@@ -29,7 +29,7 @@ data class StagedFile(val name: String, val file: File, val size: Long)
 object ShareIn {
     /** The items of a SEND or SEND_MULTIPLE intent, or null when one of them cannot be read (DA-0907). */
     fun read(context: Context, intent: Intent): List<SharedItem>? {
-        val urls = urlsOf(intent)
+        val urls = urlsOf(context, intent)
         if (urls.isEmpty()) return null
         val resolver = context.contentResolver
         val items = urls.mapIndexed { i, url ->
@@ -59,7 +59,7 @@ object ShareIn {
         return items
     }
 
-    private fun urlsOf(intent: Intent): List<Uri> {
+    private fun urlsOf(context: Context, intent: Intent): List<Uri> {
         val found = mutableListOf<Uri>()
         if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
             @Suppress("DEPRECATION")
@@ -72,7 +72,8 @@ object ShareIn {
             val clip = intent.clipData
             if (clip != null) for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { found.add(it) }
         }
-        return found.filterNotNull().distinct()
+        val own = setOf(context.packageName + ".fileprovider", context.packageName + ".documents")
+        return found.filterNotNull().filter { it.scheme == "content" && it.authority?.substringAfter('@') !in own }.distinct()
     }
 }
 
