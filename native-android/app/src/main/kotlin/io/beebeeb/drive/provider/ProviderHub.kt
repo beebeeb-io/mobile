@@ -18,6 +18,31 @@ internal object ProviderHub {
     private var userId: String? = null
     private var handle: FileProviderServiceHandle? = null
 
+    /**
+     * What opening, closing and signing out mean for the Files app. From the start of the app: another app can hold a grant from an
+     * earlier run while nobody opened a file through the provider in this one.
+     */
+    fun follow(context: Context, c: LiveContext) {
+        val app = context.applicationContext
+        fun rootsChanged() {
+            runCatching { app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null) }
+        }
+        c.onOpen { rootsChanged() }
+        c.onClose {
+            close()
+            rootsChanged()
+        }
+        // A device that was signed out runs these too.
+        c.onSignOut("file-provider", needsServer = false) {
+            c.userId?.let { ProviderWrites.clearAccount(it) }
+            ProviderWrites.forget()
+            close()
+            revokeGrants(app)
+            rootsChanged()
+            true
+        }
+    }
+
     suspend fun service(context: Context, c: LiveContext): FileProviderServiceHandle {
         val currentUser = c.userId ?: error("Locked")
         val app = context.applicationContext
@@ -29,28 +54,7 @@ internal object ProviderHub {
                 runCatching { existing?.close() }
                 handle = null
                 userId = null
-                if (bound !== c) {
-                    bound = c
-                    c.onOpen { app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null) }
-                    c.onClose {
-                        close()
-                        app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null)
-                    }
-                    c.onSignOut("file-provider", needsServer = false) {
-                        ProviderWrites.clearAccount(currentUser)
-                        ProviderWrites.forget()
-                        close()
-                        revokeGrants(app)
-                        app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null)
-                        true
-                    }
-                    c.onRevoked { account ->
-                        ProviderWrites.clearAccount(account)
-                        close()
-                        revokeGrants(app)
-                        app.contentResolver.notifyChange(ProviderSwitch.rootsUri(app), null)
-                    }
-                }
+                bound = c
             }
             val notifier = object : DomainNotifierCallback {
                 override fun signalWorkingSet(): Boolean {

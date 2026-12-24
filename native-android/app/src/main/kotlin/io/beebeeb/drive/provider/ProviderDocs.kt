@@ -21,7 +21,8 @@ internal object ProviderContract {
      */
     val ROOT_DOC_ID: String
         get() {
-            val user = runCatching { DriveLive.context.userId }.getOrNull()
+            // Also while the session is still being opened: the picker asks for the root before that.
+            val user = runCatching { DriveLive.context.lastUser }.getOrNull()
             return if (user == null) "root:none" else "root:" + Integer.toHexString(user.hashCode())
         }
 
@@ -32,7 +33,11 @@ internal object ProviderContract {
     /** A root id of another account or none: read as a document it does not exist. */
     fun staleRoot(documentId: String): Boolean = documentId.startsWith("root") && !isRoot(documentId)
 
-    fun parentIdOf(documentId: String): String? = if (isRoot(documentId)) null else documentId
+    /** The folder behind a document id, null for the root. A root of another account is no folder: nothing is saved or moved there. */
+    fun parentIdOf(documentId: String): String? {
+        if (staleRoot(documentId)) throw FileNotFoundException("No such document")
+        return if (isRoot(documentId)) null else documentId
+    }
 
     /** Tells the Files app that the list of [parentId] changed. */
     fun notifyChildren(context: Context, parentId: String?) {

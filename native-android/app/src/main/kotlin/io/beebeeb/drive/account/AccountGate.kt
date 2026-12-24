@@ -100,10 +100,6 @@ class AccountGate(app: Application, private val router: Router) {
         ),
     )
 
-    init {
-        DriveLive.onLeftBehind = router::setLeftBehind
-    }
-
     /** The splash while the account package reads what it kept; the app's mark. */
     @Composable
     fun Splash() = BeebeebSplash(account.product)

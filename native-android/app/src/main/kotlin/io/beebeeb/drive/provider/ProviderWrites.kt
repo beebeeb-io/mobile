@@ -49,6 +49,9 @@ internal object ProviderWrites {
     /** Pending ids whose close is already handing the file over; a second close listener or poll does nothing. */
     private val handingOver: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
+    /** Written and closed, but not handed over: signed out meanwhile, or queueing failed. [restore] takes these too. */
+    private val leftOver: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
     private val handler: Handler by lazy {
         val thread = HandlerThread("beebeeb-provider-writes")
         thread.start()
@@ -152,6 +155,7 @@ internal object ProviderWrites {
     fun forget() {
         pendingDocs.clear()
         handingOver.clear()
+        leftOver.clear()
     }
 
     /** Deletes the account's readable copies and drops its pending files from memory. */
@@ -221,7 +225,7 @@ internal object ProviderWrites {
             if (leftover.name.endsWith(".copy")) discard(leftover)
         }
         val open = synchronized(pendingDocs) {
-            pendingDocs.values.filter { it.account == account }.map { it.file.name }.toSet()
+            pendingDocs.values.filter { it.account == account && it.id !in leftOver }.map { it.file.name }.toSet()
         }
         val sidecars = files.filter { it.name.endsWith(".json") }.sortedBy { it.lastModified() }
         for (json in sidecars) {
@@ -239,6 +243,7 @@ internal object ProviderWrites {
                     queueReplacement(c, replacing, doc.name, doc.parentId, doc.file, doc.base ?: 1)
                 }
                 pendingDocs.remove(doc.id)
+                leftOver.remove(doc.id)
                 discard(doc.file)
                 discard(json)
                 ProviderContract.notifyChildren(c.app, doc.parentId)
@@ -272,7 +277,11 @@ internal object ProviderWrites {
     }
 
     private fun finish(context: Context, c: LiveContext, doc: PendingDoc) {
-        if (c.userId != doc.account) return
+        if (c.userId != doc.account) {
+            leftOver.add(doc.id)
+            handingOver.remove(doc.id)
+            return
+        }
         try {
             runBlocking {
                 val replacing = doc.replacing
@@ -286,6 +295,7 @@ internal object ProviderWrites {
             }
         } catch (_: Throwable) {
             // Kept with its sidecar: queued again at the next opening.
+            leftOver.add(doc.id)
         } finally {
             handingOver.remove(doc.id)
         }

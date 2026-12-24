@@ -55,6 +55,9 @@ class LiveContext private constructor(
     var userId: String? = null
         private set
 
+    /** The open account, or else the one whose data is still on this phone. Not a secret. */
+    val lastUser: String? get() = userId ?: owners.getString("user", null)
+
     /** The store handle shared by the services of the open account, when one was opened. */
     @Volatile
     var store: StoreHandle? = null
@@ -239,13 +242,7 @@ class LiveContext private constructor(
                 val owner = withContext(io) { owners.getString("user", null) }
                 val old = owner?.takeIf { it != user } ?: previous?.takeIf { switched && it != user }
                 if (old != null) {
-                    val target = userId
-                    userId = old
-                    try {
-                        signOut(needsServer = false)
-                    } finally {
-                        userId = target
-                    }
+                    clear(old)
                     removeFolder(old)
                     removeCopies()
                 }
@@ -294,6 +291,17 @@ class LiveContext private constructor(
         return stayed
     }
 
+    /** Runs the clearers that need no server for [owner], also when that account is not open any more: they ask [userId] whose data goes. */
+    private suspend fun clear(owner: String): List<String> {
+        val before = userId
+        userId = owner
+        return try {
+            signOut(needsServer = false)
+        } finally {
+            if (userId == owner) userId = before
+        }
+    }
+
     /** The person left the account: everything of it goes. Also finishes one that was cut off. [left]: who was signed in. */
     suspend fun leave(left: String?): List<String> {
         // The next account is open already; opening it cleared the one before.
@@ -303,7 +311,7 @@ class LiveContext private constructor(
             close()
             return emptyList()
         }
-        val stayed = signOut(needsServer = false).toMutableList()
+        val stayed = clear(owner).toMutableList()
         close()
         if (removeFolder(owner)) withContext(io) { owners.edit().remove("user").commit() } else stayed += "file list"
         removeCopies()
@@ -313,10 +321,9 @@ class LiveContext private constructor(
     /** Somebody signed this device out: everything of the account goes. Throws when something stayed; the account package then asks again. */
     suspend fun revoked(accountId: String) {
         withContext(Dispatchers.IO) {
-            if (userId == accountId) signOut(needsServer = false)
             val owner = userId ?: owners.getString("user", null)
             if (owner == null || owner == accountId) {
-                if (userId != accountId) signOut(needsServer = false)
+                clear(accountId)
                 for (action in revokedActions) {
                     try {
                         action(accountId)
