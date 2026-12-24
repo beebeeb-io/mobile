@@ -104,6 +104,7 @@ final class Fixture {
  struct Breakdown { var uploading = 0 }
  func backupWorkBreakdown() -> Breakdown { Breakdown() }
  func canExecuteBackupWorkNow() -> Bool { true }
+ static var canReadPhotos: Bool { true }
  ${method}
  func run() {
    for _ in 0..<3 {
