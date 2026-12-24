@@ -82,17 +82,19 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
 
     fun start(activity: FragmentActivity, intent: Intent) {
         if (started) return
-        viewModelScope.launch(Dispatchers.IO) { SaveCache.sweep(app) }
-        val shared = ShareIn.read(app, intent)
-        if (shared == null) {
-            _ui.update { it.copy(phase = SavePhase.Unreadable) }
-            started = true
-            return
-        }
-        items = shared
-        _ui.update { it.copy(items = shared) }
         started = true
-        begin(activity)
+        viewModelScope.launch(Dispatchers.IO) { SaveCache.sweep(app) }
+        viewModelScope.launch {
+            val shared = withContext(Dispatchers.IO) { ShareIn.read(app, intent) }
+            if (shared == null) {
+                _ui.update { it.copy(phase = SavePhase.Unreadable) }
+                return@launch
+            }
+            items = shared
+            _ui.update { it.copy(items = shared) }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            begin(activity)
+        }
     }
 
     private fun begin(activity: FragmentActivity) {
