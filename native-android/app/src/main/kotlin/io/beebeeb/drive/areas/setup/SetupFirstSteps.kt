@@ -78,7 +78,6 @@ internal fun PasskeyStep(
                 }
                 // The account package's passkeys page adds one through Android's sheet after the account password.
                 router.push(Route.Account(AccountPage.Passkeys))
-                SetupMemory.savePasskeyAdded(context)
                 onNext()
             } catch (e: CancellationException) {
                 throw e

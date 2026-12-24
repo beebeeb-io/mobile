@@ -161,7 +161,6 @@ private fun SummaryStep(
     val notifications by services.settings.notifications.collectAsState()
     val canHeic = remember { canMakeHeic() }
     val previews = remember { SetupMemory.previews(context, canHeic) }
-    val passkeyAdded = remember { SetupMemory.passkeyAdded(context) }
     val failed = stringResource(R.string.setup_summary_failed)
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -177,8 +176,6 @@ private fun SummaryStep(
 
     val on = stringResource(R.string.setup_summary_on)
     val off = stringResource(R.string.setup_summary_off)
-    val added = stringResource(R.string.setup_summary_added)
-    val notAdded = stringResource(R.string.setup_summary_not_added)
     val previewValue = stringResource(R.string.setup_summary_preview_value)
     val photoValue = if (backup.wifiOnly) stringResource(R.string.setup_summary_photos_wifi) else on
 
@@ -211,7 +208,6 @@ private fun SummaryStep(
             item {
                 ARow(
                     title = stringResource(R.string.setup_summary_passkey),
-                    value = if (passkeyAdded) added else notAdded,
                     onClick = { router.push(Route.Account(AccountPage.Passkeys)) },
                 )
             }
@@ -236,7 +232,7 @@ private fun SummaryStep(
                         previewSizeName(previews.pixels),
                         previewFormatName(previews.format),
                     ),
-                    onClick = { router.push(Route.PhotoPreviews) },
+                    onClick = { router.push(Route.Thumbnails) },
                 )
             }
             item {
