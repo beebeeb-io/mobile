@@ -7,6 +7,10 @@
 # JNA mentions the desktop's windows; Android has none.
 -dontwarn java.awt.**
 
+# Navigation looks up route enum classes by their full name; R8 must not rename them.
+-keep enum io.beebeeb.drive.core.AddChoice { *; }
+-keep enum io.beebeeb.drive.core.SettingsPage { *; }
+
 # Readable crash reports without the names of files.
 -keepattributes SourceFile, LineNumberTable
 -renamesourcefileattribute SourceFile

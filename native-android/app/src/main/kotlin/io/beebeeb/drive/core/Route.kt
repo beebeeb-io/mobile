@@ -1,30 +1,8 @@
 package io.beebeeb.drive.core
 
 import io.beebeeb.account.AccountPage
-import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Transient
-import kotlinx.serialization.descriptors.PrimitiveKind
-import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
-import kotlinx.serialization.descriptors.SerialDescriptor
-import kotlinx.serialization.encoding.Decoder
-import kotlinx.serialization.encoding.Encoder
-
-/** The account package's pages are a plain enum, so routes keep them by name. */
-object AccountPageSerializer : KSerializer<AccountPage> {
-    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("AccountPage", PrimitiveKind.STRING)
-
-    override fun serialize(encoder: Encoder, value: AccountPage) {
-        encoder.encodeString(value.name)
-    }
-
-    override fun deserialize(decoder: Decoder): AccountPage {
-        val name = decoder.decodeString()
-        return AccountPage.entries.firstOrNull { it.name == name }
-            ?: throw SerializationException("Unknown account page: $name")
-    }
-}
 
 @Serializable
 enum class AppTab { Files, Shared, Photos, Settings, Search }
@@ -118,7 +96,10 @@ sealed interface Route {
     @Serializable data object SpeedTest : Route
 
     /** The account's own pages: one case for all of them, with the page of the account package. */
-    @Serializable data class Account(@Serializable(with = AccountPageSerializer::class) val page: AccountPage) : Route
+    @Serializable data class Account(val pageName: String) : Route {
+        constructor(page: AccountPage) : this(page.name)
+        val page: AccountPage get() = AccountPage.entries.first { it.name == pageName }
+    }
 
     @Serializable data object FirstRun : Route
 
