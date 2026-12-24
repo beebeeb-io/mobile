@@ -131,6 +131,10 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             for (p in ProviderWrites.pendingChildren(parent)) {
                 cursor.addRow(pendingRow(p.id, p.name, p.mime))
             }
+            cursor.setNotificationUri(
+                context.contentResolver,
+                DocumentsContract.buildChildDocumentsUri(ProviderContract.authority(context), parentDocumentId),
+            )
             cursor
         }
     }
@@ -308,11 +312,13 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
                 val service = ProviderHub.service(context, c)
                 val parent = ProviderContract.parentIdOf(parentDocumentId)
                 ProviderConflicts.check(c, service, parent, displayName, null)
-                if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
+                val created = if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
                     c.core { service.createFolder(displayName, parent) }.id
                 } else {
                     ProviderWrites.createPending(context, c, parent, displayName, mimeType).id
                 }
+                ProviderContract.notifyChildren(context, parent)
+                created
             }
         }
     }
@@ -324,9 +330,14 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             val c = DriveLive.context
             withContext(c.io) {
                 val pending = ProviderWrites.deletePending(documentId)
-                if (pending != null) return@withContext
+                if (pending != null) {
+                    ProviderContract.notifyChildren(context, pending.parentId)
+                    return@withContext
+                }
                 val service = ProviderHub.service(context, c)
+                val item = c.core { service.item(documentId) }
                 c.core { service.delete(documentId) }
+                ProviderContract.notifyChildren(context, item?.parentId)
             }
         }
     }
@@ -338,9 +349,14 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             val c = DriveLive.context
             withContext(c.io) {
                 val pending = ProviderWrites.deletePending(documentId)
-                if (pending != null) return@withContext
+                if (pending != null) {
+                    ProviderContract.notifyChildren(context, pending.parentId)
+                    return@withContext
+                }
                 val service = ProviderHub.service(context, c)
+                val item = c.core { service.item(documentId) }
                 c.core { service.delete(documentId) }
+                ProviderContract.notifyChildren(context, item?.parentId)
             }
         }
     }
@@ -355,12 +371,15 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
                 if (pending != null) {
                     ProviderConflicts.check(c, ProviderHub.service(context, c), pending.parentId, displayName, documentId)
                     ProviderWrites.renamePending(documentId, displayName)
+                    ProviderContract.notifyChildren(context, pending.parentId)
                     return@withContext documentId
                 }
                 val service = ProviderHub.service(context, c)
                 val item = c.core { service.item(documentId) } ?: throw FileNotFoundException("No such document")
                 ProviderConflicts.check(c, service, item.parentId, displayName, documentId)
-                c.core { service.modify(documentId, displayName, false, null) }.id
+                val renamed = c.core { service.modify(documentId, displayName, false, null) }.id
+                ProviderContract.notifyChildren(context, item.parentId)
+                renamed
             }
         }
     }
@@ -380,12 +399,17 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
                 if (pending != null) {
                     ProviderConflicts.check(c, ProviderHub.service(context, c), target, pending.name, documentId)
                     ProviderWrites.movePending(documentId, target)
+                    ProviderContract.notifyChildren(context, pending.parentId)
+                    ProviderContract.notifyChildren(context, target)
                     return@withContext documentId
                 }
                 val service = ProviderHub.service(context, c)
                 val item = c.core { service.item(documentId) } ?: throw FileNotFoundException("No such document")
                 ProviderConflicts.check(c, service, target, item.name, documentId)
-                c.core { service.modify(documentId, null, true, target) }.id
+                val moved = c.core { service.modify(documentId, null, true, target) }.id
+                ProviderContract.notifyChildren(context, item.parentId)
+                ProviderContract.notifyChildren(context, target)
+                moved
             }
         }
     }
@@ -459,7 +483,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
         name,
         if (mime.isEmpty()) "application/octet-stream" else mime,
         0L,
-        System.currentTimeMillis(),
+        null,
         DocumentsContract.Document.FLAG_SUPPORTS_WRITE or
             DocumentsContract.Document.FLAG_SUPPORTS_RENAME or
             DocumentsContract.Document.FLAG_SUPPORTS_DELETE or
@@ -483,7 +507,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
             name,
             mime,
             if (folder) 0L else item.sizeBytes.toLongSafe(),
-            0L,
+            null,
             flagsOf(item, locked),
         )
     }

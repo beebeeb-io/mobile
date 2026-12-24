@@ -235,6 +235,7 @@ internal object ProviderWrites {
                 pendingDocs.remove(doc.id)
                 discard(doc.file)
                 discard(json)
+                ProviderContract.notifyChildren(c.app, doc.parentId)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -277,6 +278,7 @@ internal object ProviderWrites {
                 }
             }
             deletePending(doc.id)
+            ProviderContract.notifyChildren(context, doc.parentId)
         } catch (_: Throwable) {
             // Kept with its sidecar: queued again at the next opening.
         }

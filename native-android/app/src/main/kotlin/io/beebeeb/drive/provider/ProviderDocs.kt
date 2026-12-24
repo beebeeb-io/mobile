@@ -1,6 +1,7 @@
 package io.beebeeb.drive.provider
 
 import android.content.Context
+import android.provider.DocumentsContract
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.transfers.foldName
@@ -19,6 +20,15 @@ internal object ProviderContract {
     fun isRoot(documentId: String): Boolean = documentId == ROOT_DOC_ID
 
     fun parentIdOf(documentId: String): String? = if (isRoot(documentId)) null else documentId
+
+    /** Tells the Files app that the list of [parentId] changed. */
+    fun notifyChildren(context: Context, parentId: String?) {
+        runCatching {
+            val parent = parentId ?: ROOT_DOC_ID
+            val uri = DocumentsContract.buildChildDocumentsUri(authority(context), parent)
+            context.contentResolver.notifyChange(uri, null)
+        }
+    }
 }
 
 /** A name that already exists in the target folder gives the Files app the words "Two versions". */
