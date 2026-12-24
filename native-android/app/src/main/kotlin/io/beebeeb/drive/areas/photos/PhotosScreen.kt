@@ -27,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
+import io.beebeeb.drive.account.FullStorageSheetHost
 import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileID
@@ -603,4 +604,5 @@ fun PhotosScreen(services: Services, router: Router) {
             }
         }
     }
+    FullStorageSheetHost(services = services, router = router)
 }

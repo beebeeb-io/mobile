@@ -271,12 +271,18 @@
     <string name="plan_ended_not_now">Not now</string>
     <string name="plan_ended_storage">Storage</string>
     <string name="plan_ended_used">%1$s of %2$s</string>
+    <string name="plan_ended_over">%1$s of %2$s — over your storage</string>
     <string name="plan_ended_delete_with_plan">Files above %1$s are deleted on %2$s unless you choose a plan or free up space.</string>
     <string name="plan_ended_delete_free">Files above %1$s are deleted on %2$s unless you free up space.</string>
     <string name="plan_ended_delete_plain">Files are deleted on %1$s.</string>
-    <string name="plan_stopped_title">An upload or the photo backup stopped because the storage is full</string>
+    <string name="plan_stopped_title">Your storage is full</string>
     <string name="plan_stopped_text_plan">Uploads and photo backup are paused. Your files are safe. A bigger plan turns them back on.</string>
     <string name="plan_stopped_text_free">Uploads and photo backup are paused. Your files are safe, and new ones wait until there is space.</string>
+    <string name="plan_stopped_text_web">Uploads and photo backup are paused. Your plan is managed on the web.</string>
+    <string name="plan_stopped_text_iphone">Uploads and photo backup are paused. Bought on your iPhone. Change or cancel it there.</string>
+    <string name="plan_stopped_text_pass">Uploads and photo backup are paused. Your plan was bought in Beebeeb Pass.</string>
+    <string name="plan_stopped_text_other">Uploads and photo backup are paused. This plan can\'t be changed in this app.</string>
     <string name="plan_stopped_used">%1$s of %2$s</string>
     <string name="plan_stopped_trial">Trial</string>
+    <string name="plan_stopped_ok">OK</string>
 </resources>

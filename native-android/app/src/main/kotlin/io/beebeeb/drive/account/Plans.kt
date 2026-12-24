@@ -3,6 +3,7 @@ package io.beebeeb.drive.account
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,9 +11,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -24,8 +28,11 @@ import io.beebeeb.account.AccountClient
 import io.beebeeb.account.AccountPage
 import io.beebeeb.account.backend.PlanState
 import io.beebeeb.drive.R
+import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
+import io.beebeeb.drive.core.Services
+import io.beebeeb.drive.core.UploadState
 import io.beebeeb.drive.kit.dayText
 import io.beebeeb.drive.kit.formatSize
 import io.beebeeb.drive.live.DriveLive
@@ -33,12 +40,15 @@ import io.beebeeb.kit.ABtn
 import io.beebeeb.kit.ABtnKind
 import io.beebeeb.kit.AGroup
 import io.beebeeb.kit.Ak
+import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
 import io.beebeeb.kit.AkTone
+import io.beebeeb.kit.ALead
 import io.beebeeb.kit.AList
 import io.beebeeb.kit.AMeter
 import io.beebeeb.kit.ARow
 import io.beebeeb.kit.AScreen
+import io.beebeeb.kit.ASheet
 import java.time.Instant
 
 /**
@@ -222,5 +232,151 @@ private fun StorageCard(state: PlanState, sells: Boolean) {
             tone = if (over) AkTone.Red else AkTone.Neutral,
         )
         Text(text = line, style = Ak.type.sub, color = Ak.colors.sub)
+    }
+}
+
+/** Which full-storage sheet opens (DA-D07, DA-D07b, DA-D04c). */
+enum class FullSheetKind {
+    /** DA-D07: the plan can be bought here ("See plans" and "Not now"). */
+    Plans,
+
+    /** DA-D07b: a trial or our Google Play plan, but nothing is sold here ("See what takes space"). */
+    FreeUp,
+
+    /** DA-D04c: the plan was bought elsewhere (web, iPhone, Beebeeb Pass); just "OK". */
+    CannotBuy,
+}
+
+/**
+ * The full-storage sheet: DA-D07 (a plan is sold here), DA-D07b (not sold here, but a trial or our own plan) and DA-D04c (the plan was
+ * bought on the web, on an iPhone or in Beebeeb Pass). Shown once per start of the app, at the first upload that stops because the storage
+ * is full; the plan name and the numbers come from the plan state.
+ */
+fun fullSheetKind(state: PlanState?, sells: Boolean): FullSheetKind {
+    val trial = state != null && state.source == PlanState.Source.None && state.trialEndsAt != null
+    val ourPlan = state != null && state.source == PlanState.Source.GooglePlay && soldByDrive(state) && state.plan.lowercase() in setOf("starter", "basic")
+    return when {
+        trial || ourPlan -> if (sells) FullSheetKind.Plans else FullSheetKind.FreeUp
+        else -> FullSheetKind.CannotBuy
+    }
+}
+
+/**
+ * DA-D07, DA-D07b and DA-D04c: the sheet that stands over the app when the storage is full. It shows the used space, the plan's name and
+ * the buttons of [kind]; [onSeePlans] opens the plan page (which itself says why when a payment is open or an account is frozen).
+ */
+@Composable
+fun FullStorageSheet(
+    state: PlanState?,
+    sells: Boolean,
+    used: Long,
+    limit: Long,
+    planName: String,
+    onSeePlans: () -> Unit,
+    onSeeSpace: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val kind = fullSheetKind(state, sells)
+    val body = when (kind) {
+        FullSheetKind.Plans -> stringResource(R.string.plan_stopped_text_plan)
+        FullSheetKind.FreeUp -> stringResource(R.string.plan_stopped_text_free)
+        FullSheetKind.CannotBuy -> stringResource(
+            when (state?.source) {
+                PlanState.Source.Web -> R.string.plan_stopped_text_web
+                PlanState.Source.AppStore -> R.string.plan_stopped_text_iphone
+                PlanState.Source.GooglePlay -> if (soldByPass(state)) R.string.plan_stopped_text_pass else R.string.plan_stopped_text_other
+                else -> R.string.plan_stopped_text_other
+            },
+        )
+    }
+    val usedText = stringResource(R.string.plan_stopped_used, formatSize(used), formatSize(limit))
+    ASheet(
+        onDismiss = onDismiss,
+        title = stringResource(R.string.plan_stopped_title),
+        lead = ALead.Tile(AkIcon.Cloud, AkTone.Red),
+        actions = {
+            when (kind) {
+                FullSheetKind.Plans -> {
+                    ABtn(label = stringResource(R.string.storage_see_plans), onClick = onSeePlans, full = true)
+                    ABtn(label = stringResource(R.string.plan_ended_not_now), onClick = onDismiss, kind = ABtnKind.Text, full = true)
+                }
+                FullSheetKind.FreeUp -> ABtn(label = stringResource(R.string.plan_ended_free_up), onClick = onSeeSpace, full = true)
+                FullSheetKind.CannotBuy -> ABtn(label = stringResource(R.string.plan_stopped_ok), onClick = onDismiss, full = true)
+            }
+        },
+    ) {
+        Text(
+            text = body,
+            style = Ak.type.body,
+            color = Ak.colors.ink2,
+            modifier = Modifier.fillMaxWidth().padding(start = AkSize.gutter, end = AkSize.gutter, bottom = 12.dp),
+        )
+        AMeter(
+            value = 1f,
+            label = usedText,
+            tone = AkTone.Red,
+            modifier = Modifier.fillMaxWidth().padding(start = AkSize.gutter, end = AkSize.gutter),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = AkSize.gutter, end = AkSize.gutter, top = 8.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = usedText, style = Ak.type.sub, color = Ak.colors.sub)
+            Text(text = planName, style = Ak.type.sub, color = Ak.colors.sub)
+        }
+    }
+}
+
+/** The server says a plan was bought in Beebeeb Pass. */
+private fun soldByPass(state: PlanState): Boolean =
+    state.soldBy?.substringBefore('-') == "pass"
+
+/** The plan's own name for the full-storage sheet: "Trial" while it is a trial, else the server's name. */
+@Composable
+fun fullSheetPlanName(state: PlanState?, fallback: String): String {
+    if (state == null) return fallback
+    val trial = state.source == PlanState.Source.None && state.trialEndsAt != null && !state.ended
+    return if (trial) stringResource(R.string.plan_stopped_trial) else state.name
+}
+
+/** Once per start of the app (DA-D07, DA-D07b, DA-D04c): the sheet opens at the first upload that stops for a full storage. */
+private var fullSheetShown = false
+
+/**
+ * Watches the transfers for an upload that stopped because the storage is full and opens [FullStorageSheet] the first time in this run of
+ * the app. Put in the Files tab and the Photos tab; [fullSheetShown] keeps it to once.
+ */
+@Composable
+fun FullStorageSheetHost(services: Services, router: Router) {
+    val uploads by services.transfers.items.collectAsState()
+    val state = rememberPlanState()
+    val plan by services.plan.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    val stopped = uploads.any { (it.state as? UploadState.Failed)?.error?.kind == DriveError.Kind.StorageFull }
+    LaunchedEffect(stopped) {
+        if (stopped && !fullSheetShown) {
+            fullSheetShown = true
+            open = true
+        }
+    }
+    if (open) {
+        val used = state?.usedBytes ?: plan?.used ?: 0L
+        val limit = state?.storageBytes ?: plan?.limit ?: 0L
+        FullStorageSheet(
+            state = state,
+            sells = planSellsHere(),
+            used = used,
+            limit = limit,
+            planName = fullSheetPlanName(state, plan?.name.orEmpty()),
+            onSeePlans = {
+                open = false
+                router.openPlans()
+            },
+            onSeeSpace = {
+                open = false
+                router.push(Route.Storage)
+            },
+            onDismiss = { open = false },
+        )
     }
 }

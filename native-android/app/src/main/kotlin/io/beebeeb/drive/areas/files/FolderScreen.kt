@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
+import io.beebeeb.drive.account.FullStorageSheetHost
 import io.beebeeb.drive.account.openPlanStopped
 import io.beebeeb.drive.account.rememberPlanState
 import io.beebeeb.drive.account.uploadsOff
@@ -736,4 +737,5 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     if (sheetItem != null) {
         FileActionsSheet(item = sheetItem, services = services, router = router, onDismiss = { actionItem = null })
     }
+    FullStorageSheetHost(services = services, router = router)
 }
