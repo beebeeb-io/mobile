@@ -166,7 +166,7 @@ fun NewFileSheet(folder: FileID?, services: Services, router: Router, onClose: (
     val problem = nameProblem(stem)
     val extBad = !markdown && suffix.isNotEmpty() && (suffix in NON_TEXT || !TEXT_EXT.matches(suffix))
     val extEmpty = !markdown && suffix.isEmpty()
-    val nameProblem = when {
+    val nameError = when {
         problem != null -> stringResource(problem)
         taken == name -> stringResource(R.string.text_taken, name)
         else -> null
@@ -176,7 +176,7 @@ fun NewFileSheet(folder: FileID?, services: Services, router: Router, onClose: (
         extBad -> stringResource(R.string.text_not_text)
         else -> null
     }
-    val errorLine = extError ?: nameProblem.takeIf { typed } ?: failed.takeIf { it.isNotBlank() }
+    val errorLine = extError ?: nameError.takeIf { typed } ?: failed.takeIf { it.isNotBlank() }
     val ready = !busy && problem == null && !extEmpty && !extBad && failed.isBlank() && taken != name
 
     fun closeAll() = onClose()
