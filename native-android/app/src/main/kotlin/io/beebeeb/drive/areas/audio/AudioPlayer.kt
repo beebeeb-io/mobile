@@ -30,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import io.beebeeb.drive.kit.unlocking
 
 /** What the audio player and its screen show; [queue] is the audio files of the folder that was opened. */
 data class AudioState(
@@ -483,7 +484,8 @@ object AudioPlayer {
     /** Title, artist and cover as the media session and its card show them. */
     internal fun metadata(): MediaMetadata {
         val current = state
-        val name = current.track?.name?.substringBeforeLast('.', current.track.name) ?: ""
+        val trackName = current.track?.name
+        val name = trackName?.substringBeforeLast('.', trackName) ?: ""
         val builder = MediaMetadata.Builder().setTitle(current.title.ifBlank { name })
         current.artist?.let { builder.setArtist(it) }
         current.artwork?.let { bytes ->

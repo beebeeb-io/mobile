@@ -9,8 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
-import androidx.compose.foundation.text.Placeholder
-import androidx.compose.foundation.text.PlaceholderVerticalAlign
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -24,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -83,7 +85,7 @@ fun OfflineEmptyBody() {
                     Placeholder(
                         width = 18.sp,
                         height = 20.sp,
-                        placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter,
+                        placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
                     ),
                 ) {
                     AIcon(AkIcon.MoreH, Modifier.fillMaxSize(), size = 18.dp, tint = Ak.colors.sub)

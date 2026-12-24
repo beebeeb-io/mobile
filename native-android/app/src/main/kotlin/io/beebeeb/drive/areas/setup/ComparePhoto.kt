@@ -220,7 +220,6 @@ private fun CompareDivider(
             .background(Color.White, CircleShape)
             .semantics {
                 contentDescription = label
-                role = Role.Slider
                 stateDescription = "${(wipe * 100).roundToInt()}%"
                 progressBarRangeInfo = ProgressBarRangeInfo(wipe, 0f..1f)
                 setProgress { target ->

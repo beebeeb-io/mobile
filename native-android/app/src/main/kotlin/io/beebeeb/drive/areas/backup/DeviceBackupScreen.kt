@@ -34,6 +34,7 @@ import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.LocalAScreenEnd
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
 
 /** DA-0739: one other device's backup, with the way into its folder and its removal. */
 @Composable
@@ -100,7 +101,7 @@ fun DeviceBackupScreen(
     }
 
     AScreen(
-        bar = ABar(title = now?.name ?: "", onBack = { router.dismiss() }),
+        bar = { ABar(title = now?.name ?: "", onBack = { router.dismiss() }) },
         scroll = null,
     ) {
         when {

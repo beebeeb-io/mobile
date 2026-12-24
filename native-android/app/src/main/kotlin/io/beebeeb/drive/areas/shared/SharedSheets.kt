@@ -31,6 +31,7 @@ import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
 import java.time.Instant
 import java.time.ZoneId
+import io.beebeeb.drive.core.OfflineState
 
 /** DA-0505: the sheet behind the three dots of a share someone sent me. */
 @Composable
@@ -56,7 +57,7 @@ internal fun ItemSheet(
                 enabled = !busy,
                 onClick = { state.open(shared) },
             )
-            if (item.offline) {
+            if (item.offline is OfflineState.Ready) {
                 SheetAction(
                     icon = AkIcon.OfflineDone,
                     label = stringResource(R.string.shared_kept_offline),

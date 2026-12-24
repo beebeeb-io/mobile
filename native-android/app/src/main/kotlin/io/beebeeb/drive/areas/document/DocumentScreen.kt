@@ -183,7 +183,8 @@ private fun DocumentBody(
     var askOpen by remember(item.id) { mutableStateOf(false) }
     var exporting by remember(item.id) { mutableStateOf(false) }
 
-    val tooLarge = viewer != ViewerKind.None && room != null && item.size > 0 && item.size + SPARE_BYTES > room
+    val freeRoom = room
+    val tooLarge = viewer != ViewerKind.None && freeRoom != null && item.size > 0 && item.size + SPARE_BYTES > freeRoom
 
     LaunchedEffect(item.id, attempt, tooLarge, viewer) {
         if (viewer == ViewerKind.None || tooLarge) return@LaunchedEffect

@@ -57,7 +57,6 @@
     <string name="people_invited_waiting">Invited, waiting</string>
 
     <!-- One person (DA-0512, 0512b) -->
-    <string name="share_folder_plural">Folders</string>
     <string name="person_email">Email</string>
     <string name="person_access">Access</string>
     <string name="person_identity">Identity</string>

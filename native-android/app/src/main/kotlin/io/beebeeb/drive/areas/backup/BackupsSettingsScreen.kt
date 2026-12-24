@@ -52,6 +52,7 @@ import io.beebeeb.kit.LocalAScreenEnd
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.beebeeb.kit.ABar
 
 /** DA-0737 and DA-0737b: Settings, Backups. */
 @Composable
@@ -134,16 +135,18 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
     }
 
     fun togglePermission(perm: Permission, next: BackupSettings) {
-        val state = services.system.permission(perm)
-        if (state.allows) {
-            save(next)
-            return
-        }
-        val result = services.system.ask(perm)
-        if (result.allows) {
-            save(next)
-        } else if (result == PermissionState.Denied) {
-            showAccess = true
+        scope.launch {
+            val state = services.system.permission(perm)
+            if (state.allows) {
+                save(next)
+                return@launch
+            }
+            val result = services.system.ask(perm)
+            if (result.allows) {
+                save(next)
+            } else if (result == PermissionState.Denied) {
+                showAccess = true
+            }
         }
     }
 
@@ -167,7 +170,7 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
             BackupSummary.Paused -> stringResource(R.string.backup_paused)
         }
     }
-    val sub: String = when {
+    val sub: String? = when {
         paused -> pluralStringResource(R.plurals.backup_left, left, left)
         !online -> null
         failure is BackupSummary.Uploading -> if (settings.wifiOnly) stringResource(R.string.backup_wifi) else stringResource(R.string.backup_mobile_data)
@@ -177,7 +180,7 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
     val lastChecked = backupClockText(insights?.lastScan)
 
     AScreen(
-        bar = ABar(title = stringResource(R.string.backup_root_title), onBack = { router.dismiss() }),
+        bar = { ABar(title = stringResource(R.string.backup_root_title), onBack = { router.dismiss() }) },
         scroll = null,
     ) {
         if (!loaded && devices.isEmpty()) {

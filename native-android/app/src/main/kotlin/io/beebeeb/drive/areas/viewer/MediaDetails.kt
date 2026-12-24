@@ -30,6 +30,7 @@ import io.beebeeb.drive.kit.label
 import io.beebeeb.kit.AList
 import io.beebeeb.kit.ARow
 import io.beebeeb.kit.ASheet
+import io.beebeeb.drive.kit.unlocking
 
 @Composable
 fun MediaDetailsSheet(

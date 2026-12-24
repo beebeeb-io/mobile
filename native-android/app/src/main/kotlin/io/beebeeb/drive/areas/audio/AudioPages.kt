@@ -21,7 +21,7 @@ import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.FileKind
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
-import io.beebeeb.drive.kit.AProgress
+import io.beebeeb.kit.AProgress
 import io.beebeeb.drive.kit.StateButton
 import io.beebeeb.drive.kit.StateButtonStyle
 import io.beebeeb.drive.kit.StatePage

@@ -67,10 +67,10 @@ import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
 import io.beebeeb.kit.LocalAScreenEnd
-import io.beebeeb.kit.PlaceRow
-import io.beebeeb.kit.StateButton
-import io.beebeeb.kit.StateButtonStyle
-import io.beebeeb.kit.StatePage
+import io.beebeeb.drive.kit.PlaceRow
+import io.beebeeb.drive.kit.StateButton
+import io.beebeeb.drive.kit.StateButtonStyle
+import io.beebeeb.drive.kit.StatePage
 import java.text.NumberFormat
 import java.util.Locale
 

@@ -214,7 +214,7 @@ fun AccountPageRoute(page: AccountPage, gate: AccountGate, onClose: () -> Unit) 
 private fun NeedsPlanPage(
     email: String,
     onChoosePlan: () -> Unit,
-    onCheckAgain: () -> Unit,
+    onCheckAgain: suspend () -> Unit,
     onOpenAccount: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()

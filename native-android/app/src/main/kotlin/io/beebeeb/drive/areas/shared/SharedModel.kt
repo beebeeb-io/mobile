@@ -127,7 +127,7 @@ fun sortLinks(items: List<ShareLink>, sort: SharedSort, order: SortOrder, folder
         foldersFirst = foldersFirst,
         name = { linkName(it, null) },
         isFolder = { linkIsFolder(it) },
-        size = { it.item?.size ?: it.usedBytes },
+        size = { it.item?.size ?: it.usedBytes ?: 0L },
         time = { it.item?.modified ?: it.created },
         kind = { it.item?.kind?.name ?: if (linkIsFolder(it)) "folder" else "link" },
     )
@@ -153,12 +153,12 @@ fun linkExpired(link: ShareLink): Boolean = link.state == ShareLink.State.Expire
 
 /** Revoked links are gone at once; expired ones stay in the list for 30 days. */
 fun visibleLinks(links: List<ShareLink>, now: Instant): List<ShareLink> {
-    val cutoff = now.toEpochMilliseconds() - 30L * 86_400_000L
+    val cutoff = now.toEpochMilli() - 30L * 86_400_000L
     return links.filter { link ->
         when (link.state) {
             ShareLink.State.Revoked -> false
             ShareLink.State.Expired -> {
-                val end = link.expires?.toEpochMilliseconds()
+                val end = link.expires?.toEpochMilli()
                 end == null || end >= cutoff
             }
             ShareLink.State.Active -> true
@@ -177,7 +177,7 @@ fun linkIcon(link: ShareLink): AkIcon = link.item?.symbol
 
 /** "Expires in 12 days", "Expires within a day" or "Expired 3 Oct". */
 fun expiryPhrase(expires: Instant, now: Instant, zone: ZoneId, res: Resources): String {
-    val millis = expires.toEpochMilliseconds() - now.toEpochMilliseconds()
+    val millis = expires.toEpochMilli() - now.toEpochMilli()
     if (millis <= 0L) return res.getString(R.string.shared_expired_on, expires.dayText(now, zone))
     if (millis < 86_400_000L) return res.getString(R.string.shared_expires_within_day)
     val days = ((millis + 86_399_999L) / 86_400_000L).toInt()
@@ -222,7 +222,7 @@ fun lineLink(link: ShareLink, res: Resources, now: Instant, zone: ZoneId): Strin
         more += res.getQuantityString(R.plurals.shared_views, n, n)
     }
     link.maxBytes?.let { max ->
-        more += res.getString(R.string.shared_bytes_of, formatSize(link.usedBytes), formatSize(max))
+        more += res.getString(R.string.shared_bytes_of, formatSize(link.usedBytes ?: 0L), formatSize(max))
     }
     if (linkIsFolder(link) && link.item != null) {
         link.label?.takeIf { it.isNotBlank() }?.let { more += it }
@@ -317,7 +317,7 @@ fun buildGroups(invites: List<Invite>): List<SharedGroup> =
     }
         .groupBy { it.itemID }
         .map { (itemID, list) ->
-            val first = list.minByOrNull { it.created }
+            val first = list.minByOrNull { it.created ?: Instant.MAX }
             SharedGroup(
                 itemID = itemID,
                 name = first?.name.orEmpty(),

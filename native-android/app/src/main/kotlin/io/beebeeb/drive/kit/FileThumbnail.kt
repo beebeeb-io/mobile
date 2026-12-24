@@ -64,7 +64,8 @@ import io.beebeeb.kit.AIcon
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
-import io.beebeeb.kit.AkTon
+import io.beebeeb.kit.AkTone
+import io.beebeeb.kit.ATile
 import io.beebeeb.kit.AkType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers

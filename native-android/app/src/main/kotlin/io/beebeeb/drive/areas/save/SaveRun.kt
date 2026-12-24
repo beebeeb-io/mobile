@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.isActive
 
 /** The saving itself: name clash, copies on the phone, the upload rows and the sheets after DA-0903 (in [SaveFlow]'s state). */
 /** Tapped "Save to <folder>" in DA-0902. */

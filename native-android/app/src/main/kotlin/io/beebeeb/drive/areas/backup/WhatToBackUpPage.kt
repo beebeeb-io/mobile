@@ -33,6 +33,7 @@ import io.beebeeb.kit.LocalAScreenEnd
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.ui.unit.dp
 
 /** DA-0738: the choice between all photos and selected photos, and Android's photo access. */
 @Composable
@@ -43,7 +44,7 @@ internal fun WhatToBackUpPage(
     onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var access by remember { mutableStateOf(services.system.permission(Permission.Photos)) }
+    var access by remember { mutableStateOf(PermissionState.Granted) }
     var showAccess by remember { mutableStateOf(false) }
     val allPhotos = stringResource(R.string.backup_all_photos)
     val selectedPhotos = stringResource(R.string.backup_selected_photos)
@@ -74,35 +75,39 @@ internal fun WhatToBackUpPage(
     }
 
     fun chooseAll() {
-        val state = services.system.permission(Permission.Photos)
-        if (!state.allows) {
-            val result = services.system.ask(Permission.Photos)
-            access = result
-            if (!result.allows) {
-                save(settings.copy(albums = null))
-                if (result == PermissionState.Denied) showAccess = true
-                return
+        scope.launch {
+            val state = services.system.permission(Permission.Photos)
+            if (!state.allows) {
+                val result = services.system.ask(Permission.Photos)
+                access = result
+                if (!result.allows) {
+                    save(settings.copy(albums = null))
+                    if (result == PermissionState.Denied) showAccess = true
+                    return@launch
+                }
+                save(settings.copy(albums = null, photos = true))
+                return@launch
             }
-            save(settings.copy(albums = null, photos = true))
-            return
+            save(settings.copy(albums = null))
         }
-        save(settings.copy(albums = null))
     }
 
     fun chooseSelected() {
-        val before = settings.albums
-        services.system.pickMorePhotos()
-        val state = services.system.permission(Permission.Photos)
-        access = state
-        when {
-            state == PermissionState.Limited -> save(settings.copy(albums = before ?: listOf("selected"), photos = true))
-            state == PermissionState.Granted && before != null -> save(settings.copy(albums = before, photos = true))
-            else -> Unit // Left the picker without choosing: keep what was set.
+        scope.launch {
+            val before = settings.albums
+            services.system.pickMorePhotos()
+            val state = services.system.permission(Permission.Photos)
+            access = state
+            when {
+                state == PermissionState.Limited -> save(settings.copy(albums = before ?: listOf("selected"), photos = true))
+                state == PermissionState.Granted && before != null -> save(settings.copy(albums = before, photos = true))
+                else -> Unit // Left the picker without choosing: keep what was set.
+            }
         }
     }
 
     AScreen(
-        bar = ABar(title = stringResource(R.string.backup_what_title), onBack = onBack),
+        bar = { ABar(title = stringResource(R.string.backup_what_title), onBack = onBack) },
         scroll = null,
     ) {
         LazyColumn(

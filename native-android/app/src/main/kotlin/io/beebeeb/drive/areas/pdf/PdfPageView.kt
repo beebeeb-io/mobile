@@ -233,7 +233,7 @@ private fun layoutMarks(body: String, query: String, currentOn: Int): List<MarkB
     if (query.isEmpty()) return emptyList()
     val lines = body.split('\n')
     if (lines.isEmpty()) return emptyList()
-    val maxLine = lines.maxOfOrNull { it.length }.coerceAtLeast(1)
+    val maxLine = (lines.maxOfOrNull { it.length } ?: 1).coerceAtLeast(1)
     val lineHeight = 1f / lines.size
     val out = ArrayList<MarkBox>()
     var on = 0

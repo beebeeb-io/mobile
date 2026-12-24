@@ -66,7 +66,7 @@ import io.beebeeb.kit.R as KitR
  * Retake / Add another page under the row. A dark page in both themes.
  */
 @Composable
-fun ScanViewer(
+internal fun ScanViewer(
     pages: List<ScanPage>,
     selected: Int,
     saved: Boolean,

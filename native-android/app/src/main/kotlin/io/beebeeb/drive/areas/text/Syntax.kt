@@ -154,8 +154,8 @@ class Syntax(ext: String, private val colors: SyntaxColors?) {
             "json" to Language(name = "JSON", quotes = "\"", keywords = "true false null"),
             "yaml" to Language(name = "YAML", comment = listOf("#"), keywords = "true false null"),
             "yml" to Language(name = "YAML", comment = listOf("#"), keywords = "true false null"),
-            "xml" to Language(name = "XML", block = ("<!--", "-->"), quotes = "\""),
-            "html" to Language(name = "HTML", block = ("<!--", "-->"), quotes = "\""),
+            "xml" to Language(name = "XML", block = "<!--" to "-->", quotes = "\""),
+            "html" to Language(name = "HTML", block = "<!--" to "-->", quotes = "\""),
         )
     }
 }

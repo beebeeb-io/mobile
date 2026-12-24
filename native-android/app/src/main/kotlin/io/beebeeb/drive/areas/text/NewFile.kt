@@ -60,7 +60,7 @@ import io.beebeeb.kit.AIcon
 import io.beebeeb.kit.ASheet
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
-import io.beebeeb.kit.words
+import io.beebeeb.drive.kit.words
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

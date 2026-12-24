@@ -46,7 +46,7 @@ import io.beebeeb.kit.ARow
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
-import io.beebeeb.kit.AkTon
+import io.beebeeb.kit.AkTone
 import java.text.Normalizer
 import java.util.Locale
 

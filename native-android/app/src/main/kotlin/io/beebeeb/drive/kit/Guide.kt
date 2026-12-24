@@ -61,6 +61,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import io.beebeeb.drive.R
+import kotlin.math.roundToInt
 import io.beebeeb.drive.areas.setup.SetupMemory
 import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.Router

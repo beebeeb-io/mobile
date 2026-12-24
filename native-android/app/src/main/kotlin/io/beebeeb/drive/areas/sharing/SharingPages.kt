@@ -35,7 +35,7 @@ import io.beebeeb.kit.ASkeleton
 import io.beebeeb.kit.Ak
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
-import io.beebeeb.kit.StatePage
+import io.beebeeb.drive.kit.StatePage
 import kotlinx.coroutines.CancellationException
 
 /** One file or folder that the sharing screens show. */

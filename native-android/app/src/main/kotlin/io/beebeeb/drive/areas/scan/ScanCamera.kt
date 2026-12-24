@@ -17,7 +17,6 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview as CameraPreview
 import androidx.camera.core.SurfaceRequest
-import androidx.camera.core.toBitmap
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.viewfinder.core.ImplementationMode
@@ -113,7 +112,7 @@ internal class ScanCamera {
     var held by mutableStateOf(false)
     var failed by mutableStateOf(false)
     var busy by mutableStateOf(false)
-        private set
+        internal set
     var attempt by mutableIntStateOf(0)
         private set
     var capture: ImageCapture? = null
@@ -233,7 +232,7 @@ internal fun rememberScanCamera(allowed: Boolean): ScanCamera {
  * Cancel stays.
  */
 @Composable
-fun ScanCameraPage(services: Services, onPage: (ScanPage) -> Unit, onCancel: () -> Unit) {
+internal fun ScanCameraPage(services: Services, onPage: (ScanPage) -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()

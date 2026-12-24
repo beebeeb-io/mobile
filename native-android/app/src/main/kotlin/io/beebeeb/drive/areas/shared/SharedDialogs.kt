@@ -141,6 +141,6 @@ private fun expiryHoursLabel(hours: Int?): Int = when (hours) {
 /** The bucket a link's expiry is nearest to, so the dialog shows the choice that was made. */
 internal fun expiryBucket(expires: Instant?, now: Instant): Int? {
     if (expires == null) return null
-    val hours = (expires.toEpochMilliseconds() - now.toEpochMilliseconds()) / 3_600_000.0
+    val hours = (expires.toEpochMilli() - now.toEpochMilli()) / 3_600_000.0
     return listOf(24, 168, 720).minByOrNull { abs(it - hours) }
 }

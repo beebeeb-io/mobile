@@ -117,7 +117,7 @@ private fun appendInline(builder: AnnotatedString.Builder, s: String, look: MdLo
                 val url = s.substring(close + 2, end)
                 val shown = alt.ifEmpty { url }
                 if (shown.isNotEmpty()) {
-                    withStyle(SpanStyle(color = look.sub, fontStyle = FontStyle.Italic)) { builder.append(shown) }
+                    builder.withStyle(SpanStyle(color = look.sub, fontStyle = FontStyle.Italic)) { append(shown) }
                 }
                 i = end + 1
                 continue
@@ -132,7 +132,7 @@ private fun appendInline(builder: AnnotatedString.Builder, s: String, look: MdLo
                 val web = url.startsWith("http://", true) || url.startsWith("https://", true)
                 if (web) {
                     builder.pushStringAnnotation(LINK_TAG, url)
-                    withStyle(SpanStyle(color = look.link, textDecoration = TextDecoration.Underline)) {
+                    builder.withStyle(SpanStyle(color = look.link, textDecoration = TextDecoration.Underline)) {
                         appendInline(builder, words, look, bold, italic)
                     }
                     builder.pop()
@@ -164,14 +164,14 @@ private fun appendInline(builder: AnnotatedString.Builder, s: String, look: MdLo
         if (ch == '`') {
             val close = s.indexOf('`', i + 1)
             if (close > i) {
-                withStyle(SpanStyle(fontFamily = look.mono, background = look.codeBg, color = look.ink)) {
-                    builder.append(s.substring(i + 1, close))
+                builder.withStyle(SpanStyle(fontFamily = look.mono, background = look.codeBg, color = look.ink)) {
+                    append(s.substring(i + 1, close))
                 }
                 i = close + 1
                 continue
             }
         }
-        withStyle(base) { builder.append(ch) }
+        builder.withStyle(base) { append(ch) }
         i++
     }
 }
@@ -216,8 +216,9 @@ fun MarkdownView(
         value = withContext(Dispatchers.Default) { parseMarkdown(text) }
     }
     val c = Ak.colors
-    val look = remember(c, c.ink, c.sub, c.tile) {
-        MdLook(ink = c.ink, sub = c.sub, link = c.ink, codeBg = c.tile, mono = Ak.type.mono.fontFamily ?: FontFamily.Monospace)
+    val mono = Ak.type.mono.fontFamily ?: FontFamily.Monospace
+    val look = remember(c, c.ink, c.sub, c.tile, mono) {
+        MdLook(ink = c.ink, sub = c.sub, link = c.ink, codeBg = c.tile, mono = mono)
     }
     Column(modifier.fillMaxWidth().verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         SelectionContainer {

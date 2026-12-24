@@ -48,7 +48,7 @@ internal object FolderImport {
         try {
             val copy = read(context, tree, root)
             // Nothing is made in the folder until every file has been read.
-            val rootId = services.files.newFolder(services.transfers.freeName(copy.name, folder), folder)
+            val rootId = services.files.newFolder(services.transfers.freeName(copy.name, folder), folder).id
             val ids = mutableMapOf<List<String>, FileID>(emptyList<String>() to rootId)
             for (entry in copy.entries.filter { it.isFolder }.sortedBy { it.path.size }) {
                 val parent = ids[entry.path] ?: rootId

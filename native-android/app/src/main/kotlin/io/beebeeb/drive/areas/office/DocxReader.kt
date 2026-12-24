@@ -82,7 +82,6 @@ internal fun DocxConverter(bytes: ByteArray, onDocx: (String?) -> Unit) {
                 settings.builtInZoomControls = false
                 settings.setSupportMultipleWindows(false)
                 settings.javaScriptCanOpenWindowsAutomatically = false
-                settings.geolocationEnabled = false
                 settings.mediaPlaybackRequiresUserGesture = true
                 layoutParams = ViewGroup.LayoutParams(1, 1)
                 addJavascriptInterface(bridge, "DocxBridge")

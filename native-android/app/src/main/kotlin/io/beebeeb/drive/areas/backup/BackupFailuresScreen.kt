@@ -89,7 +89,7 @@ fun BackupFailuresScreen(services: Services, router: Router) {
     val list = insights?.failures.orEmpty()
 
     AScreen(
-        bar = ABar(title = stringResource(R.string.backup_couldnt_back_up), onBack = { router.dismiss() }),
+        bar = { ABar(title = stringResource(R.string.backup_couldnt_back_up), onBack = { router.dismiss() }) },
         bottom = {
             if (list.isNotEmpty()) {
                 AActions {

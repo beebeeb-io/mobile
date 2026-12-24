@@ -38,7 +38,7 @@ fun BackupBanner(services: Services, router: Router, modifier: Modifier = Modifi
         ABanner(
             title = pluralStringResource(R.plurals.backup_banner_title, failed, failed),
             modifier = modifier,
-            text = if (backup.restIsBackedUp) stringResource(R.string.backup_banner_text) else null,
+            text = if (services.backup.restIsBackedUp) stringResource(R.string.backup_banner_text) else null,
             tone = AkTone.Amber,
             icon = AkIcon.Warn,
             action = ATextAction(

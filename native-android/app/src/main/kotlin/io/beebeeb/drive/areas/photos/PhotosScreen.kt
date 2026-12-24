@@ -86,7 +86,7 @@ private fun columnLabel(columns: Int): Int = when (columns) {
 @Composable
 fun PhotosScreen(services: Services, router: Router) {
     val scope = rememberCoroutineScope()
-    val columns by services.system.photoColumns.collectAsState()
+    val columns by services.settings.photoColumns.collectAsState()
     val notice by services.photos.listingNotice.collectAsState()
     val backupSettings by services.backup.settings.collectAsState()
     val requested by router.photoSource.collectAsState()
@@ -332,12 +332,12 @@ fun PhotosScreen(services: Services, router: Router) {
     }
 
     val currentColumns = rememberUpdatedState(columns)
-    val setColumns = rememberUpdatedState<(Int) -> Unit>({ value -> scope.launch { services.system.setPhotoColumns(value) } })
+    val setColumns = rememberUpdatedState<(Int) -> Unit>({ value -> scope.launch { services.settings.setPhotoColumns(value) } })
     val pinchScale = remember { mutableFloatStateOf(1f) }
     val pinchModifier = Modifier.pointerInput(Unit) {
         detectTransformGestures { _, _, zoom, _ ->
-            pinchScale.float *= zoom
-            val scale = pinchScale.float
+            pinchScale.floatValue *= zoom
+            val scale = pinchScale.floatValue
             val delta = when {
                 scale > 1.8f -> -2
                 scale > 1.18f -> -1
@@ -346,7 +346,7 @@ fun PhotosScreen(services: Services, router: Router) {
                 else -> 0
             }
             if (delta != 0) {
-                pinchScale.float = 1f
+                pinchScale.floatValue = 1f
                 val next = stepColumns(currentColumns.value, delta)
                 if (next != currentColumns.value) setColumns.value(next)
             }

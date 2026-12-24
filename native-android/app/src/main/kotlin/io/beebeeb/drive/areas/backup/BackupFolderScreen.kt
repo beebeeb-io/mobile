@@ -56,6 +56,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import io.beebeeb.drive.core.OfflineState
 
 private data class Crumb(val id: FileID, val name: String)
 
@@ -172,7 +173,7 @@ fun BackupFolderScreen(
     }
 
     fun toggleOffline(targets: List<FileItem>) {
-        val turnOn = targets.any { !it.offline }
+        val turnOn = targets.any { it.offline !is OfflineState.Ready }
         scope.launch {
             try {
                 for (item in targets) services.files.setOffline(item.id, turnOn)
@@ -255,7 +256,7 @@ fun BackupFolderScreen(
                     actions = listOf(
                         ABarAction(
                             icon = AkIcon.DownloadCircle,
-                            label = if (items.filter { it.id in selected }.all { it.offline }) removeOfflineWords else offlineWords,
+                            label = if (items.filter { it.id in selected }.all { it.offline is OfflineState.Ready }) removeOfflineWords else offlineWords,
                             onClick = { toggleOffline(items.filter { it.id in selected }) },
                         ),
                         ABarAction(
@@ -430,7 +431,7 @@ fun BackupFolderScreen(
                 },
             )
             BackupSheetAction(
-                label = if (item.offline) removeOfflineWords else offlineWords,
+                label = if (item.offline is OfflineState.Ready) removeOfflineWords else offlineWords,
                 icon = AkIcon.DownloadCircle,
                 onClick = { toggleOffline(listOf(item)) },
             )

@@ -7,7 +7,7 @@ import android.provider.OpenableColumns
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileItem
-import io.beebeeb.drive.core.FileServices
+import io.beebeeb.drive.core.FilesService
 import io.beebeeb.drive.core.PlanInfo
 import io.beebeeb.kit.AkIcon
 import java.io.File
@@ -203,7 +203,7 @@ fun Throwable.asSaveTrouble(): SaveTrouble = when {
 data class SaveFolder(val id: FileID, val name: String, val count: Int?)
 
 /** Reads every folder of [parent] that can be chosen, paging until the end (a few pages at most). */
-suspend fun loadSaveFolders(files: FileServices, parent: FileID?): List<SaveFolder> {
+suspend fun loadSaveFolders(files: FilesService, parent: FileID?): List<SaveFolder> {
     val out = mutableListOf<SaveFolder>()
     var cursor: String? = null
     var pages = 0
@@ -222,7 +222,7 @@ fun choosable(item: FileItem): Boolean =
     item.isFolder && !item.readOnly && item.managedBy == null && !item.isBackupsRoot && item.trashed == null
 
 /** Fetches the folder used last and builds the chain from Files down to it. Empty when it cannot be used. */
-suspend fun lastFolderChain(files: FileServices, id: FileID?): List<FileItem> {
+suspend fun lastFolderChain(files: FilesService, id: FileID?): List<FileItem> {
     if (id == null) return emptyList()
     val chain = ArrayList<FileItem>()
     var at: FileID? = id

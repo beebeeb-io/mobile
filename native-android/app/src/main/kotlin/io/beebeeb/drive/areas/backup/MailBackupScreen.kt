@@ -120,7 +120,7 @@ fun MailBackupScreen(
     }
 
     AScreen(
-        bar = ABar(title = stringResource(R.string.backup_mail_title), onBack = { router.dismiss() }),
+        bar = { ABar(title = stringResource(R.string.backup_mail_title), onBack = { router.dismiss() }) },
         scroll = null,
     ) {
         when {
