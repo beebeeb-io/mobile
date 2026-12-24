@@ -105,7 +105,7 @@ private fun ShareSheetBody(
     val preparing by services.sharing.preparing.collectAsState()
 
     var role by remember(item.id) { mutableStateOf(FolderRole.View) }
-    var canDownload by remember(item.id) { mutableStateOf(true) }
+    var canDownload by remember(item.id) { mutableStateOf(false) }
     var expiryHours by remember(item.id) { mutableStateOf<Int?>(720) }
     var maxBytes by remember(item.id) { mutableStateOf<Long?>(null) }
     var label by remember(item.id) { mutableStateOf("") }
