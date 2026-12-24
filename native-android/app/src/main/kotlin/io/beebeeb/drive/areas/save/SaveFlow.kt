@@ -94,8 +94,13 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
         when (savedPhase) {
             PHASE_SIGNIN -> {
                 started = true
-                _ui.update { it.copy(phase = SavePhase.SignIn) }
-                afterAuthIfSignedIn()
+                // Signed in since, elsewhere in the app: with the app lock on, the folders show only after unlocking.
+                if (account.lock.settings.value.on) {
+                    begin(activity)
+                } else {
+                    _ui.update { it.copy(phase = SavePhase.SignIn) }
+                    afterAuthIfSignedIn()
+                }
             }
             else -> {
                 started = true
