@@ -79,7 +79,7 @@ fun PickerScreen(folder: FileID?, choice: AddChoice, services: Services, router:
         } else {
             scope.launch(Dispatchers.Main) {
                 try {
-                    addAndClose(documents(context, uris))
+                    addAndClose(documents(uris))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -97,7 +97,6 @@ fun PickerScreen(folder: FileID?, choice: AddChoice, services: Services, router:
         } else {
             scope.launch(Dispatchers.Main) {
                 try {
-                    Staging.keep(context, uri)
                     val before = services.transfers.conflicts.value.map { it.id }.toSet()
                     FolderImport.run(context, uri, folder, services)
                     close()
@@ -169,15 +168,5 @@ fun PickerScreen(folder: FileID?, choice: AddChoice, services: Services, router:
     }
 }
 
-/** DA-0415: reads each chosen file from its own place, keeping Android's permission until the upload is done; copies only when that fails. */
-private suspend fun documents(context: android.content.Context, uris: List<android.net.Uri>): List<UploadSource> =
-    uris.map { uri ->
-        if (Staging.keep(context, uri)) {
-            UploadSource.File(uri)
-        } else {
-            val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "File"
-            val copy = Staging.copy(context, uri, name)
-                ?: throw IllegalStateException(context.getString(R.string.add_could_not_read_one, name))
-            UploadSource.Picked(name) { copy }
-        }
-    }
+/** DA-0415: each chosen file is read from its own place; Staging copies it at once before the permission is gone. */
+private fun documents(uris: List<android.net.Uri>): List<UploadSource> = uris.map { UploadSource.File(it) }
