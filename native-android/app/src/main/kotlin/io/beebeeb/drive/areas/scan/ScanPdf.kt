@@ -5,7 +5,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
-import java.io.ByteArrayOutputStream
+import java.io.File
 
 /**
  * DA-0419c: all pages become one PDF, in the order of the row, one A4 sheet each. The sheets hold the pictures only:
@@ -16,7 +16,7 @@ internal object ScanPdf {
     const val WIDTH = 595
     const val HEIGHT = 842
 
-    fun build(pages: List<Bitmap>): ByteArray {
+    fun build(pages: List<Bitmap>, target: File) {
         val pdf = PdfDocument()
         val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         try {
@@ -37,9 +37,7 @@ internal object ScanPdf {
                 }
                 pdf.finishPage(page)
             }
-            val out = ByteArrayOutputStream()
-            pdf.writeTo(out)
-            return out.toByteArray()
+            target.outputStream().use { pdf.writeTo(it) }
         } finally {
             pdf.close()
         }
