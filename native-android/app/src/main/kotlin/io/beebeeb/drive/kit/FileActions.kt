@@ -11,6 +11,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.FileID
@@ -31,6 +32,7 @@ import io.beebeeb.kit.ASheet
 import io.beebeeb.kit.AkIcon
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.beebeeb_uniffi.backupCheckAppMutation
@@ -96,7 +98,7 @@ fun FileActionsSheet(
     services: Services,
     router: Router,
     onDismiss: () -> Unit,
-    scope: CoroutineScope = rememberCoroutineScope(),
+    scope: CoroutineScope = (LocalContext.current.applicationContext as DriveApp).scope,
     sub: String? = null,
     onOpen: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
@@ -133,7 +135,7 @@ fun FileActionsSheet(
 
     fun act(fail: String, work: suspend () -> Unit) {
         onDismiss()
-        scope.launch {
+        scope.launch(Dispatchers.Main) {
             try {
                 work()
             } catch (c: CancellationException) {
@@ -228,7 +230,7 @@ fun FileActionsSheet(
                                 act(couldNotTrash) {
                                     files.trash(listOf(item.id))
                                     router.toast(movedToTrash, undo = {
-                                        scope.launch {
+                                        scope.launch(Dispatchers.Main) {
                                             try {
                                                 files.restore(listOf(item.id))
                                                 router.toast(restored)
