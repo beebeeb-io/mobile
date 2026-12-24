@@ -75,8 +75,8 @@ fun BackupsFolderScreen(services: Services, router: Router, account: AccountClie
     val moved = stringResource(R.string.actions_moved_trash)
     val restored = stringResource(R.string.actions_restored)
     val couldNotRestore = stringResource(R.string.actions_could_not_restore)
-    val offlineWords = stringResource(R.string.backup_offline)
-    val removeOfflineWords = stringResource(R.string.backup_remove_offline)
+    val offlineWords = stringResource(R.string.actions_offline)
+    val removeOfflineWords = stringResource(R.string.actions_remove_offline)
     val trashWords = stringResource(R.string.backup_trash)
     val selectAllWords = stringResource(R.string.backup_select_all)
     val deleteTitle = stringResource(R.string.backup_delete_title)
@@ -219,7 +219,7 @@ fun BackupsFolderScreen(services: Services, router: Router, account: AccountClie
     if (openMail && mailNow?.folder != null) {
         BackupFolderScreen(
             folder = mailNow.folder,
-            title = stringResource(R.string.backup_mail_title),
+            title = stringResource(R.string.backup_mail_name),
             mail = true,
             device = null,
             services = services,
@@ -264,7 +264,17 @@ fun BackupsFolderScreen(services: Services, router: Router, account: AccountClie
                     ),
                 )
             } else {
-                ABar(title = rootTitle, onBack = { router.dismiss() })
+                ABar(
+                    title = rootTitle,
+                    onBack = { router.dismiss() },
+                    actions = listOf(
+                        ABarAction(
+                            icon = AkIcon.Search,
+                            label = stringResource(R.string.files_search),
+                            onClick = { router.push(Route.Search) },
+                        ),
+                    ),
+                )
             }
         },
         scroll = null,

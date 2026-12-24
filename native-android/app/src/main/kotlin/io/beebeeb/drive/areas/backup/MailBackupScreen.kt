@@ -104,7 +104,7 @@ fun MailBackupScreen(
     if (openFolder && now?.folder != null) {
         BackupFolderScreen(
             folder = now.folder,
-            title = stringResource(R.string.backup_mail_title),
+            title = stringResource(R.string.backup_mail_name),
             mail = true,
             device = null,
             services = services,

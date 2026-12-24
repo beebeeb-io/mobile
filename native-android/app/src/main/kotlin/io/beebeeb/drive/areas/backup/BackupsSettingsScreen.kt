@@ -235,7 +235,9 @@ fun BackupsSettingsScreen(services: Services, router: Router) {
                                 Text(text = sub, style = Ak.type.sub, color = Ak.colors.sub)
                             }
                         }
-                        AProgress(value = if (status.total > 0) status.done.toFloat() / status.total else null)
+                        if (status.total > 0) {
+                            AProgress(value = status.done.toFloat() / status.total)
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,

@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectableGroup
@@ -23,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import io.beebeeb.drive.R
+import io.beebeeb.drive.areas.setup.SetupOptionCard
 import io.beebeeb.drive.areas.setup.keepUriAccess
 import io.beebeeb.drive.core.BackupSettings
 import io.beebeeb.drive.core.Permission
@@ -33,7 +35,6 @@ import io.beebeeb.drive.kit.words
 import io.beebeeb.kit.AGroup
 import io.beebeeb.kit.ANote
 import io.beebeeb.kit.ABar
-import io.beebeeb.kit.ARadioRow
 import io.beebeeb.kit.ARow
 import io.beebeeb.kit.AScreen
 import io.beebeeb.kit.AkIcon
@@ -138,17 +139,17 @@ internal fun WhatToBackUpPage(
             contentPadding = PaddingValues(bottom = LocalAScreenEnd.current),
         ) {
             item(key = "choice") {
-                Column(Modifier.selectableGroup()) {
-                    ARadioRow(
+                Column(Modifier.fillMaxWidth().selectableGroup().padding(vertical = 8.dp)) {
+                    SetupOptionCard(
                         title = allPhotos,
-                        selected = settings.albums == null,
                         sub = optionAll,
+                        selected = settings.albums == null,
                         onClick = { chooseAll() },
                     )
-                    ARadioRow(
+                    SetupOptionCard(
                         title = selectedPhotos,
-                        selected = settings.albums != null,
                         sub = optionSelected,
+                        selected = settings.albums != null,
                         onClick = { chooseSelected() },
                     )
                 }

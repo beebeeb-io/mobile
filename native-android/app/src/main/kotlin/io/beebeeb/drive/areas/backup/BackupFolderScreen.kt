@@ -115,8 +115,8 @@ fun BackupFolderScreen(
     val lockedWords = stringResource(R.string.kit_locked)
     val noFiles = stringResource(R.string.backup_no_files_title)
     val emptyText = stringResource(R.string.backup_empty_text)
-    val offlineWords = stringResource(R.string.backup_offline)
-    val removeOfflineWords = stringResource(R.string.backup_remove_offline)
+    val offlineWords = stringResource(R.string.actions_offline)
+    val removeOfflineWords = stringResource(R.string.actions_remove_offline)
     val deleteTitle = stringResource(R.string.backup_delete_title)
     val deleteButton = stringResource(R.string.backup_delete_button)
 
@@ -256,18 +256,38 @@ fun BackupFolderScreen(
                 ASelBar(
                     count = selected.size,
                     onClose = { selected = emptySet() },
-                    actions = listOf(
-                        ABarAction(
-                            icon = AkIcon.DownloadCircle,
-                            label = if (items.filter { it.id in selected }.all { it.offline is OfflineState.Ready }) removeOfflineWords else offlineWords,
-                            onClick = { toggleOffline(items.filter { it.id in selected }) },
-                        ),
-                        ABarAction(
-                            icon = AkIcon.Trash,
-                            label = stringResource(R.string.backup_trash),
-                            onClick = { trashSelected() },
-                        ),
-                    ),
+                    actions = buildList {
+                        if (mail) {
+                            add(
+                                ABarAction(
+                                    icon = AkIcon.Share,
+                                    label = stringResource(R.string.actions_share),
+                                    enabled = items.count { it.id in selected } == 1,
+                                    onClick = {
+                                        val target = items.singleOrNull { it.id in selected }
+                                        if (target != null) {
+                                            selected = emptySet()
+                                            if (target.isFolder) router.toast(shareFolderWords) else router.present(Route.Share(target.id))
+                                        }
+                                    },
+                                ),
+                            )
+                        }
+                        add(
+                            ABarAction(
+                                icon = AkIcon.DownloadCircle,
+                                label = if (items.filter { it.id in selected }.all { it.offline is OfflineState.Ready }) removeOfflineWords else offlineWords,
+                                onClick = { toggleOffline(items.filter { it.id in selected }) },
+                            ),
+                        )
+                        add(
+                            ABarAction(
+                                icon = AkIcon.Trash,
+                                label = stringResource(R.string.backup_trash),
+                                onClick = { trashSelected() },
+                            ),
+                        )
+                    },
                     menu = listOf(
                         AMenuItem(
                             label = stringResource(R.string.backup_select_all),
@@ -277,7 +297,17 @@ fun BackupFolderScreen(
                     ),
                 )
             } else {
-                ABar(title = stack.last().name, onBack = back)
+                ABar(
+                    title = stack.last().name,
+                    onBack = back,
+                    actions = listOf(
+                        ABarAction(
+                            icon = AkIcon.Search,
+                            label = stringResource(R.string.files_search),
+                            onClick = { router.push(Route.Search) },
+                        ),
+                    ),
+                )
             }
         },
         scroll = null,
@@ -357,8 +387,8 @@ fun BackupFolderScreen(
                             managedBy = if (mail) "mail_backup" else item.managedBy,
                         )
                         val sub = joinedDot(
-                            backupDayText(item.modified),
                             if (item.isFolder) item.itemCount?.let { itemsCount(it) } else formatSize(item.size),
+                            backupDayText(item.modified),
                         )
                         FileRow(
                             item = shown,
@@ -437,6 +467,14 @@ fun BackupFolderScreen(
                 label = if (item.offline is OfflineState.Ready) removeOfflineWords else offlineWords,
                 icon = AkIcon.DownloadCircle,
                 onClick = { toggleOffline(listOf(item)) },
+            )
+            BackupSheetAction(
+                label = stringResource(R.string.actions_details),
+                icon = AkIcon.Info,
+                onClick = {
+                    sheet = null
+                    router.present(Route.Details(item.id))
+                },
             )
             BackupSheetAction(
                 label = stringResource(R.string.actions_rename),
