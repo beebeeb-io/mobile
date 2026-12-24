@@ -57,7 +57,10 @@ sealed interface Route {
     /** The Two versions card for one chosen `SyncProblem.id`. */
     @Serializable data class Conflict(val id: String) : Route
 
-    @Serializable data class Share(val id: FileID) : Route
+    /** Sharing one file or folder, or one link for several files. */
+    @Serializable data class Share(val ids: List<FileID>) : Route {
+        constructor(id: FileID) : this(listOf(id))
+    }
 
     @Serializable data object SharedTab : Route
 
@@ -104,6 +107,9 @@ sealed interface Route {
     @Serializable data object FirstRun : Route
 
     @Serializable data object Paywall : Route
+
+    /** "Your trial has ended" (DA-D06). */
+    @Serializable data object PlanEnded : Route
 
     @Serializable data object Entry : Route
 

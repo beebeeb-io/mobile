@@ -24,7 +24,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
-import io.beebeeb.account.AccountClient
 import io.beebeeb.account.AccountPage
 import io.beebeeb.account.backend.PlanState
 import io.beebeeb.drive.R
@@ -97,10 +96,29 @@ fun Router.openPlans() {
  * uploading opens the plan page.
  */
 fun Router.openPlanStopped(state: PlanState?) {
-    if (state != null && state.ended && state.source == PlanState.Source.None && state.trialEndsAt != null) {
+    if (state.trialOver()) {
         present(Route.PlanEnded)
     } else {
         openPlans()
+    }
+}
+
+/** A trial that ran out, without a plan after it. */
+fun PlanState?.trialOver(): Boolean =
+    this != null && ended && source == PlanState.Source.None && trialEndsAt != null
+
+/** Once per start of the app (DA-D06): "Your trial has ended" stands before the files. */
+private var trialEndShown = false
+
+/** Opens "Your trial has ended" the first time in this run of the app that the plan says so. */
+@Composable
+fun TrialEndHost(router: Router) {
+    val state = rememberPlanState()
+    LaunchedEffect(state) {
+        if (state.trialOver() && !trialEndShown) {
+            trialEndShown = true
+            router.present(Route.PlanEnded)
+        }
     }
 }
 
@@ -108,12 +126,10 @@ fun Router.openPlanStopped(state: PlanState?) {
 fun planSellsHere(): Boolean =
     runCatching { DriveLive.context.account.product.planStore != null }.getOrDefault(false)
 
-/** The account's plan as the kit keeps it, or null while there is none. */
+/** The account's plan as the account package reads it, or null while it is not known. */
 @Composable
 fun rememberPlanState(): PlanState? {
-    val account: AccountClient? = remember { runCatching { DriveLive.context.account }.getOrNull() }
-    if (account == null) return null
-    val state by account.planState.collectAsState()
+    val state by DriveLive.accountPlan.collectAsState()
     return state
 }
 
@@ -124,7 +140,8 @@ fun rememberPlanState(): PlanState? {
  */
 fun showsSeePlans(state: PlanState?, sells: Boolean = planSellsHere(), now: Instant = Instant.now()): Boolean {
     if (!sells || state == null || state.locked) return false
-    val trial = state.source == PlanState.Source.None && state.trialEndsAt != null && (state.trialEndsAt.isAfter(now) || state.ended)
+    val trialEnd = state.trialEndsAt
+    val trial = state.source == PlanState.Source.None && trialEnd != null && (trialEnd.isAfter(now) || state.ended)
     val ours = state.source == PlanState.Source.GooglePlay && soldByDrive(state) && state.plan.lowercase() in setOf("starter", "basic")
     return trial || ours
 }
@@ -209,9 +226,9 @@ private fun StorageCard(state: PlanState, sells: Boolean) {
     val line = when {
         deleteAt != null && over -> stringResource(
             if (sells) R.string.plan_ended_delete_with_plan else R.string.plan_ended_delete_free,
-            formatSize(free), dayText(deleteAt),
+            formatSize(free), deleteAt.dayText(),
         )
-        deleteAt != null -> stringResource(R.string.plan_ended_delete_plain, dayText(deleteAt))
+        deleteAt != null -> stringResource(R.string.plan_ended_delete_plain, deleteAt.dayText())
         over -> stringResource(R.string.plan_ended_over, formatSize(used), formatSize(free))
         else -> stringResource(R.string.plan_ended_used, formatSize(used), formatSize(free))
     }
@@ -360,8 +377,8 @@ fun FullStorageSheetHost(services: Services, router: Router) {
         }
     }
     if (open) {
-        val used = state?.usedBytes ?: plan?.used ?: 0L
-        val limit = state?.storageBytes ?: plan?.limit ?: 0L
+        val used = plan?.used ?: state?.usedBytes ?: 0L
+        val limit = plan?.limit ?: state?.storageBytes ?: 0L
         FullStorageSheet(
             state = state,
             sells = planSellsHere(),

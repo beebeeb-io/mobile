@@ -91,7 +91,6 @@ private fun ShareSheetBody(
     val key = all.map { it.id }
 
     var role by remember(key) { mutableStateOf(FolderRole.View) }
-    var canDownload by remember(key) { mutableStateOf(false) }
     var expiryHours by remember(key) { mutableStateOf<Int?>(720) }
     var maxBytes by remember(key) { mutableStateOf<Long?>(null) }
     var label by remember(key) { mutableStateOf("") }
@@ -126,7 +125,6 @@ private fun ShareSheetBody(
                     LinkOptions(
                         expiresInHours = expiryHours,
                         passphrase = password,
-                        canDownload = canDownload,
                     )
                 } else {
                     LinkOptions(
@@ -135,7 +133,6 @@ private fun ShareSheetBody(
                         role = if (item.isFolder) role else null,
                         label = if (item.isFolder) label.trim().takeIf { it.isNotEmpty() } else null,
                         maxBytes = if (item.isFolder && role != FolderRole.View) maxBytes else null,
-                        canDownload = if (item.isFolder) true else canDownload,
                     )
                 }
                 val link = if (many) {
@@ -291,11 +288,12 @@ private fun ShareSheetBody(
                     sub = if (item.isFolder && !many) {
                         role.title()
                     } else {
-                        stringResource(if (canDownload) R.string.share_can_download else R.string.share_can_view)
+                        // The server has no link to a file that can only be viewed, so there is nothing to choose.
+                        stringResource(R.string.share_can_download)
                     },
                     sub2 = if (item.isFolder && !many) roleSub(role) else null,
                     enabled = rowsOn,
-                    onClick = { dialog = ShareDialog.Who },
+                    onClick = if (item.isFolder && !many) ({ dialog = ShareDialog.Who }) else null,
                 )
             }
             if (!many && item.isFolder && role != FolderRole.View) {
@@ -339,18 +337,11 @@ private fun ShareSheetBody(
 
     when (dialog) {
         ShareDialog.Who -> {
-            val options = if (item.isFolder && !many) {
-                listOf(
-                    Choice(stringResource(R.string.share_can_view), null, role == FolderRole.View) { role = FolderRole.View },
-                    Choice(stringResource(R.string.share_can_add), stringResource(R.string.share_add_sub), role == FolderRole.Add) { role = FolderRole.Add },
-                    Choice(stringResource(R.string.share_can_edit), stringResource(R.string.share_edit_sub), role == FolderRole.Edit) { role = FolderRole.Edit },
-                )
-            } else {
-                listOf(
-                    Choice(stringResource(R.string.share_can_view), null, !canDownload) { canDownload = false },
-                    Choice(stringResource(R.string.share_can_download), null, canDownload) { canDownload = true },
-                )
-            }
+            val options = listOf(
+                Choice(stringResource(R.string.share_can_view), null, role == FolderRole.View) { role = FolderRole.View },
+                Choice(stringResource(R.string.share_can_add), stringResource(R.string.share_add_sub), role == FolderRole.Add) { role = FolderRole.Add },
+                Choice(stringResource(R.string.share_can_edit), stringResource(R.string.share_edit_sub), role == FolderRole.Edit) { role = FolderRole.Edit },
+            )
             RadioDialog(
                 title = stringResource(R.string.share_anyone_with_link),
                 onDismiss = { dialog = null },

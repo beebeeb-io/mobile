@@ -109,7 +109,7 @@ internal class LinkBundler(private val c: io.beebeeb.drive.live.LiveContext, pri
             }
             throw CancellationException("cancelled")
         }
-        links.marksChanged(unique.first())
+        links.marksChanged()
         val now = Instant.now()
         return ShareLink(
             id = created.shareId,

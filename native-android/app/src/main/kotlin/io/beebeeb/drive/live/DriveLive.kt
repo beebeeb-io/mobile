@@ -4,6 +4,7 @@ import android.app.Application
 import io.beebeeb.account.AccountClient
 import io.beebeeb.account.AccountState
 import io.beebeeb.account.SignedOutNotice
+import io.beebeeb.account.backend.PlanState
 import io.beebeeb.drive.areas.audio.AudioPlayer
 import io.beebeeb.drive.core.PlanInfo
 import io.beebeeb.drive.core.Services
@@ -39,6 +40,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  */
 object DriveLive {
     private val planState = MutableStateFlow<PlanInfo?>(null)
+    private val accountPlanState = MutableStateFlow<PlanState?>(null)
     private val planActions = CopyOnWriteArrayList<suspend () -> Unit>()
 
     @Volatile
@@ -67,6 +69,9 @@ object DriveLive {
     /** The account's storage plan, null until it is read. */
     val plan: StateFlow<PlanInfo?> = planState.asStateFlow()
 
+    /** The plan as the account package reads it (trial, where it was bought, what is deleted when); null until it is read. */
+    val accountPlan: StateFlow<PlanState?> = accountPlanState.asStateFlow()
+
     /** Makes the live layer once, in `Application.onCreate`, and follows the account state from there. */
     fun start(app: Application, account: AccountClient, scope: CoroutineScope, onLeftBehind: (List<String>) -> Unit = {}) {
         if (started) return
@@ -74,17 +79,18 @@ object DriveLive {
         val c = LiveContext.get(app, account, scope)
         liveContext = c
         c.onClose {
-            planState.value = null
+            forgetPlan()
             withContext(Dispatchers.Main) { AudioPlayer.stop() }
         }
         c.onRevoked {
-            planState.value = null
+            forgetPlan()
             withContext(Dispatchers.Main) { AudioPlayer.stop() }
         }
         ProviderHub.follow(app, c)
         appScope = scope
         val livePlan = LivePlan(c)
         onRefreshPlan { livePlan.refresh() }
+        onRefreshPlan { livePlan.refreshAccountPlan() }
         val files = LiveFiles(c)
         val preview = LivePreview(c)
         preview.offlineKept = { id -> files.offlineKept(id) }
@@ -104,7 +110,8 @@ object DriveLive {
             planChanged()
             ProviderWrites.restore(c)
         }
-        c.onFilesChanged { planChanged() }
+        // Only how much is used changes with the files; the plan itself is read at opening and after the plan page.
+        c.onFilesChanged { scope.launch { runCatching { livePlan.refresh() } } }
         scope.launch {
             var current: String? = null
             account.state.buffer(Channel.UNLIMITED).collect { state ->
@@ -126,7 +133,7 @@ object DriveLive {
                             state.notice == SignedOutNotice.KeysGone
                         val server = if (state.notice == null) serverLeft else emptyList()
                         serverLeft = emptyList()
-                        planState.value = null
+                        forgetPlan()
                         try {
                             if (keep) {
                                 c.close()
@@ -154,7 +161,7 @@ object DriveLive {
 
     /** Runs what belongs to a device somebody signed out, then takes the session out of core. */
     suspend fun revoked(userId: String) {
-        planState.value = null
+        forgetPlan()
         // Not made yet: the account package hears that nothing was removed, and asks again.
         (liveContext ?: error("DriveLive.start was not called")).revoked(userId)
     }
@@ -184,5 +191,15 @@ object DriveLive {
     /** Puts the plan that was read; null when it is not known. */
     fun setPlan(info: PlanInfo?) {
         planState.value = info
+    }
+
+    /** Puts the account package's plan that was read. */
+    internal fun setAccountPlan(plan: PlanState?) {
+        accountPlanState.value = plan
+    }
+
+    private fun forgetPlan() {
+        planState.value = null
+        accountPlanState.value = null
     }
 }

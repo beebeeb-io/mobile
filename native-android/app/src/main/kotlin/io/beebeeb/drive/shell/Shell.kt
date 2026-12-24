@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavGraphBuilder
 import io.beebeeb.drive.R
+import io.beebeeb.drive.account.TrialEndHost
 import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
@@ -87,6 +88,7 @@ fun DriveShell(
                         }
                     } else {
                         DriveTabs(services, router, Modifier.fillMaxSize(), extraRoutes)
+                        TrialEndHost(router)
                     }
                 }
                 // Always around the content: it covers the window while the app is away and keeps the pages' state through a lock.

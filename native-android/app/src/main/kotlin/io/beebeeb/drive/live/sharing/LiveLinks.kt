@@ -135,7 +135,7 @@ class LiveLinks(private val c: LiveContext) {
             id = id, name = file.name, isFolder = file.isFolder, size = file.sizeBytes.toLong(),
             kind = if (file.isFolder) FileKind.Folder else KindOf.of(file.name, file.mimeType), shared = true,
         )
-        marksChanged(id)
+        marksChanged()
         // A folder link without shared folders is a bundle of files: it is not revoked or changed as a folder link.
         val bundle = file.isFolder && !shared
         val now = Instant.now()
@@ -170,7 +170,7 @@ class LiveLinks(private val c: LiveContext) {
         val id = link.id
         val folder = link.item?.isFolder == true
         c.shares { shares -> if (folder) shares.revokeFolderLink(id) else shares.revokeLink(id) }
-        link.item?.id?.let { marksChanged(it) }
+        marksChanged()
     }
 
     /**
@@ -193,6 +193,12 @@ class LiveLinks(private val c: LiveContext) {
     }
 
     suspend fun folderSharing(): Boolean = c.sharedFolders()
+
+    /** The share mark in the file lists, fetched without holding up the screen that made the change. */
+    internal fun marksChanged() {
+        core.announce()
+        c.filesChanged()
+    }
 
     // Keys
 

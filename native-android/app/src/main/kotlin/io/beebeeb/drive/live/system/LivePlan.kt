@@ -14,6 +14,13 @@ internal class LivePlan(private val c: LiveContext) {
     private suspend fun read(path: String) =
         c.send(AuthHttpRequest(method = "GET", path = path, bodyJson = null, needsSession = true, confirmToken = null))
 
+    /** The trial, where the plan was bought and what is deleted when, as the account package reads them. */
+    suspend fun refreshAccountPlan() {
+        val user = c.userId ?: return
+        val plan = c.account.plan()
+        if (c.userId == user) DriveLive.setAccountPlan(plan)
+    }
+
     suspend fun refresh() {
         val user = c.userId ?: return
         val document = read("/api/v1/onboarding")

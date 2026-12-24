@@ -6,6 +6,7 @@ import android.graphics.RectF
 import android.graphics.pdf.LoadParams
 import android.graphics.pdf.PdfRenderer
 import android.graphics.pdf.PdfRendererPreV
+import android.graphics.pdf.RenderParams
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.ext.SdkExtensions
@@ -169,7 +170,7 @@ private class PreVPage(private val page: PdfRendererPreV.Page) : PdfPageReader {
     override val width: Int get() = page.width
     override val height: Int get() = page.height
     override fun render(bitmap: Bitmap, matrix: Matrix) {
-        page.render(bitmap, null, matrix, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        page.render(bitmap, null, matrix, RenderParams.Builder(RenderParams.RENDER_MODE_FOR_DISPLAY).build())
     }
     override fun text(): String? = PlatformPdf.words(page)
     override fun links(): List<PdfLink> = PlatformPdf.webLinks(page)
