@@ -5,9 +5,12 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.provider.Settings
 import java.io.File
+import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.SyncDevice
 import io.beebeeb.drive.live.photos.PreviewJob
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import uniffi.beebeeb_uniffi.BackupDeviceFolderCandidate
 import uniffi.beebeeb_uniffi.BackupDeviceFolderChoice
 import uniffi.beebeeb_uniffi.BackupDeviceSelf
@@ -24,6 +27,35 @@ import uniffi.beebeeb_uniffi.backupRootName
 internal object BackupFolder {
     private const val CAMERA_ROLL = "Camera Roll"
     private const val MAX_PAGES = 200
+
+    /** The Backups root: only the server can flag it, and core refuses a backup outside a flagged one. */
+    internal suspend fun root(c: LiveContext, plan: BackupRootPlan): String = when (plan) {
+        is BackupRootPlan.Use -> plan.id
+        is BackupRootPlan.Claim -> putRoot(c, JSONObject().put("folder_id", plan.id))
+        else -> {
+            val (id, name) = sealName(c, backupRootName())
+            putRoot(c, JSONObject().put("folder_id", id).put("name_encrypted", name))
+        }
+    }
+
+    private suspend fun putRoot(c: LiveContext, body: JSONObject): String =
+        c.http.json("PUT", "/api/v1/backups/root", body).getString("id")
+
+    /** A folder inside Backups. Core's own createFolder is for a person and refuses there. */
+    internal suspend fun make(c: LiveContext, name: String, parentId: String): String {
+        val (id, sealedName) = sealName(c, name)
+        val body = JSONObject().put("folder_id", id).put("name_encrypted", sealedName).put("parent_id", parentId)
+        return c.http.json("POST", "/api/v1/files/folder", body).getString("id")
+    }
+
+    private suspend fun sealName(c: LiveContext, name: String): Pair<String, String> = withContext(c.io) {
+        val key = c.account.session()?.masterKey ?: throw DriveError(DriveError.Kind.Locked, "Unlock Beebeeb first.", "locked")
+        try {
+            key.newOwnerItemId().use { it.idText() to it.encryptName(name, null, 0.toUByte()) }
+        } finally {
+            key.close()
+        }
+    }
 
     fun deviceName(app: Context): String {
         val global = runCatching { Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull()
@@ -44,11 +76,7 @@ internal object BackupFolder {
                 systemRole = f.systemRole,
             )
         }
-        val rootId = when (val plan = c.core { backupResolveRoot(candidates) }) {
-            is BackupRootPlan.Use -> plan.id
-            is BackupRootPlan.Claim -> plan.id
-            else -> c.core { files.createFolder(backupRootName(), null) }.id
-        }
+        val rootId = root(c, c.core { backupResolveRoot(candidates) })
         val deviceId = SyncDevice.id(c)
         val deviceName = deviceName(c.app)
         val rootChildren = listFolders(c, files, rootId)
@@ -60,15 +88,15 @@ internal object BackupFolder {
             deviceFolderId = when (choice) {
                 is BackupDeviceFolderChoice.Existing -> choice.folderId
                 is BackupDeviceFolderChoice.AdoptLegacy -> choice.folderId
-                is BackupDeviceFolderChoice.Create -> c.core { files.createFolder(choice.name, rootId) }.id
+                is BackupDeviceFolderChoice.Create -> make(c, choice.name, rootId)
             }
         }
         val rollChildren = listFolders(c, files, deviceFolderId)
-        val roll = rollChildren.firstOrNull { it.name.equals(CAMERA_ROLL, ignoreCase = true) }
-            ?: c.core { files.createFolder(CAMERA_ROLL, deviceFolderId) }
-        PreviewJob.ownDeviceFolder = roll.id
-        p.edit().putString("device_folder_$userId", deviceFolderId).putString("roll_folder_$userId", roll.id).apply()
-        return roll.id
+        val rollId = rollChildren.firstOrNull { it.name.equals(CAMERA_ROLL, ignoreCase = true) }?.id
+            ?: make(c, CAMERA_ROLL, requireNotNull(deviceFolderId))
+        PreviewJob.ownDeviceFolder = rollId
+        p.edit().putString("device_folder_$userId", deviceFolderId).putString("roll_folder_$userId", rollId).apply()
+        return rollId
     }
 
     /** Core's settings for this device: its folder, Wi-Fi only, the canonical device id and when setup happened. */

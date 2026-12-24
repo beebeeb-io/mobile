@@ -187,11 +187,6 @@ object WidgetSync {
             BackupNotification.setPaused(app, false)
             paused = false
         }
-        // The worker takes a moment to stop after Pause; if the app started a backup again after that, the pause is over.
-        if (paused && busy && System.currentTimeMillis() - BackupNotification.pausedAt(app) > 8000L) {
-            BackupNotification.setPaused(app, false)
-            paused = false
-        }
         val needsOpen = reconcileNeedsOpen(app, status, settings, paused)
         var snap = buildSnapshot(plan, status, settings, paused, needsOpen, WidgetStore.read(app), WidgetStore.lastBackupMs(app))
         if (snap.state == BackupState.BackedUp && last?.state != BackupState.BackedUp) {

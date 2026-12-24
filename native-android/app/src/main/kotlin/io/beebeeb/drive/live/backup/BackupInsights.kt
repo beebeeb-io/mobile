@@ -63,10 +63,9 @@ internal object BackupInsightsStore {
                 }
             }
             var last: Long? = null
-            db.rawQuery(
-                "SELECT MAX(COALESCE(modified_ms, CAST(created_at AS INTEGER))) FROM backup_assets WHERE status = 'uploaded'",
-                null,
-            ).use { c -> if (c.moveToFirst() && !c.isNull(0)) last = c.getLong(0) }
+            if (uploaded > 0) db.rawQuery("SELECT last_pass_at_ms FROM backup_pass_state WHERE id = 1", null).use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) last = c.getLong(0)
+            }
             return Counts(uploaded, queued, failed, missing, total, last)
         } catch (_: RuntimeException) {
             return Counts()
@@ -105,7 +104,7 @@ internal object BackupInsightsStore {
                 val zone = ZoneId.systemDefault()
                 val days = HashMap<LocalDate, Pair<Int, Long>>()
                 db.rawQuery(
-                    "SELECT COALESCE(modified_ms, CAST(created_at AS INTEGER), 0), COALESCE(size_bytes, 0) FROM backup_assets WHERE status = 'uploaded'",
+                    "SELECT uploaded_at, COALESCE(size_bytes, 0) FROM backup_assets WHERE uploaded_at IS NOT NULL AND status IN ('uploaded', 'local_missing')",
                     null,
                 ).use { cur ->
                     while (cur.moveToNext()) {
@@ -226,7 +225,9 @@ internal object MediaLibrary {
 
     fun videosAllowed(app: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return granted(app, Manifest.permission.READ_MEDIA_VIDEO)
+            return granted(app, Manifest.permission.READ_MEDIA_VIDEO) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    granted(app, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
         }
         return hasAccess(app)
     }
@@ -251,13 +252,14 @@ internal object MediaLibrary {
     fun names(app: Context, ids: List<String>): Map<String, String> {
         if (ids.isEmpty()) return emptyMap()
         val out = HashMap<String, String>()
-        val numeric = ids.filter { it.toLongOrNull() != null }
-        val others = ids.filter { it.toLongOrNull() == null }
-        if (numeric.isNotEmpty() && hasAccess(app)) {
-            val sel = MediaStore.MediaColumns._ID + " IN (" + numeric.joinToString(",") { "?" } + ")"
-            queryNames(app, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, sel, numeric.toTypedArray(), out)
+        val numbers = ids.mapNotNull { id -> MediaSource.mediaIdOf(app, id)?.let { it to id } }.toMap()
+        val others = ids.filter { it.startsWith("content://") }
+        if (numbers.isNotEmpty() && hasAccess(app)) {
+            val sel = MediaStore.MediaColumns._ID + " IN (" + numbers.keys.joinToString(",") { "?" } + ")"
+            val args = numbers.keys.map { it.toString() }.toTypedArray()
+            queryNames(app, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, sel, args, out, numbers)
             if (videosAllowed(app)) {
-                queryNames(app, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, sel, numeric.toTypedArray(), out)
+                queryNames(app, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, sel, args, out, numbers)
             }
         }
         for (raw in others) {
@@ -288,13 +290,21 @@ internal object MediaLibrary {
         }
     }
 
-    private fun queryNames(app: Context, uri: Uri, selection: String, args: Array<String>, out: HashMap<String, String>) {
+    private fun queryNames(
+        app: Context,
+        uri: Uri,
+        selection: String,
+        args: Array<String>,
+        out: HashMap<String, String>,
+        numbers: Map<Long, String>,
+    ) {
         val proj = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
         runCatching {
             app.contentResolver.query(uri, proj, selection, args, null)?.use { c ->
                 while (c.moveToNext()) {
-                    val id = if (c.isNull(0)) null else c.getLong(0).toString()
+                    val number = if (c.isNull(0)) null else c.getLong(0)
                     val name = if (c.isNull(1)) null else c.getString(1)
+                    val id = number?.let { numbers[it] }
                     if (id != null && !name.isNullOrBlank()) out[id] = name
                 }
             }

@@ -74,6 +74,9 @@ interface BackupService {
     /** Replaces a contacts or calendar backup that was refused (`Category.fix` `.Anyway`), with the network it is allowed. */
     suspend fun replaceRefused(category: BackupStatus.Kind)
 
+    /** After core stopped the backup: find or make the folder again and start again. */
+    suspend fun backUpAgain()
+
     suspend fun insights(): BackupInsights
 
     suspend fun retryFailed()

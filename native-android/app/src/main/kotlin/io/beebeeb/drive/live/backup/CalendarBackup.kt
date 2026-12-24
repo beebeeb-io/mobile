@@ -110,7 +110,7 @@ object CalendarBackup {
         if (!CategoryBackup.granted(c, Manifest.permission.READ_CALENDAR)) { ledger.recordFailure("permission_denied"); return false }
         if (!CategoryBackup.canSend(c, p.getBoolean(WIFI, true) && !ignoreWifi) { waitingForWifi = it }) return false
         if (c.userId != uid) return false
-        val now = Instant.now().atZone(ZoneOffset.UTC)
+        val now = Instant.now().atZone(ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.DAYS)
         val from = now.minusYears(YEARS_BACK).toInstant().toEpochMilli()
         val to = now.plusYears(YEARS_AHEAD).toInstant().toEpochMilli()
         val calendars = try { listCalendars(c.app) } catch (e: CancellationException) { throw e } catch (_: Throwable) {
@@ -155,6 +155,11 @@ object CalendarBackup {
             val fileName = "Calendar--" + CategoryBackup.sha256Hex(calId) + ".ics"
             val localCount = ledger.itemCount(itemKey) ?: 0
             val existing = existingByName[fileName]
+            val data = buildICal(cal.name.ifBlank { "Calendar" }, events, calId).toByteArray(Charsets.UTF_8)
+            if (!force && localCount <= 0 && existing != null && data.size * 2L < existing.sizeBytes.toLong()) {
+                refusedCode = "incomplete_export"
+                continue
+            }
             when (val gate = CategoryBackup.gate(events.size, localCount, existing != null, force)) {
                 is CategoryGate.Refuse -> {
                     if (gate.stored != null) ledger.setItemCount(itemKey, gate.stored)
@@ -168,11 +173,10 @@ object CalendarBackup {
                     baselineTotal += gate.stored ?: localCount.takeIf { it > 0 } ?: events.size
                 }
             }
-            val data = buildICal(cal.name.ifBlank { "Calendar" }, events, calId).toByteArray(Charsets.UTF_8)
             if (!verifyICal(data, events.size)) { if (failureCode == null) failureCode = "verify_failed"; continue }
             val stateKey = "v1." + itemKey
             val digest = CategoryBackup.sha256Hex(data)
-            if (ledger.digest(stateKey) == digest) { ledger.setItemCount(itemKey, events.size); continue }
+            if (existing != null && ledger.digest(stateKey) == digest) { ledger.setItemCount(itemKey, events.size); continue }
             if (CategoryBackup.upload(c, folder, fileName, MIME, existing, data)) {
                 uploadedAny = true
                 ledger.putDigest(stateKey, digest)
@@ -197,7 +201,9 @@ object CalendarBackup {
             CalendarContract.Calendars.ACCOUNT_NAME, CalendarContract.Calendars.ACCOUNT_TYPE,
         )
         val out = ArrayList<Cal>()
-        app.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+        val answer = app.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, projection, null, null, null)
+            ?: throw IllegalStateException("no answer from the calendar")
+        answer.use { cursor ->
             while (cursor.moveToNext()) {
                 out += Cal(cursor.getLong(0), cursor.getString(1) ?: "", cursor.getString(2) ?: "", cursor.getString(3) ?: "")
             }
@@ -206,20 +212,20 @@ object CalendarBackup {
     }
 
     private fun eventsOf(app: Context, calendarId: Long, from: Long, to: Long): List<Ev> {
+        // Every occurrence on its own, so a repeating event is complete.
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().appendPath(from.toString()).appendPath(to.toString()).build()
         val projection = arrayOf(
-            CalendarContract.Events._ID, CalendarContract.Events.TITLE,
-            CalendarContract.Events.DTSTART, CalendarContract.Events.DTEND,
-            CalendarContract.Events.ALL_DAY, CalendarContract.Events.DESCRIPTION,
-            CalendarContract.Events.EVENT_LOCATION,
+            CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE,
+            CalendarContract.Instances.BEGIN, CalendarContract.Instances.END,
+            CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.DESCRIPTION,
+            CalendarContract.Instances.EVENT_LOCATION,
         )
-        val selection = CalendarContract.Events.CALENDAR_ID + " = ? AND " +
-            CalendarContract.Events.DTSTART + " >= ? AND " +
-            CalendarContract.Events.DTSTART + " <= ? AND " +
-            CalendarContract.Events.DELETED + " = 0"
-        val args = arrayOf(calendarId.toString(), from.toString(), to.toString())
-        val order = CalendarContract.Events.DTSTART + " ASC, " + CalendarContract.Events._ID + " ASC"
+        val order = CalendarContract.Instances.BEGIN + " ASC, " + CalendarContract.Instances.EVENT_ID + " ASC"
         val out = ArrayList<Ev>()
-        app.contentResolver.query(CalendarContract.Events.CONTENT_URI, projection, selection, args, order)?.use { cursor ->
+        val answer = app.contentResolver.query(
+            uri, projection, CalendarContract.Instances.CALENDAR_ID + " = ?", arrayOf(calendarId.toString()), order,
+        ) ?: throw IllegalStateException("no answer from the calendar")
+        answer.use { cursor ->
             while (cursor.moveToNext()) {
                 out += Ev(
                     id = cursor.getLong(0), title = cursor.getString(1) ?: "",
@@ -239,7 +245,7 @@ object CalendarBackup {
         line("X-WR-CALNAME:" + escapeText(name))
         for (e in events) {
             line("BEGIN:VEVENT")
-            line("UID:" + CategoryBackup.sha256Hex(calId + "\u0000" + e.id) + "@beebeeb")
+            line("UID:" + CategoryBackup.sha256Hex(calId + "\u0000" + e.id + "\u0000" + e.start) + "@beebeeb")
             line("DTSTAMP:" + utcDateTime.format(Instant.ofEpochMilli(e.start)))
             if (e.allDay) {
                 line("DTSTART;VALUE=DATE:" + utcDate.format(Instant.ofEpochMilli(e.start)))

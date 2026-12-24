@@ -122,7 +122,7 @@ internal object CategoryBackup {
             "incomplete_export" -> base.copy(
                 problem = if (contacts) "Contacts look incomplete on this phone; the last good backup was kept"
                 else "Your calendars look incomplete on this phone; the last good backup was kept",
-                fix = if (ledger.verifiedCount != null && ledger.refusedCount != null) BackupStatus.Fix.Anyway else retry,
+                fix = if ((ledger.refusedCount ?: 0) > 0) BackupStatus.Fix.Anyway else retry,
             )
             "nothing_to_back_up" -> base.copy(problem = if (contacts) "No contacts to back up yet" else "No calendar events to back up yet", nothing = true)
             "baseline_unavailable" -> base.copy(problem = BASELINE, fix = retry)
@@ -149,11 +149,7 @@ internal object CategoryBackup {
         val files = c.core { c.client.files() }
         val top = children(c, files, null).filter { it.isFolder }
         val candidates = top.map { BackupRootCandidate(it.id, it.name, it.isTrashed, it.createdAtMs ?: 0L, it.systemRole) }
-        val rootId = when (val plan = c.core { backupResolveRoot(candidates) }) {
-            is BackupRootPlan.Use -> plan.id
-            is BackupRootPlan.Claim -> plan.id
-            else -> c.core { files.createFolder(backupRootName(), null) }.id
-        }
+        val rootId = BackupFolder.root(c, c.core { backupResolveRoot(candidates) })
         val deviceId = SyncDevice.id(c)
         val deviceName = BackupFolder.deviceName(c.app)
         val rootChildren = children(c, files, rootId).filter { it.isFolder }
@@ -164,13 +160,13 @@ internal object CategoryBackup {
             deviceFolder = when (choice) {
                 is BackupDeviceFolderChoice.Existing -> choice.folderId
                 is BackupDeviceFolderChoice.AdoptLegacy -> choice.folderId
-                is BackupDeviceFolderChoice.Create -> c.core { files.createFolder(choice.name, rootId) }.id
+                is BackupDeviceFolderChoice.Create -> BackupFolder.make(c, choice.name, rootId)
             }
         }
-        val found = children(c, files, deviceFolder).firstOrNull { it.isFolder && it.name == category }
-            ?: c.core { files.createFolder(category, deviceFolder) }
-        ledger.setParentFolder(found.id)
-        return found.id
+        val found = children(c, files, deviceFolder).firstOrNull { it.isFolder && it.name == category }?.id
+            ?: BackupFolder.make(c, category, requireNotNull(deviceFolder))
+        ledger.setParentFolder(found)
+        return found
     }
 
     suspend fun children(c: LiveContext, files: FileServiceHandle, parentId: String?): List<FileData> {
@@ -260,6 +256,7 @@ object ContactsBackup {
     private const val STATE = "contacts.v1"
     private const val GROUP = "contacts"
     private const val DUE_MS = 5 * 60 * 1000L
+    private const val MAX_EXPORT = 64L * 1024 * 1024
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     private val running = AtomicBoolean(false)
@@ -322,16 +319,20 @@ object ContactsBackup {
         if (denied()) { ledger.recordFailure("permission_denied"); return false }
         if (!CategoryBackup.canSend(c, p.getBoolean(WIFI, true) && !ignoreWifi) { waitingForWifi = it }) return false
         if (c.userId != uid) return false
-        val data = try {
-            c.app.contentResolver.openInputStream(ContactsContract.Contacts.CONTENT_VCARD_URI)?.use { CategoryBackup.readLimited(it) }
-        } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        if (data == null) { ledger.recordFailure(if (denied()) "permission_denied" else "export_failed"); return false }
+        val export = try { exportAll(c) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        if (export == null) { ledger.recordFailure(if (denied()) "permission_denied" else "export_failed"); return false }
+        val (data, asked) = export
         val count = countVCards(data)
-        if (!verifyVCards(data, count)) { ledger.recordFailure("verify_failed"); return false }
+        if (count < asked || !verifyVCards(data, count)) { ledger.recordFailure("verify_failed"); return false }
         val folder = try { CategoryBackup.folder(c, ledger, FOLDER) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
         if (folder == null) { ledger.recordFailure("upload_failed"); return false }
         val existing = try { CategoryBackup.filesByName(c, folder)[FILE] } catch (e: CancellationException) { throw e } catch (_: Throwable) {
             ledger.recordFailure("upload_failed"); return false
+        }
+        // No count of our own yet: a much smaller file than the one in Drive is not a better one.
+        if (!force && (ledger.verifiedCount ?: 0) <= 0 && existing != null && data.size * 2L < existing.sizeBytes.toLong()) {
+            ledger.recordFailure("incomplete_export", refused = count)
+            return false
         }
         when (val gate = CategoryBackup.gate(count, ledger.verifiedCount ?: 0, existing != null, force)) {
             is CategoryGate.Refuse -> { ledger.recordFailure(gate.code, gate.refused, gate.stored); return false }
@@ -339,7 +340,8 @@ object ContactsBackup {
         }
         ledger.recordScan(count)
         val digest = CategoryBackup.sha256Hex(data)
-        if (ledger.digest(STATE) == digest) { ledger.recordSuccess(count, uploaded = false); return true }
+        // Only when the copy is still there: it can have been deleted in Drive.
+        if (existing != null && ledger.digest(STATE) == digest) { ledger.recordSuccess(count, uploaded = false); return true }
         if (c.userId != uid) return false
         if (!CategoryBackup.upload(c, folder, FILE, MIME, existing, data)) { ledger.recordFailure("upload_failed"); return false }
         ledger.putDigest(STATE, digest)
@@ -349,6 +351,25 @@ object ContactsBackup {
 
     private fun countVCards(data: ByteArray): Int =
         String(data, Charsets.UTF_8).split("\r\n", "\n").count { it.trim().equals("BEGIN:VCARD", ignoreCase = true) }
+
+    /** The whole address book as vCards, 50 contacts at a time, and how many contacts were asked for. */
+    private fun exportAll(c: LiveContext): Pair<ByteArray, Int>? {
+        val resolver = c.app.contentResolver
+        val keys = LinkedHashSet<String>()
+        val rows = resolver.query(
+            ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts.LOOKUP_KEY),
+            null, null, ContactsContract.Contacts._ID + " ASC",
+        ) ?: throw IllegalStateException("contacts gave no answer")
+        rows.use { while (it.moveToNext()) { val k = it.getString(0); if (!k.isNullOrEmpty()) keys += k } }
+        val out = ByteArrayOutputStream()
+        for (chunk in keys.toList().chunked(50)) {
+            val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_MULTI_VCARD_URI, Uri.encode(chunk.joinToString(":")))
+            val part = resolver.openInputStream(uri)?.use { CategoryBackup.readLimited(it) } ?: return null
+            if (out.size().toLong() + part.size > MAX_EXPORT) return null
+            out.write(part, 0, part.size)
+        }
+        return out.toByteArray() to keys.size
+    }
 
     private fun verifyVCards(data: ByteArray, expected: Int): Boolean {
         var begin = 0; var end = 0; var depth = 0

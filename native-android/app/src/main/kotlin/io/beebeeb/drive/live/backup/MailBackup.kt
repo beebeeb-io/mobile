@@ -6,20 +6,22 @@ import io.beebeeb.drive.core.MailBackup as MailBackupModel
 import io.beebeeb.drive.live.LiveContext
 import java.time.Instant
 import org.json.JSONObject
+import uniffi.beebeeb_uniffi.BackupRootCandidate
+import uniffi.beebeeb_uniffi.BackupRootPlan
 import uniffi.beebeeb_uniffi.FileData
 import uniffi.beebeeb_uniffi.FileServiceHandle
+import uniffi.beebeeb_uniffi.backupResolveRoot
 
 /**
- * The Mail Backup folder in the account and whether it is on. The folder is found under the top-level folders
- * (up to three levels deep) by its `managedBy` marking; turning it off keeps the folder and remembers when that
- * happened on this phone, so a newer file in the folder means the person turned it back on elsewhere.
+ * The Mail Backup folder in the account and whether it is on. The folder is found among the top-level folders and
+ * under the Backups root and its device folders by its `managedBy` marking; turning it off keeps the folder and
+ * remembers when that happened on this phone, so a newer file in the folder means the person turned it back on elsewhere.
  */
 internal object MailBackupFolders {
     private const val MANAGED_BY = "mail_backup"
     private const val PREFS = "drive_backup"
     private const val MAX_DEPTH = 6
     private const val MAX_PAGES = 200
-    private const val MAX_WALK_DEPTH = 3
 
     suspend fun of(c: LiveContext): MailBackupModel? {
         val files = c.core { c.client.files() }
@@ -42,14 +44,25 @@ internal object MailBackupFolders {
     }
 
     private suspend fun findFolder(c: LiveContext, files: FileServiceHandle): FileData? {
-        var level = listChildren(c, files, null)
-        var depth = 1
-        while (depth <= MAX_WALK_DEPTH) {
-            level.firstOrNull { it.isFolder && it.managedBy == MANAGED_BY }?.let { return it }
-            val folders = level.filter { it.isFolder }.map { it.id }
-            if (folders.isEmpty()) return null
-            level = folders.flatMap { listChildren(c, files, it) }
-            depth++
+        fun mail(list: List<FileData>) = list.firstOrNull { it.isFolder && it.managedBy == MANAGED_BY }
+        val top = listChildren(c, files, null)
+        mail(top)?.let { return it }
+        val candidates = top.filter { it.isFolder && !it.isTrashed }.map { f ->
+            BackupRootCandidate(
+                id = f.id, name = f.name, isTrashed = f.isTrashed,
+                createdAtMs = f.createdAtMs ?: 0L, systemRole = f.systemRole,
+            )
+        }
+        val root = when (val plan = c.core { backupResolveRoot(candidates) }) {
+            is BackupRootPlan.Use -> plan.id
+            is BackupRootPlan.Claim -> plan.id
+            else -> return null
+        }
+        val devices = listChildren(c, files, root)
+        mail(devices)?.let { return it }
+        for (device in devices) {
+            if (!device.isFolder || device.isTrashed) continue
+            mail(listChildren(c, files, device.id))?.let { return it }
         }
         return null
     }

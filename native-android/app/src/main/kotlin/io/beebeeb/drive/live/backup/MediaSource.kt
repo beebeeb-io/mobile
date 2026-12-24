@@ -31,6 +31,14 @@ internal class MediaSource(
     @Volatile
     var accessLost: Boolean = false
 
+    /** Photos this phone could not read; they are passed over until the app starts again. */
+    val unreadable: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The last snapshot reached the end of the list. */
+    @Volatile
+    var reachedEnd: Boolean = false
+
+    private val epoch = mediaEpoch(app)
     private val mimes = ConcurrentHashMap<String, String>()
     private val names = ConcurrentHashMap<String, String>()
 
@@ -48,7 +56,10 @@ internal class MediaSource(
         }
         val budget = limit.toInt().coerceIn(1, MAX_PAGE)
         return try {
-            if (hasMediaAccess()) snapshotMediaStore(cursor, budget) else snapshotPicked(cursor, budget)
+            val picked = albums.orEmpty().any { it.startsWith("content://") }
+            if (picked) snapshotPicked(cursor, budget)
+            else if (hasMediaAccess()) snapshotMediaStore(cursor, budget)
+            else { accessLost = true; null }
         } catch (_: SecurityException) {
             accessLost = true
             null
@@ -59,25 +70,43 @@ internal class MediaSource(
 
     override fun export(kind: AssetKindData, localIdentifier: String): String? {
         if (kind != AssetKindData.PHOTO) return null
+        var out: File? = null
         return try {
-            val (uri, name) = locate(localIdentifier) ?: return null
+            val (uri, name) = locate(localIdentifier) ?: run { unreadable += localIdentifier; return null }
             val dir = File(File(app.noBackupFilesDir, "backup"), "export").apply { mkdirs() }
             val safe = name.replace(SAFE_NAME, "_").take(80).ifBlank { "asset" }
-            val out = File(dir, "${localIdentifier.hashCode().toUInt().toString(16)}-$safe")
-            val input = openOriginal(uri) ?: return null
-            input.use { source -> out.outputStream().use { target -> source.copyTo(target, 64 * 1024) } }
-            if (out.length() == 0L) {
-                out.delete()
-                return null
-            }
-            out.absolutePath
+            val file = File(dir, exportKey(localIdentifier) + "-" + safe)
+            out = file
+            val input = openOriginal(uri) ?: return skip(localIdentifier, file)
+            input.use { source -> file.outputStream().use { target -> source.copyTo(target, 64 * 1024) } }
+            if (file.length() == 0L) return skip(localIdentifier, file)
+            file.absolutePath
         } catch (_: SecurityException) {
+            out?.delete()
             accessLost = true
             null
         } catch (_: Exception) {
+            out?.delete()
+            // A full phone is not the photo's fault.
+            if (app.noBackupFilesDir.usableSpace > MIN_FREE) unreadable += localIdentifier
             null
         }
     }
+
+    private fun skip(id: String, out: File): String? {
+        out.delete()
+        if (!id.startsWith("content://") && !hasMediaAccess()) accessLost = true else unreadable += id
+        return null
+    }
+
+    /** The copies of photos core is done with. Only files; never a call into core. */
+    fun dropExports(ids: Set<String>) {
+        val keys = ids.mapTo(HashSet()) { exportKey(it) }
+        val files = File(File(app.noBackupFilesDir, "backup"), "export").listFiles() ?: return
+        for (f in files) if (f.name.substringBefore('-') in keys) f.delete()
+    }
+
+    private fun exportKey(id: String) = "p" + id.hashCode().toUInt().toString(16)
 
     // MARK: MediaStore
 
@@ -102,7 +131,7 @@ internal class MediaSource(
             val want = (budget - out.size) + 1
             val rows = queryPage(collection, start, want)
             val take = minOf(rows.size, budget - out.size)
-            for (i in 0 until take) out += rows[i].asset
+            for (i in 0 until take) if (rows[i].asset.localIdentifier !in unreadable) out += rows[i].asset
             if (rows.size >= want) {
                 val lastId = rows[take - 1].id
                 val cursorOut = (if (isVideo) "v:" else "i:") + lastId
@@ -115,14 +144,17 @@ internal class MediaSource(
                 return AssetSnapshotData(complete = false, assets = out, nextCursor = "v:0")
             }
         }
-        return AssetSnapshotData(complete = true, assets = out, nextCursor = null)
+        reachedEnd = true
+        return AssetSnapshotData(complete = seesAll() && unreadable.isEmpty(), assets = out, nextCursor = null)
     }
 
     private fun queryPage(collection: Uri, afterId: Long, want: Int): List<Row> {
         val out = ArrayList<Row>(want)
         val selection = "${MediaStore.MediaColumns._ID} > ?"
         val order = "${MediaStore.MediaColumns._ID} ASC"
-        app.contentResolver.query(collection, projection, selection, arrayOf(afterId.toString()), order)?.use { c ->
+        val cursor = app.contentResolver.query(collection, projection, selection, arrayOf(afterId.toString()), order)
+            ?: throw IllegalStateException("media store gave no answer")
+        cursor.use { c ->
             val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
             val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
             val mimeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
@@ -134,7 +166,7 @@ internal class MediaSource(
                 val mime = c.getString(mimeCol)
                 val modifiedMs = if (c.isNull(dateCol)) null else c.getLong(dateCol) * 1000L
                 val size = if (c.isNull(sizeCol)) null else c.getLong(sizeCol).coerceAtLeast(0L).toULong()
-                val key = id.toString()
+                val key = if (epoch == 0) id.toString() else "e$epoch-$id"
                 if (mime != null) mimes[key] = mime
                 names[key] = name
                 out += Row(id, AssetData(key, name, mime, modifiedMs, size))
@@ -146,7 +178,7 @@ internal class MediaSource(
     // MARK: Picked files (photo picker selection without full library access)
 
     private fun snapshotPicked(cursor: String?, budget: Int): AssetSnapshotData? {
-        val picked = albums?.filter { it.isNotBlank() }?.sorted().orEmpty()
+        val picked = albums?.filter { it.startsWith("content://") }?.sorted().orEmpty()
         if (picked.isEmpty()) {
             accessLost = true
             return null
@@ -156,6 +188,7 @@ internal class MediaSource(
         for (u in picked) {
             if (out.size >= budget) break
             if (cursor != null && u <= cursor) continue
+            if (u in unreadable) { last = u; continue }
             val row = readPicked(Uri.parse(u)) ?: continue
             out += row
             last = u
@@ -164,7 +197,8 @@ internal class MediaSource(
         return if (more) {
             AssetSnapshotData(complete = false, assets = out, nextCursor = last)
         } else {
-            AssetSnapshotData(complete = true, assets = out, nextCursor = null)
+            reachedEnd = true
+            AssetSnapshotData(complete = unreadable.isEmpty(), assets = out, nextCursor = null)
         }
     }
 
@@ -199,7 +233,7 @@ internal class MediaSource(
             val name = names[id] ?: readPicked(uri)?.name ?: "asset"
             return uri to name
         }
-        val mediaId = id.toLongOrNull() ?: return null
+        val mediaId = mediaIdOf(app, id) ?: return null
         val video = mimes[id]?.startsWith("video/") == true
         val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val uri = ContentUris.withAppendedId(collection, mediaId)
@@ -245,13 +279,42 @@ internal class MediaSource(
     private fun readVideos(): Boolean {
         if (!videos) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return granted(android.Manifest.permission.READ_MEDIA_VIDEO)
+            return granted(android.Manifest.permission.READ_MEDIA_VIDEO) ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    granted(android.Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED))
         }
         return hasMediaAccess()
     }
 
-    private companion object {
-        const val MAX_PAGE = 1000
-        val SAFE_NAME = Regex("[^A-Za-z0-9._-]")
+    /** The whole library can be read, videos too: only then a photo that is not in the list is really gone from the phone. */
+    private fun seesAll(): Boolean = readVideos() &&
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || granted(android.Manifest.permission.READ_MEDIA_IMAGES))
+
+    internal companion object {
+        private const val MAX_PAGE = 1000
+        private val SAFE_NAME = Regex("[^A-Za-z0-9._-]")
+        private const val MEDIA_PREFS = "drive_media"   // its own file: sign-out does not clear it
+        private const val MIN_FREE = 64L shl 20
+
+        /** Goes up by one each time Android built its media list anew, because the numbers then start again. */
+        @Synchronized
+        fun mediaEpoch(app: Context): Int {
+            val p = app.getSharedPreferences(MEDIA_PREFS, Context.MODE_PRIVATE)
+            val epoch = p.getInt("epoch", 0)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return epoch
+            val now = runCatching { MediaStore.getVersion(app) }.getOrNull()?.takeIf { ':' in it }?.substringAfterLast(':') ?: return epoch
+            val before = p.getString("db", null)
+            if (before == now) return epoch
+            val next = if (before == null) epoch else epoch + 1
+            p.edit().putString("db", now).putInt("epoch", next).apply()
+            return next
+        }
+
+        /** The MediaStore number in a local id, or null for a picked file or an id from an earlier media list. */
+        fun mediaIdOf(app: Context, id: String): Long? {
+            val epoch = app.getSharedPreferences(MEDIA_PREFS, Context.MODE_PRIVATE).getInt("epoch", 0)
+            if (epoch == 0) return id.toLongOrNull()
+            return id.takeIf { it.startsWith("e$epoch-") }?.substringAfter('-')?.toLongOrNull()
+        }
     }
 }

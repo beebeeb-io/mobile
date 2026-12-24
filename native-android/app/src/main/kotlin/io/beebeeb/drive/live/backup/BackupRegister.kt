@@ -68,6 +68,31 @@ internal object BackupRegister {
         return null
     }
 
+    /** Tells the server that this phone's backup still works. */
+    suspend fun beat(c: LiveContext, p: SharedPreferences) {
+        val id = p.getString(KEY_SESSION, null)?.takeIf { it.isNotBlank() } ?: return
+        try {
+            c.http.json("POST", "/api/v1/clients/sessions/$id/heartbeat", JSONObject().put("status", "idle"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // The next pass tells it again.
+        }
+    }
+
+    /** Backup was turned off: nobody has to be warned that it stopped. */
+    suspend fun stop(c: LiveContext, p: SharedPreferences) {
+        val id = p.getString(KEY_SESSION, null)?.takeIf { it.isNotBlank() } ?: return
+        p.edit().remove(KEY_SESSION).apply()
+        try {
+            c.http.json("PATCH", "/api/v1/clients/sessions/$id", JSONObject().put("status", "stopped"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Turning it on again makes a new session.
+        }
+    }
+
     private suspend fun createSession(c: LiveContext, owner: String): String? {
         val body = JSONObject()
             .put("device_id", owner)

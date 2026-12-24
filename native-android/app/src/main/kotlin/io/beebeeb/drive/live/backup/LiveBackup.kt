@@ -77,6 +77,7 @@ class LiveBackup(private val c: LiveContext) : BackupService {
     }
 
     override suspend fun update(settings: BackupSettings) {
+        val wasOn = _settings.value.photos
         prefs.edit()
             .putBoolean(KEY_ENABLED, settings.photos)
             .putBoolean(KEY_VIDEOS, settings.videos)
@@ -89,9 +90,10 @@ class LiveBackup(private val c: LiveContext) : BackupService {
             }
             .apply()
         _settings.value = settings
-        PhotoBackup.update(settings)
+        PhotoBackup.update(settings, wasOn)
         refresh()
-        if (settings.photos && PhotoBackup.folder == null && PhotoBackup.failure != null && MediaLibrary.hasAccess(c.app)) {
+        if (settings.photos && PhotoBackup.folder == null && PhotoBackup.failure != null &&
+            (settings.albums?.any { it.startsWith("content://") } == true || MediaLibrary.hasAccess(c.app))) {
             throw DriveError(DriveError.Kind.Other, PhotoBackup.failure ?: NOT_STARTED)
         }
     }
@@ -116,7 +118,7 @@ class LiveBackup(private val c: LiveContext) : BackupService {
         val mobile = net?.onMobileData?.value == true
         if (wifiOnly && mobile && !force) throw DriveError(DriveError.Kind.Refused, WAITING_FOR_WIFI)
         if (wifiOnly && mobile && force) {
-            PhotoBackupWork.trigger(c.app, wifiOnly = false)
+            PhotoBackupWork.trigger(c.app, wifiOnly = false, now = true)
         } else {
             PhotoBackup.runNow()
         }
@@ -138,21 +140,26 @@ class LiveBackup(private val c: LiveContext) : BackupService {
         refresh()
     }
 
+    override suspend fun backUpAgain() {
+        requireAccount()
+        PhotoBackup.relocateFolder()
+        PhotoBackup.backUpAgain()
+        refresh()
+    }
+
     override suspend fun insights(): BackupInsights = withContext(Dispatchers.IO) {
         BackupInsightsStore.read(c.app, _settings.value)
     }
 
     override suspend fun retryFailed() {
         requireAccount()
-        withContext(Dispatchers.IO) { BackupInsightsStore.resetAllFailures(c.app) }
-        PhotoBackup.runNow()
+        PhotoBackup.resetFailures { BackupInsightsStore.resetAllFailures(it) }
         refresh()
     }
 
     override suspend fun retry(failureID: String) {
         requireAccount()
-        withContext(Dispatchers.IO) { BackupInsightsStore.resetFailure(c.app, failureID) }
-        PhotoBackup.runNow()
+        PhotoBackup.resetFailures { BackupInsightsStore.resetFailure(it, failureID) }
         refresh()
     }
 
@@ -203,7 +210,8 @@ class LiveBackup(private val c: LiveContext) : BackupService {
                 calendar = calendar,
             )
         }
-        if (!MediaLibrary.hasAccess(c.app)) {
+        val picked = s.albums?.count { it.startsWith("content://") } ?: 0
+        if (picked == 0 && !MediaLibrary.hasAccess(c.app)) {
             return BackupStatus(
                 phase = BackupStatus.Phase.Blocked,
                 blocked = NO_ACCESS,
@@ -241,6 +249,18 @@ class LiveBackup(private val c: LiveContext) : BackupService {
                 calendar = calendar,
             )
         }
+        if (BackupNotification.paused(c.app)) {
+            return BackupStatus(
+                phase = BackupStatus.Phase.Paused,
+                done = counts.uploaded,
+                total = counts.uploaded + counts.queued + counts.failed,
+                failed = counts.failed,
+                lastBackup = last,
+                waiting = counts.queued,
+                contacts = contacts,
+                calendar = calendar,
+            )
+        }
         val net = runCatching { Networks.of(c.app) }.getOrNull()
         if (net != null && !net.online.value) {
             return BackupStatus(
@@ -266,23 +286,29 @@ class LiveBackup(private val c: LiveContext) : BackupService {
                 calendar = calendar,
             )
         }
-        val onDevice = withContext(Dispatchers.IO) { MediaLibrary.count(c.app, s.videos) }
+        val onDevice = if (picked > 0) picked else withContext(Dispatchers.IO) { MediaLibrary.count(c.app, s.videos) }
         val pending = counts.queued
-        val total = maxOf(counts.uploaded + pending + counts.failed, onDevice)
+        val unread = PhotoBackup.unreadableCount
+        val known = (counts.total - counts.localMissing).coerceAtLeast(0)
+        val unknown = (onDevice - known - unread).coerceAtLeast(0)
+        val running = PhotoBackup.running
+        val failed = counts.failed + unread
+        val total = counts.uploaded + pending + failed + unknown
+        val trouble = PhotoBackup.failure
+        if (!running && pending == 0 && trouble != null) {
+            return BackupStatus(
+                phase = BackupStatus.Phase.Blocked, blocked = trouble, done = counts.uploaded, total = total,
+                failed = failed, lastBackup = last, waiting = unknown, contacts = contacts, calendar = calendar,
+            )
+        }
         val phase = when {
             pending > 0 -> BackupStatus.Phase.Uploading
-            onDevice > counts.uploaded && PhotoBackup.folder != null -> BackupStatus.Phase.Scanning
+            running -> BackupStatus.Phase.Scanning
             else -> BackupStatus.Phase.Idle
         }
         return BackupStatus(
-            phase = phase,
-            done = counts.uploaded,
-            total = total,
-            failed = counts.failed,
-            lastBackup = last,
-            waiting = pending,
-            contacts = contacts,
-            calendar = calendar,
+            phase = phase, done = counts.uploaded, total = total, failed = failed, lastBackup = last,
+            waiting = pending + unknown, contacts = contacts, calendar = calendar,
         )
     }
 

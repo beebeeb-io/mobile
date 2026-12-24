@@ -14,6 +14,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import io.beebeeb.drive.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import io.beebeeb.drive.widget.WidgetRoute
 import io.beebeeb.drive.widget.WidgetRouteActivity
 import io.beebeeb.drive.widget.WidgetStore
@@ -211,16 +214,29 @@ class BackupActionReceiver : BroadcastReceiver() {
             BackupNotification.ACTION_PAUSE -> {
                 BackupNotification.setPaused(app, true)
                 PhotoBackupWork.cancel(app)
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try { PhotoBackup.holdUploads(true) } catch (_: Throwable) {} finally { pending.finish() }
+                }
                 val snap = WidgetStore.read(app)
                 BackupNotification.showPaused(app, snap.done, snap.total)
                 WidgetSync.refresh(app)
             }
             BackupNotification.ACTION_RESUME -> {
                 BackupNotification.setPaused(app, false)
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        PhotoBackup.holdUploads(false)
+                        PhotoBackupWork.schedule(app, PhotoBackupWork.wifiOnly(app))
+                        PhotoBackupWork.trigger(app, now = true)
+                        WidgetSync.refresh(app)
+                    } catch (_: Throwable) {
+                    } finally {
+                        pending.finish()
+                    }
+                }
                 BackupNotification.clear(app)
-                PhotoBackupWork.schedule(app, PhotoBackupWork.wifiOnly(app))
-                PhotoBackupWork.trigger(app)
-                WidgetSync.refresh(app)
             }
         }
     }

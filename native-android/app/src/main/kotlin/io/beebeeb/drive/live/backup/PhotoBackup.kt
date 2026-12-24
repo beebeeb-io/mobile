@@ -10,14 +10,24 @@ import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.FileCore
 import io.beebeeb.drive.live.photos.PreviewJob
 import io.beebeeb.drive.live.system.Networks
+import io.beebeeb.drive.live.toDriveError
 import io.beebeeb.drive.live.transfers.UploadBackground
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.beebeeb_uniffi.AssetKindData
 import uniffi.beebeeb_uniffi.BackupConfigurationData
+import uniffi.beebeeb_uniffi.BackupCopyStateData
 import uniffi.beebeeb_uniffi.BackupServiceHandle
 import uniffi.beebeeb_uniffi.ServiceCoordinatorHandle
+import uniffi.beebeeb_uniffi.ServiceException
+import uniffi.beebeeb_uniffi.UploadServiceHandle
 
 /** How one backup pass ended. */
 enum class PassResult { Done, More, Deferred, Stopped, Failed, NoAccess }
@@ -31,7 +41,7 @@ enum class PassResult { Done, More, Deferred, Stopped, Failed, NoAccess }
  */
 object PhotoBackup {
     private const val PREFS = "drive_backup"
-    private const val KEY_ENABLED = "photos_enabled"
+    private const val KEY_ENABLED = PhotoBackupWork.KEY_ENABLED
     private const val KEY_WIFI_ONLY = PhotoBackupWork.KEY_WIFI_ONLY
     private const val KEY_VIDEOS = "videos"
     private const val MAX_PAGES = 500
@@ -54,7 +64,14 @@ object PhotoBackup {
     private var handler: Handler? = null
 
     private val passRunning = AtomicBoolean(false)
+    private val opening = Mutex()
     private val change = Runnable { onMediaChanged() }
+
+    /** True while a backup pass is running. */
+    val running: Boolean get() = passRunning.get()
+
+    /** Photos this phone could not read in this pass; they are passed over until the app starts again. */
+    val unreadableCount: Int get() = source?.unreadable?.size ?: 0
 
     /** Set when the last stop came from core; cleared when a pass runs again. */
     @Volatile
@@ -100,11 +117,14 @@ object PhotoBackup {
             photos = p.getBoolean(KEY_ENABLED, false),
             videos = p.getBoolean(KEY_VIDEOS, true),
             wifiOnly = p.getBoolean(KEY_WIFI_ONLY, true),
+            albums = p.getString("albums", null)?.let { raw ->
+                runCatching { org.json.JSONArray(raw).let { a -> List(a.length()) { a.getString(it) } } }.getOrNull()
+            },
         )
     }
 
-    /** The person turned backup on or off, or changed Wi-Fi only or videos. */
-    suspend fun update(settings: BackupSettings) {
+    /** The person turned backup on or off, or changed Wi-Fi only or videos. [wasOn]: how the switch stood before. */
+    suspend fun update(settings: BackupSettings, wasOn: Boolean) {
         val c = installed ?: return
         val p = prefs(c)
         p.edit()
@@ -118,30 +138,85 @@ object PhotoBackup {
         }
         val userId = c.userId
         if (!settings.photos || userId == null) {
-            closeHandle()
             stopObserver()
             PhotoBackupWork.cancel(c.app)
+            if (userId != null) BackupRegister.stop(c, p)
+            // The running pass sees the switch and ends; what it queued is taken back.
+            withTimeoutOrNull(10_000) { while (passRunning.get()) delay(100) }
+            eachQueued(c) { uploads, id -> uploads.cancel(id) }
+            closeHandle()
             return
         }
+        if (!wasOn) BackupNotification.setPaused(c.app, false)
         startObserver(c)
-        val handle = backup
-        val folder = folderId
-        if (handle != null && folder != null) {
-            val cfg = configuration(c, userId, folder, settings)
-            try {
-                c.core { handle.configure(cfg) }
-                stoppedReason = null
-                failure = null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                failure = e.message ?: e.javaClass.simpleName
+        opening.withLock {
+            val handle = backup
+            val folder = folderId
+            if (handle != null && folder != null) {
+                val cfg = configuration(c, userId, folder, settings)
+                try {
+                    c.core { handle.configure(cfg) }
+                    failure = null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    failure = e.message ?: e.javaClass.simpleName
+                }
+                PhotoBackupWork.schedule(c.app, settings.wifiOnly)
+            } else {
+                openLocked(c, userId, settings, startup = false)
             }
-            PhotoBackupWork.schedule(c.app, settings.wifiOnly)
-        } else {
-            openHandle(c, userId, settings, startup = false)
         }
-        PhotoBackupWork.trigger(c.app, settings.wifiOnly)
+        // Switched on by the person: a stop from before does not hold any more. Outside the lock.
+        if (!wasOn && stoppedReason != null) {
+            relocateFolder()
+            backUpAgain()
+        }
+        PhotoBackupWork.trigger(c.app, settings.wifiOnly, now = true)
+    }
+
+    /** Does [work] for each upload of this backup that still waits in core's queue. */
+    private suspend fun eachQueued(c: LiveContext, work: (UploadServiceHandle, Long) -> Unit) {
+        val waiting = manifest?.load().orEmpty().filter { it.state == BackupCopyStateData.QUEUED }.map { it.fileId }.toSet()
+        if (waiting.isEmpty()) return
+        try {
+            val uploads = FileCore.of(c).handles().uploads
+            c.core {
+                for (row in uploads.list()) {
+                    if (row.fileId !in waiting || row.state == "succeeded" || row.state == "cancelled") continue
+                    runCatching { work(uploads, row.id) }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            failure = e.message ?: e.javaClass.simpleName
+        }
+    }
+
+    /** Pause and Resume of the notification, for what was already queued. */
+    suspend fun holdUploads(hold: Boolean) {
+        val c = installed ?: return
+        eachQueued(c) { uploads, id -> if (hold) uploads.pause(id) else uploads.resume(id) }
+    }
+
+    /** Tells the server that this phone's backup still works. */
+    suspend fun beat() {
+        val c = installed ?: return
+        BackupRegister.beat(c, prefs(c))
+    }
+
+    /** Core reads its list once, when the service is made: it is changed only while none is open. */
+    suspend fun resetFailures(change: (Context) -> Int): Int {
+        val c = installed ?: return 0
+        val userId = c.userId ?: return 0
+        var waited = 0
+        while (passRunning.get() && waited++ < 240) delay(250)
+        closeHandle()
+        val changed = withContext(Dispatchers.IO) { change(c.app) }
+        openHandle(c, userId, settingsOf(c), startup = true)
+        PhotoBackupWork.trigger(c.app, PhotoBackupWork.wifiOnly(c.app), now = true)
+        return changed
     }
 
     // MARK: Passes
@@ -155,19 +230,28 @@ object PhotoBackup {
         try {
             src.accessLost = false
             stoppedReason = null
-            var guard = 0
-            while (guard++ < MAX_PAGES) {
+            var pages = 0
+            while (pages < MAX_PAGES) {
                 if (shouldStop()) return PassResult.More
+                if (BackupNotification.paused(c.app) || !settingsOf(c).photos) return PassResult.Done
                 val net = networkName(c)
                 if (net == "offline") return PassResult.Deferred
+                src.reachedEnd = false
+                val skipped = src.unreadable.size
                 val batch = try {
-                    c.core { handle.nextBatch(AssetKindData.PHOTO, net, System.currentTimeMillis()) }
+                    // Its own thread: copying photos takes long, and the rest of the app does not wait for it.
+                    withContext(Dispatchers.IO) { handle.nextBatch(AssetKindData.PHOTO, net, System.currentTimeMillis()) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
-                    failure = e.message ?: e.javaClass.simpleName
+                    // A photo that can't be read is passed over in the next round. Ends by itself: each round adds one.
+                    if (!src.accessLost && src.unreadable.size > skipped) continue
+                    if (e is ServiceException.SessionExpired || e is ServiceException.SessionRequired) c.refused(null)
+                    failure = e.toDriveError().text
                     return if (src.accessLost) PassResult.NoAccess else PassResult.Failed
                 }
+                pages++
+                failure = null
                 batch.stoppedReason?.let {
                     stoppedReason = it
                     return PassResult.Stopped
@@ -175,7 +259,7 @@ object PhotoBackup {
                 if (batch.deferredForNetwork) return PassResult.Deferred
                 if (batch.checkFailed) return PassResult.Failed
                 if (batch.queued > 0u) kickUploadsFor(c)
-                if (batch.snapshotComplete) return if (batch.queued > 0u) PassResult.More else PassResult.Done
+                if (batch.snapshotComplete || src.reachedEnd) return if (batch.queued > 0u) PassResult.More else PassResult.Done
                 if (batch.queued == 0uL && batch.alreadyBackedUp == 0uL) {
                     return if (src.accessLost) PassResult.NoAccess else PassResult.More
                 }
@@ -199,7 +283,7 @@ object PhotoBackup {
     fun runNow() {
         val c = installed ?: return
         cleanupOrphans(c)
-        PhotoBackupWork.trigger(c.app, PhotoBackupWork.wifiOnly(c.app))
+        PhotoBackupWork.trigger(c.app, PhotoBackupWork.wifiOnly(c.app), now = true)
     }
 
     suspend fun backUpAgain() {
@@ -214,7 +298,7 @@ object PhotoBackup {
         } catch (e: Throwable) {
             failure = e.message ?: e.javaClass.simpleName
         }
-        PhotoBackupWork.trigger(c.app, PhotoBackupWork.wifiOnly(c.app))
+        PhotoBackupWork.trigger(c.app, PhotoBackupWork.wifiOnly(c.app), now = true)
     }
 
     /** Finds this device's folder again after the configured one was deleted, and configures it. */
@@ -293,12 +377,21 @@ object PhotoBackup {
     }
 
     private suspend fun openHandle(c: LiveContext, userId: String, settings: BackupSettings, startup: Boolean) {
+        opening.withLock {
+            if (!startup || backup == null) openLocked(c, userId, settings, startup)
+        }
+    }
+
+    private suspend fun openLocked(c: LiveContext, userId: String, settings: BackupSettings, startup: Boolean) {
         closeHandle()
+        // Core allows one backup service: the old one lives until its pass has ended.
+        withTimeoutOrNull(30_000) { while (passRunning.get()) delay(100) }
         val p = prefs(c)
         try {
             val handles = FileCore.of(c).handles()
             val src = MediaSource(c.app, settings.videos, settings.albums)
             val store = ManifestStore(c.app, userId)
+            store.onSettled = src::dropExports
             PreviewJob.manifestFile = store.file
             val folder = BackupFolder.cameraRoll(c, userId, p, force = false)
             if (folder == null) {
@@ -315,6 +408,8 @@ object PhotoBackup {
                 runCatching { handle.close() }
                 throw e
             }
+            // Another account can have come in the meantime.
+            if (c.userId != userId) { runCatching { handle.close() }; store.close(); return }
             backup = handle
             source = src
             manifest = store
@@ -323,6 +418,7 @@ object PhotoBackup {
             failure = null
             PhotoBackupWork.schedule(c.app, settings.wifiOnly)
             registrationFailure = BackupRegister.register(c, p)
+            PhotoBackupWork.trigger(c.app, settings.wifiOnly)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

@@ -23,13 +23,28 @@ internal class ManifestStore(app: Context, private val accountId: String) : Back
 
     private val lock = Any()
     private var db: SQLiteDatabase? = null
+    private var closed = false
+
+    /** Photos that no longer need their exported copy. Called under core's lock: never call back into core. */
+    @Volatile
+    var onSettled: (Set<String>) -> Unit = {}
+    private var needed: Set<String> = emptySet()
+
+    /** What the table holds, so a write touches only the rows that changed. Null: unknown, write all. */
+    private var saved: HashMap<String, BackupManifestRecordData>? = null
+    private val uploadedAt = HashMap<String, Long>()
+
+    private fun needs(r: BackupManifestRecordData) =
+        r.state == BackupCopyStateData.QUEUED || r.state == BackupCopyStateData.UPLOAD_FAILED
 
     override fun load(): List<BackupManifestRecordData>? = try {
         synchronized(lock) {
             val d = open()
+            // Rows of another account are not this one's backup.
+            if (d.delete("backup_assets", "uploaded_account_id IS NOT ?", arrayOf(accountId)) > 0) d.delete("backup_pass_state", null, null)
             val out = ArrayList<BackupManifestRecordData>()
             d.rawQuery(
-                "SELECT local_asset_id, remote_file_id, status, copy_state, local_present, retry_count, modified_ms, size_bytes FROM backup_assets",
+                "SELECT local_asset_id, remote_file_id, status, copy_state, local_present, retry_count, modified_ms, size_bytes, uploaded_at FROM backup_assets",
                 null,
             ).use { c ->
                 while (c.moveToNext()) {
@@ -40,9 +55,12 @@ internal class ManifestStore(app: Context, private val accountId: String) : Back
                     val retry = c.getLong(5).coerceAtLeast(0L).toUInt()
                     val modified = if (c.isNull(6)) null else c.getLong(6)
                     val size = if (c.isNull(7)) null else c.getLong(7).coerceAtLeast(0L).toULong()
+                    if (!c.isNull(8)) uploadedAt[localId] = c.getLong(8)
                     out += BackupManifestRecordData(localId, fileId, state, present, retry, modified, size)
                 }
             }
+            needed = out.filter { needs(it) }.mapTo(HashSet()) { it.localIdentifier }
+            saved = out.associateByTo(HashMap()) { it.localIdentifier }
             out
         }
     } catch (_: SQLiteException) {
@@ -54,11 +72,21 @@ internal class ManifestStore(app: Context, private val accountId: String) : Back
     override fun replace(records: List<BackupManifestRecordData>): Boolean = try {
         synchronized(lock) {
             val d = open()
-            val now = System.currentTimeMillis().toString()
+            val before = saved
+            val next = records.associateByTo(HashMap()) { it.localIdentifier }
+            val changed = if (before == null) records else records.filter { before[it.localIdentifier] != it }
+            val gone = before?.keys?.filter { it !in next }.orEmpty()
+            if (before != null && changed.isEmpty() && gone.isEmpty()) return@synchronized true
+            val stamp = System.currentTimeMillis()
+            val now = stamp.toString()
             d.beginTransaction()
             try {
-                d.delete("backup_assets", null, null)
-                for (r in records) {
+                if (before == null) d.delete("backup_assets", null, null)
+                else for (id in gone) { d.delete("backup_assets", "local_asset_id = ?", arrayOf(id)); uploadedAt.remove(id) }
+                for (r in changed) {
+                    if (before?.get(r.localIdentifier)?.state == BackupCopyStateData.QUEUED && r.state == BackupCopyStateData.ACTIVE) {
+                        uploadedAt[r.localIdentifier] = stamp
+                    }
                     val v = ContentValues()
                     v.put("local_asset_id", r.localIdentifier)
                     v.put("remote_file_id", r.fileId)
@@ -72,13 +100,19 @@ internal class ManifestStore(app: Context, private val accountId: String) : Back
                     if (size != null) v.put("size_bytes", size.toLong()) else v.putNull("size_bytes")
                     v.put("created_at", r.modifiedMs?.toString() ?: now)
                     v.put("uploaded_account_id", accountId)
+                    uploadedAt[r.localIdentifier]?.let { v.put("uploaded_at", it) }
                     d.insertWithOnConflict("backup_assets", null, v, SQLiteDatabase.CONFLICT_REPLACE)
                 }
                 d.setTransactionSuccessful()
-                true
             } finally {
                 d.endTransaction()
             }
+            val left = records.filter { needs(it) }.mapTo(HashSet()) { it.localIdentifier }
+            val settled = needed - left
+            needed = left
+            if (settled.isNotEmpty()) runCatching { onSettled(settled) }
+            saved = next
+            true
         }
     } catch (_: SQLiteException) {
         false
@@ -127,6 +161,8 @@ internal class ManifestStore(app: Context, private val accountId: String) : Back
             val d = open()
             d.delete("backup_assets", null, null)
             d.delete("backup_pass_state", null, null)
+            saved = null
+            uploadedAt.clear()
             true
         }
     } catch (_: SQLiteException) {
@@ -137,16 +173,21 @@ internal class ManifestStore(app: Context, private val accountId: String) : Back
 
     fun close() {
         synchronized(lock) {
+            closed = true
+            saved = null
+            uploadedAt.clear()
             runCatching { db?.close() }
             db = null
         }
     }
 
     private fun open(): SQLiteDatabase {
+        if (closed) throw SQLiteException("store closed")
         db?.let { if (it.isOpen) return it }
         val d = SQLiteDatabase.openOrCreateDatabase(file, null)
         d.execSQL("PRAGMA busy_timeout = 5000")
         d.execSQL(CREATE_ASSETS)
+        runCatching { d.execSQL("ALTER TABLE backup_assets ADD COLUMN uploaded_at INTEGER") }
         d.execSQL(CREATE_PASS)
         db = d
         return d
@@ -194,7 +235,8 @@ internal class ManifestStore(app: Context, private val accountId: String) : Back
             modified_ms INTEGER,
             size_bytes INTEGER,
             created_at TEXT,
-            uploaded_account_id TEXT)"""
+            uploaded_account_id TEXT,
+            uploaded_at INTEGER)"""
         const val CREATE_PASS = """CREATE TABLE IF NOT EXISTS backup_pass_state (
             id INTEGER PRIMARY KEY NOT NULL,
             last_pass_at_ms INTEGER,
