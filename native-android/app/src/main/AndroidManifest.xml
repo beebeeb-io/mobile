@@ -98,5 +98,28 @@
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
             </intent-filter>
         </provider>
+
+        <!-- Save to Beebeeb from another app (P51, DA-0901 to DA-0908b). The activity is see-through so the other app stays in
+             sight behind the choose-a-folder sheet. Sign-in runs on top of it, in the same task (DA-0906). -->
+        <activity
+            android:name=".areas.save.SaveActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".areas.save.SaveSignInActivity"
+            android:exported="false" />
     </application>
 </manifest>
