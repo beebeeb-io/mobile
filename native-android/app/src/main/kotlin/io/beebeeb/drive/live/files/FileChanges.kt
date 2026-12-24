@@ -10,6 +10,8 @@ import io.beebeeb.drive.core.TrashProgress
 import io.beebeeb.drive.core.TrashSummary
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.toDriveError
+import io.beebeeb.drive.live.transfers.waitingSave
+import io.beebeeb.drive.live.transfers.LiveTransfers
 import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
@@ -22,6 +24,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,9 +63,6 @@ object ConfirmationTokens {
         pending = null
     }
 }
-
-/** The record a read asks for: the server's, else the last one read. P18's read side calls this name. */
-internal suspend fun FileCore.known(id: FileID): FileData = current(id)
 
 /**
  * The write half of Files: new folder, rename, move, duplicate, trash, restore, delete for good, versions, and the
@@ -259,27 +260,21 @@ internal class FileChanges(
         for (id in ids) trashedAt.remove(id)
     }
 
+    /** When each item went to Trash. The record only has the day it was last changed; unknown stays empty. */
     private suspend fun dated(items: List<FileItem>): List<FileItem> {
-        val withMap = items.map { item ->
-            val when_ = trashedAt[item.id]
-            if (item.trashed == null && when_ != null) item.copy(trashed = when_) else item
-        }
-        val missing = withMap.filter { it.trashed == null }.map { it.id }
-        if (missing.isEmpty()) return withMap
-        val found = HashMap<FileID, Instant>()
+        val missing = items.map { it.id }.filter { trashedAt[it] == null }
         coroutineScope {
             for (chunk in missing.chunked(8)) {
                 val answers = chunk.map { id -> async { id to dateOf(id) } }.awaitAll()
-                for ((id, at) in answers) if (at != null) found[id] = at
+                for ((id, at) in answers) if (at != null) trashedAt[id] = at
             }
         }
-        if (found.isEmpty()) return withMap
-        return withMap.map { item -> found[item.id]?.let { item.copy(trashed = it) } ?: item }
+        return items.map { it.copy(trashed = trashedAt[it.id]) }
     }
 
     private suspend fun dateOf(id: FileID): Instant? = try {
         val json = c.http.json("GET", "/api/v1/files/$id")
-        parseInstant(json.opt("trashedAt") as? String)
+        parseInstant(json.opt("trashed_at") as? String)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) {
@@ -410,16 +405,12 @@ internal class FileChanges(
             val row = array.optJSONObject(i) ?: continue
             val vid = row.opt("id") as? String ?: continue
             if (vid.isEmpty()) continue
-            val number = if (row.has("number") && !row.isNull("number")) row.optInt("number") else i + 1
-            val size = row.optLong("sizeBytes", row.optLong("size", 0L)).coerceAtLeast(0L).toULong()
-            val chunks = row.optLong("chunkCount", 1L).coerceAtLeast(0L).toUInt()
-            val chunkSize = if (row.has("chunkSizeBytes") && !row.isNull("chunkSizeBytes")) {
-                row.optLong("chunkSizeBytes", 0L).takeIf { it > 0L }?.toULong()
-            } else {
-                null
-            }
-            val meta = (row.opt("versionMetadataEncrypted") as? String)?.takeIf { it.isNotEmpty() }
-            out += VersionFact(vid, number, size, chunks, chunkSize, meta, row.optBoolean("current", false))
+            val number = row.optInt("version_number", i + 1)
+            val size = row.optLong("size_bytes", 0L).coerceAtLeast(0L).toULong()
+            val chunks = row.optLong("chunk_count", 1L).coerceAtLeast(0L).toUInt()
+            val chunkSize = row.optLong("chunk_size_bytes", 0L).takeIf { it > 0L }?.toULong()
+            val meta = (row.opt("version_metadata_encrypted") as? String)?.takeIf { it.isNotEmpty() }
+            out += VersionFact(vid, number, size, chunks, chunkSize, meta, row.optBoolean("is_current", false))
         }
         return out
     }
@@ -568,6 +559,12 @@ internal class FileChanges(
         }
         core.gate(id)
         val dest = File(folder, name)
+        // A saved text that still waits to be sent is what the screen shows.
+        val waiting = (DriveLive.services.transfers as? LiveTransfers)?.waitingSave(id)
+        if (waiting != null) {
+            withContext(Dispatchers.IO) { File(waiting.first).copyTo(dest, overwrite = true) }
+            return dest
+        }
         if (offline.openCurrentCopy(id, data, dest)) return dest
         try {
             val saved = saveFromServer(id, data, folder, name)

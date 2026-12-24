@@ -77,7 +77,8 @@ class LiveFilesRead(private val c: LiveContext) {
         // Reversed or mixed folders: read this one folder page by page, arrange it, then hand out pages of it.
         val all = core.allPages(of, kind)
         val arranged = arrange(hideLocked(Page(all, null)).items, sort, reversed, foldersFirst)
-        return slice(arranged, after)
+        // The whole folder was read and arranged at once, so it is one page.
+        return Page(arranged, null)
     }
 
     /** As [children], with reversed false. */
@@ -188,7 +189,10 @@ class LiveFilesRead(private val c: LiveContext) {
                 val h = core.handles()
                 val thumbs = h.thumbnails ?: return@core null
                 val last = pictured.put(id, number)
-                if (last != null && last != number) thumbs.clear()
+                // A new version: only this file's pictures are old.
+                if (last != null && last != number) {
+                    for (v in listOf("small", "medium", "large")) File(File(c.cacheDir(), "thumbs"), "$id.$v.thumb").delete()
+                }
                 thumbs.get(id, data.nameEncrypted, variant)
             } ?: return null
             val file = File(path)
@@ -241,13 +245,6 @@ class LiveFilesRead(private val c: LiveContext) {
         return items.filter { it.id !in inside }
     }
 
-    private fun slice(all: List<FileItem>, after: String?): Page<FileItem> {
-        val start = after?.toIntOrNull()?.coerceIn(0, all.size) ?: 0
-        val end = minOf(start + PAGE.toInt(), all.size)
-        val next = if (end < all.size) end.toString() else null
-        return Page(all.subList(start, end), next)
-    }
-
     private fun arrange(items: List<FileItem>, sort: FileSort, reversed: Boolean, foldersFirst: Boolean): List<FileItem> {
         val by: Comparator<FileItem> = when (sort) {
             FileSort.Name -> compareBy { it.name.lowercase(Locale.getDefault()) }
@@ -260,9 +257,7 @@ class LiveFilesRead(private val c: LiveContext) {
         }
         val sorted = if (reversed) items.sortedWith(by.reversed()) else items.sortedWith(by)
         if (!foldersFirst) return sorted
-        val folders = if (reversed) sorted.filter { it.isFolder }.reversed() else sorted.filter { it.isFolder }
-        val files = if (reversed) sorted.filterNot { it.isFolder }.reversed() else sorted.filterNot { it.isFolder }
-        return folders + files
+        return sorted.filter { it.isFolder } + sorted.filterNot { it.isFolder }
     }
 
     private fun sortKind(sort: FileSort): FileSortKind = when (sort) {

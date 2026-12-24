@@ -16,8 +16,11 @@ import io.beebeeb.drive.core.Page
 import io.beebeeb.drive.core.SyncState
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.photos.ThumbnailCodec
+import io.beebeeb.drive.live.system.SettingsCodec
+import io.beebeeb.drive.live.system.SettingsStore
 import io.beebeeb.drive.live.toDriveError
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.util.Collections
 import java.util.WeakHashMap
@@ -35,6 +38,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -104,7 +108,7 @@ class FileCore private constructor(internal val c: LiveContext) {
     private val remembered = Collections.synchronizedSet(HashSet<FileID?>())
     private val unlocked = Collections.synchronizedSet(HashSet<FileID>())
     /** Folders whose rows a screen asked for since the unlock; [announce] names them all. */
-    private val listed = Collections.synchronizedSet(LinkedHashSet<FileID?>())
+    private val listed = Collections.synchronizedSet(LinkedHashSet<FileID?>().apply { add(null) })
     /** What the server last said of each file, while core's cache of opened files lasts: sealed name to version. */
     private val served = Collections.synchronizedMap(HashMap<FileID, Pair<String, Int>>())
     /** Writes core confirmed while the whole list was still being read: the store has them only after that. */
@@ -134,6 +138,10 @@ class FileCore private constructor(internal val c: LiveContext) {
     /** Where a file stands offline, when P19's OfflineFiles is wired. */
     @Volatile
     var offlineOf: ((FileID) -> OfflineState)? = null
+
+    /** Kept files follow the store. [back]: the connection is back after it was gone. */
+    @Volatile
+    var afterPull: (suspend (back: Boolean) -> Unit)? = null
 
     private class Ahead(val order: Int, val data: FileData?, val arrived: Boolean)
 
@@ -193,6 +201,11 @@ class FileCore private constructor(internal val c: LiveContext) {
         val store = c.openStore()
         val cache = c.cacheDir(userId).absolutePath
         val staging = c.stagingDir(userId).absolutePath
+        val limit = try {
+            SettingsCodec.downloadLimitOf(SettingsStore.of(c.app).data.first()).toULong()
+        } catch (_: IOException) {
+            DOWNLOAD_LIMIT
+        }
         return try {
             c.core {
                 val client = c.client
@@ -215,12 +228,13 @@ class FileCore private constructor(internal val c: LiveContext) {
                 }
                 Handles(
                     store = store,
-                    downloads = client.downloads(store, cache, DOWNLOAD_LIMIT, "mobile_app"),
+                    downloads = client.downloads(store, File(cache, "core").apply { mkdirs() }.path, limit, "mobile_app"),
                     uploads = client.uploads(store, staging, QUEUE_DEVICE, PRODUCT),
                     thumbnails = runCatching {
                         client.thumbnails(store, ThumbnailCodec(), File(cache, "thumbs").path, THUMB_LIMIT, "android", QUEUE_DEVICE, PRODUCT)
                     }.getOrNull(),
                     sync = client.sync(c.storePath(userId), SyncDevice.id(c)),
+                    // A stream of its own: LiveContext reads c.events, and an event reaches one reader per stream.
                     events = client.events(),
                 )
             }
@@ -229,13 +243,6 @@ class FileCore private constructor(internal val c: LiveContext) {
         } catch (e: Throwable) {
             throw e.toDriveError()
         }
-    }
-
-    /** Core's cache takes its limit when it opens. One that holds more than a lowered limit is emptied now. */
-    suspend fun limitDownloads(used: Long) {
-        if (used <= 0L || used.toULong() <= DOWNLOAD_LIMIT) return
-        val h = handles()
-        c.core { h.downloads.clearCache() }
     }
 
     /** Tells core its reads can pause for the background. Call before the process may be suspended. */
@@ -300,6 +307,7 @@ class FileCore private constructor(internal val c: LiveContext) {
             remembered.clear()
             unlocked.clear()
             listed.clear()
+            listed.add(null)
             served.clear()
             ahead.clear()
             aheadCount = 0
@@ -360,6 +368,7 @@ class FileCore private constructor(internal val c: LiveContext) {
     suspend fun pull() = pullLock.withLock { pullOnce() }
 
     private suspend fun pullOnce() {
+        val away = syncStateFlow.value == SyncState.Reconnecting
         val h = handles()
         if (snapshotFailed) snapshotJob = startSnapshot()
         val walk = snapshotJob?.takeIf { it.isActive }
@@ -398,6 +407,15 @@ class FileCore private constructor(internal val c: LiveContext) {
             if (event.kind == "sync_caught_up" && event.sequenceId != sequence) {
                 sequence = event.sequenceId
                 moved = true
+            }
+        }
+        if (moved || away) {
+            try {
+                afterPull?.invoke(away)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // The next pull does it again.
             }
         }
         if (moved) announce()
@@ -616,6 +634,9 @@ class FileCore private constructor(internal val c: LiveContext) {
         seen[id] = data
         return data
     }
+
+    /** The record already read, else the server's. */
+    suspend fun known(id: FileID): FileData = seen[id] ?: get(id)
 
     private fun number(d: FileData): Int = d.versionNumber ?: 1
 

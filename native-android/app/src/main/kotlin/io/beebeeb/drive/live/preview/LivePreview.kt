@@ -139,12 +139,17 @@ class LivePreview(private val c: LiveContext) : PreviewService {
     override suspend fun open(id: FileID): PreviewContent {
         core.gate(id)
         val data = try {
-            core.current(id)
+            // Asks the server, so that no connection is noticed here and the kept copy is used.
+            core.get(id)
         } catch (e: DriveError) {
             if (e.kind == DriveError.Kind.Offline ||
                 e.kind == DriveError.Kind.Unreachable ||
                 e.kind == DriveError.Kind.SignedOut
             ) {
+                // A text saved on this phone and not sent yet is newer than the kept copy.
+                val waiting = queue()?.let { q -> runCatching { q.waitingSave(id) }.getOrNull() }
+                val row = if (waiting == null) null else runCatching { core.item(core.current(id)) }.getOrNull()
+                if (row != null) return PreviewContent.Text(text(row))
                 val kept = try {
                     offlineKept?.invoke(id)
                 } catch (ce: CancellationException) {
@@ -268,14 +273,15 @@ class LivePreview(private val c: LiveContext) : PreviewService {
             throw DriveError(DriveError.Kind.Refused, "This file is in Trash. Save your text as a new file.", "trashed")
         }
         val sent = queue.sentSave(id)
-        if (remote.versionNumber != base && sent != base) {
+        val current = remote.versionNumber ?: 1
+        // One version further can be this editor's own last save, sent after it was told that it waits.
+        if (current != base && !(current == base + 1 && sent == base)) {
             queue.outdated(id)
             throw DriveError(DriveError.Kind.Conflict, "This file was changed somewhere else.", "conflict")
         }
-        val number = if (sent == base) base + 1 else base
-        val saved = queue.save(bytes, remote.name, id, remote.parentId, number)
-        if (!saved) return document.copy(versionNumber = null, baseVersion = number.toString())
-        val version = runCatching { core.get(id).versionNumber }.getOrNull() ?: (number + 1)
+        val saved = queue.save(bytes, remote.name, id, remote.parentId, current)
+        if (!saved) return document.copy(versionNumber = null, baseVersion = current.toString())
+        val version = runCatching { core.get(id).versionNumber }.getOrNull() ?: (current + 1)
         runCatching { core.pull() }
         core.announce()
         texts[id] = core.item(remote)
@@ -303,8 +309,9 @@ class LivePreview(private val c: LiveContext) : PreviewService {
         }
         val limits = c.core { previewLimits() }
         if (item.size > 0 && item.size.toULong() > limits.textBytes) throw tooLarge()
-        val file = materialize(item.id, item, folderOf(item.id))
+        // The number first: a version that arrives while the file is read must count as a newer one.
         val data = runCatching { core.current(item.id) }.getOrNull()
+        val file = materialize(item.id, item, folderOf(item.id))
         return document(item, file, data?.versionNumber)
     }
 
@@ -419,14 +426,14 @@ class LivePreview(private val c: LiveContext) : PreviewService {
 
     private suspend fun previewOf(id: FileID, data: FileData): Pair<String, Long?>? {
         val json = runCatching { c.http.json("GET", "/api/v1/files/$id", null) }.getOrNull()
-        val has = json?.optBoolean("hasPreview", data.hasPreview) ?: data.hasPreview
+        val has = json?.optBoolean("has_preview", data.hasPreview) ?: data.hasPreview
         if (!has) return null
-        val px = json?.optInt("previewPx", data.previewPx?.toInt() ?: 0)?.takeIf { it > 0 }
+        val px = json?.optInt("preview_px", data.previewPx?.toInt() ?: 0)?.takeIf { it > 0 }
             ?: data.previewPx?.toInt()?.takeIf { it > 0 }
             ?: 0
-        val format = (json?.optString("previewFormat")?.takeIf { it.isNotBlank() && it != "null" }
+        val format = (json?.optString("preview_format")?.takeIf { it.isNotBlank() && it != "null" }
             ?: data.previewFormat ?: "").uppercase(Locale.US)
-        val bytes = json?.optLong("previewBytes", -1L)?.takeIf { it >= 0L }
+        val bytes = json?.optLong("preview_bytes", -1L)?.takeIf { it >= 0L }
         val label = buildString {
             if (px > 0) append(if (px == 3840) "4K" else "$px px")
             if (format.isNotEmpty()) {

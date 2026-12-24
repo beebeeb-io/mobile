@@ -33,7 +33,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import uniffi.beebeeb_uniffi.FileData
 import uniffi.beebeeb_uniffi.FileSortKind
+import uniffi.beebeeb_uniffi.SearchFilterKind
 
 /**
  * Files the person keeps offline. Each lies in `offline/<id>` sealed exactly as it came from the server; nothing here
@@ -89,6 +91,13 @@ internal class OfflineFiles(
         c.onRevoked { clear() }
         c.onClose { stopDrain() }
         c.onOpen { scope.launch { runCatching { reconcile() } } }
+        core.afterPull = { back ->
+            if (back) {
+                val again = synchronized(lock) { _failed.value.toList() }
+                if (again.isNotEmpty()) enqueue(again)
+            }
+            reconcile()
+        }
     }
 
     // MARK: State shown in rows
@@ -154,15 +163,17 @@ internal class OfflineFiles(
         val fetch = mutableListOf<FileID>()
         val now = System.currentTimeMillis()
         synchronized(lock) {
+            var added = false
             for (item in items) {
                 if (item.isFolder) continue
                 val old = entries[item.id]
                 if (old == null) {
                     entries[item.id] = Kept(item.id, item.name, now, item.size, 0u, null, null, null)
-                    persistLocked()
+                    added = true
                 }
                 if (!hasBlob(item.id) || old?.version == null || item.id in _failed.value) fetch += item.id
             }
+            if (added) persistLocked()
         }
         if (fetch.isNotEmpty()) enqueue(fetch)
         core.announce()
@@ -176,7 +187,6 @@ internal class OfflineFiles(
                 entries.remove(id)?.let { changed = true }
                 folders.remove(id)
                 members.remove(id)
-                unpinFoldersLocked(id)
                 for (set in members.values) set.remove(id)
                 blobDir(id).deleteRecursively()
                 changed = true
@@ -466,41 +476,57 @@ internal class OfflineFiles(
 
     // MARK: Reconcile with the account at start
 
-    private suspend fun reconcile() {
-        if (!synchronized(lock) { entries.isNotEmpty() || folders.isNotEmpty() }) return
-        val live = HashMap<FileID, FileItem>()
-        val liveFolders = HashSet<FileID>()
-        try {
-            walk(null, live, liveFolders, HashSet(), 0)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            return
-        }
-        if (live.isEmpty() && liveFolders.isEmpty()) return
-        val unknown = synchronized(lock) { (entries.keys + folders).toList() }
-        val drop = mutableListOf<FileID>()
-        for (id in unknown) {
-            val item = live[id]
-            if (item == null && !(id in liveFolders) && goneFromServer(id)) drop += id
-        }
-        if (drop.isNotEmpty()) dropOffline(drop)
-        val updateFolders = synchronized(lock) { folders.toList() }
-        for (folder in updateFolders) {
-            val found = descendants(folder, live)
-            synchronized(lock) {
-                if (folder in folders) {
-                    members[folder] = LinkedHashSet(found.map { it.id })
-                    persistLocked()
+    /** Every live item of the store on this phone, by id. */
+    private suspend fun everything(): Map<FileID, FileData> {
+        val h = core.handles()
+        val live = HashMap<FileID, FileData>()
+        var after: String? = null
+        do {
+            val from = after
+            after = c.core {
+                val page = c.client.files().searchPage(h.store, "", SearchFilterKind.ALL, from, 500u)
+                try {
+                    for (d in page.records()) live[d.id] = d
+                    page.nextCursor()
+                } finally {
+                    page.close()
                 }
             }
-            keepOffline(found)
+        } while (after != null)
+        return live
+    }
+
+    private suspend fun reconcile() {
+        if (!synchronized(lock) { entries.isNotEmpty() || folders.isNotEmpty() }) return
+        val live = try { everything() } catch (e: CancellationException) { throw e } catch (_: Throwable) { return }
+        val drop = mutableListOf<FileID>()
+        for (id in synchronized(lock) { (entries.keys + folders).toList() }) if (id !in live && goneFromServer(id)) drop += id
+        if (drop.isNotEmpty()) dropOffline(drop)
+        val roots = synchronized(lock) { folders.toSet() }
+        val inside = HashMap<FileID, MutableList<FileData>>()
+        if (roots.isNotEmpty()) for (d in live.values) {
+            if (d.isFolder || d.name == ".device.json") continue
+            var p = d.parentId
+            var steps = 0
+            while (p != null && steps++ < 64) {
+                if (p in roots) inside.getOrPut(p) { mutableListOf() }.add(d)
+                p = live[p]?.parentId
+            }
+        }
+        for (root in roots) {
+            if (root !in live) continue
+            val found = inside[root].orEmpty()
+            val fresh = synchronized(lock) {
+                if (root in folders) members[root] = LinkedHashSet(found.map { it.id })
+                found.filter { it.id !in entries }
+            }
+            if (fresh.isNotEmpty()) keepOffline(fresh.map { core.item(it) })
         }
         val fetch = mutableListOf<FileID>()
         synchronized(lock) {
             for ((id, kept) in entries.toList()) {
                 val item = live[id] ?: continue
-                val current = item.versionID?.toIntOrNull()
+                val current = item.versionNumber ?: 1
                 if (kept.name != item.name || kept.version != current || !hasBlob(id)) {
                     fetch += id
                     if (kept.name != item.name) entries[id] = kept.copy(name = item.name)
@@ -509,65 +535,25 @@ internal class OfflineFiles(
             persistLocked()
         }
         if (fetch.isNotEmpty()) enqueue(fetch)
-        core.announce()
     }
 
-    private suspend fun walk(
-        folder: FileID?,
-        live: MutableMap<FileID, FileItem>,
-        folders: MutableSet<FileID>,
-        seen: MutableSet<FileID>,
-        depth: Int,
-    ) {
-        if (depth > MAX_DEPTH) return
-        var after: String? = null
-        do {
-            val raw = core.page(local = false) { files, _ -> files.listPage(folder, false, after, 500u) }
-            val items = core.itemsOf(raw)
-            for (item in items) {
-                if (item.name == ".device.json") continue
-                if (item.fromBackup && folder == null) continue
-                live[item.id] = item
-                if (item.isFolder && seen.add(item.id)) {
-                    folders += item.id
-                    walk(item.id, live, folders, seen, depth + 1)
-                }
+    /** In Trash itself, in a folder that is in Trash, or not there any more. Anything unclear is not gone. */
+    private suspend fun goneFromServer(id: FileID): Boolean {
+        var current = id
+        repeat(64) {
+            val json = try {
+                c.http.json("GET", "/api/v1/files/$current")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: DriveError) {
+                return current == id && e.kind == Kind.NotFound
+            } catch (_: Throwable) {
+                return false
             }
-            after = raw.next
-        } while (after != null)
-    }
-
-    private fun descendants(folder: FileID, live: Map<FileID, FileItem>): List<FileItem> {
-        val out = HashMap<FileID, FileItem>()
-        val queue = ArrayDeque<FileID>()
-        queue += folder
-        val seen = HashSet<FileID>()
-        var steps = 0
-        while (queue.isNotEmpty() && steps < MAX_STEPS) {
-            val id = queue.removeFirst()
-            if (!seen.add(id)) continue
-            steps += 1
-            for (item in live.values) {
-                if (item.parent != id) continue
-                if (item.isFolder) {
-                    if (seen.add(item.id)) queue += item.id
-                } else if (!item.fromBackup) {
-                    out[item.id] = item
-                }
-            }
+            if (json.optBoolean("is_trashed", json.optBoolean("isTrashed", false))) return true
+            current = (json.opt("parent_id") as? String)?.takeIf { it.isNotEmpty() } ?: return false
         }
-        return out.values.toList()
-    }
-
-    private suspend fun goneFromServer(id: FileID): Boolean = try {
-        val json = c.http.json("GET", "/api/v1/files/$id")
-        json.optBoolean("isTrashed", false)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: DriveError) {
-        e.kind == Kind.NotFound
-    } catch (_: Throwable) {
-        false
+        return false
     }
 
     private suspend fun filesUnder(folder: FileID): List<FileItem> {
@@ -613,7 +599,10 @@ internal class OfflineFiles(
             val root = JSONObject(stored)
             val files = root.optJSONObject("files") ?: JSONObject()
             for (id in files.keys()) {
-                val row = files.optJSONObject(id) ?: continue
+                // Builds before this one wrote each entry as a text.
+                val row = files.optJSONObject(id)
+                    ?: files.optString(id).takeIf { it.isNotEmpty() }?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    ?: continue
                 entries[id] = Kept(
                     id = id,
                     name = row.optString("name", "File"),
@@ -660,9 +649,9 @@ internal class OfflineFiles(
                 put("chunkSize", kept.chunkSize?.toLong() ?: 0L)
                 put("nameEncrypted", kept.nameEncrypted ?: "")
                 if (kept.version != null) put("version", kept.version) else put("version", JSONObject.NULL)
-            }.toString())
+            })
         }
-        root.put("files", JSONObject(files.toString()))
+        root.put("files", files)
         root.put("folders", JSONArray(folders.toList()))
         val memberObj = JSONObject()
         for ((id, set) in members) memberObj.put(id, JSONArray(set.toList()))
@@ -674,7 +663,6 @@ internal class OfflineFiles(
         private const val PREFS = "drive_offline"
         private const val KEY_FILES = "state"
         private const val SIGN_OUT = "offline files"
-        private const val MAX_DEPTH = 32
         private const val MAX_STEPS = 5000
         private val DEFAULT_CHUNK: ULong = 4UL * 1024UL * 1024UL
 

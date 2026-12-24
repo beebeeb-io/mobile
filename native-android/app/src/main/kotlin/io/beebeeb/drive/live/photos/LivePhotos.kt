@@ -69,7 +69,7 @@ class LivePhotos(private val c: LiveContext) : PhotosService {
     private val prefs get() = c.app.getSharedPreferences("drive_photo_live", Context.MODE_PRIVATE)
 
     init {
-        c.onFilesChanged { changesFlow.tryEmit(Unit) }
+        scope.launch { core.changes.collect { changesFlow.tryEmit(Unit) } }
         c.onOpen {
             val settings = runCatching { previewSettings() }.getOrNull()
             if (settings != null && settings.enabled) PreviewJob.resume(c, settings)
@@ -114,15 +114,8 @@ class LivePhotos(private val c: LiveContext) : PhotosService {
         val day = section.day.atZone(zone).toLocalDate()
         val fromMs = day.atStartOfDay(zone).toInstant().toEpochMilli()
         val untilMs = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val store = core.handles().store
-        return c.core {
-            val page = c.client.files().photosPage(store, folders, fromMs, untilMs, after, 200u)
-            try {
-                Page(page.records().map { core.item(it) }, page.nextCursor())
-            } finally {
-                page.close()
-            }
-        }
+        val raw = core.page { files, store -> files.photosPage(store, folders, fromMs, untilMs, after, 200u) }
+        return Page(core.itemsOf(raw), raw.next)
     }
 
     override suspend fun totals(source: PhotoSource): PhotoTotals {
@@ -389,7 +382,7 @@ class LivePhotos(private val c: LiveContext) : PhotosService {
         val limit = PreviewJob.cacheLimit(c.app) ?: minOf(20 * gb, total / 10)
         val stored = runCatching { c.http.json("GET", "/api/v1/files/previews/summary") }.getOrNull()
         val storedPhotos = stored?.takeIf { it.has("count") && !it.isNull("count") }?.optInt("count")
-        val storedBytes = stored?.takeIf { it.has("totalBytes") && !it.isNull("totalBytes") }?.optLong("totalBytes")
+        val storedBytes = stored?.takeIf { it.has("total_bytes") && !it.isNull("total_bytes") }?.optLong("total_bytes")
         val skipped = PreviewJob.skipped(c.app)
         return PreviewUsage(
             photos = count,

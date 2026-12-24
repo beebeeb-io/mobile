@@ -28,7 +28,7 @@ internal class Drafts(private val c: LiveContext) {
             json.put("text", draft.text)
             if (draft.baseVersion != null) json.put("base", draft.baseVersion)
             val plain = json.toString().toByteArray(Charsets.UTF_8)
-            runBlocking {
+            runBlocking(Dispatchers.IO) {
                 withKey(of) { key ->
                     val sealed = key.encryptChunk(plain)
                     val bytes = sealed.nonce + sealed.ciphertext
@@ -48,7 +48,7 @@ internal class Drafts(private val c: LiveContext) {
             if (raw.size <= NONCE_BYTES) return null
             val nonce = raw.copyOfRange(0, NONCE_BYTES)
             val cipher = raw.copyOfRange(NONCE_BYTES, raw.size)
-            val plain = runBlocking { withKey(of) { key -> key.decryptChunk(nonce, cipher) } }
+            val plain = runBlocking(Dispatchers.IO) { withKey(of) { key -> key.decryptChunk(nonce, cipher) } }
             val obj = JSONObject(String(plain, Charsets.UTF_8))
             val text = obj.optString("text", "")
             val base = if (obj.has("base") && !obj.isNull("base")) obj.getString("base") else null
@@ -73,11 +73,11 @@ internal class Drafts(private val c: LiveContext) {
         }
     }
 
+    /** Only key work, no server and no store: it does not wait for the one core thread, which a long upload can hold. */
     private suspend fun <T> withKey(of: FileID, work: suspend (FileKeyHandle) -> T): T {
-        val master = withContext(c.io) { c.account.session()?.masterKey }
-            ?: throw IllegalStateException("not signed in")
+        val master = c.account.session()?.masterKey ?: throw IllegalStateException("not signed in")
         try {
-            val key = c.rawCore { master.deriveFileKey("draft $of".toByteArray(Charsets.UTF_8)) }
+            val key = master.deriveFileKey("draft $of".toByteArray(Charsets.UTF_8))
             try {
                 return work(key)
             } finally {

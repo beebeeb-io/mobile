@@ -513,7 +513,15 @@ class LivePeople(private val c: LiveContext) {
     /** Read now: an answer that cannot be had stops what is being shared. */
     private suspend fun notStopped(email: String) {
         val marks = marks()
-        if (stopped(marks, email, contact(email)?.userId)) {
+        val about = listOfNotNull(normalizeEmail(email), contact(email)?.userId)
+        // No key, no answer: that stops the sharing, it never lets it through.
+        val master = c.masterKeyOrLocked()
+        val refused = try {
+            about.any { said(marks, it, master)?.match == false }
+        } finally {
+            runCatching { master.close() }
+        }
+        if (refused) {
             throw DriveError(
                 Kind.Refused,
                 "Your safety numbers didn't match, so this person can't be invited until they do.",

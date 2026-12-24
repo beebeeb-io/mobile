@@ -8,6 +8,7 @@ import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.FileKind
 import io.beebeeb.drive.core.ReceivedLink
 import io.beebeeb.drive.live.DriveErrors
+import io.beebeeb.drive.live.DriveLive
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.files.KindOf
 import io.beebeeb.drive.live.toDriveError
@@ -33,7 +34,8 @@ import java.util.concurrent.ConcurrentHashMap
 class ReceivedLinks(private val c: LiveContext) {
     private val received: MutableMap<String, ReceivedLinkHandle> = HashMap()
     private val fetched = ConcurrentHashMap<String, File>()
-    private val transfers: LiveTransfers by lazy { LiveTransfers(c) }
+    /** The app's one upload queue. A second one would write over its records. */
+    private val transfers: LiveTransfers get() = DriveLive.services.transfers as LiveTransfers
 
     init {
         // A save cut off by the app being ended leaves its readable copy behind.

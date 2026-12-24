@@ -17,6 +17,7 @@ import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.PreviewSettings
 import io.beebeeb.drive.core.RebuildState
 import io.beebeeb.drive.live.DriveLive
+import io.beebeeb.drive.live.backup.MediaSource
 import io.beebeeb.drive.live.LiveContext
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -204,7 +205,7 @@ object PreviewJob {
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     val fileId = cursor.getString(0)
-                    val asset = cursor.getString(1)?.toLongOrNull() ?: continue
+                    val asset = cursor.getString(1)?.let { MediaSource.mediaIdOf(app, it) } ?: continue
                     if (!fileId.isNullOrEmpty()) out[fileId] = asset
                 }
             }
@@ -246,9 +247,9 @@ object PreviewJob {
         val made = HashSet<String>()
         for (i in 0 until files.length()) {
             val file = files.optJSONObject(i) ?: continue
-            if (file.optBoolean("hasPreview", false) &&
-                file.optString("previewFormat") == "jpeg" &&
-                file.optInt("previewPx", 0) == settings.pixels
+            if (file.optBoolean("has_preview", false) &&
+                file.optString("preview_format") == "jpeg" &&
+                file.optInt("preview_px", 0) == settings.pixels
             ) {
                 val id = file.optString("id")
                 if (id.isNotEmpty()) made += id
