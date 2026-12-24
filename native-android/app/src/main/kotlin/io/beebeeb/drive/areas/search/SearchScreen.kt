@@ -20,9 +20,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileID
@@ -47,6 +49,7 @@ import io.beebeeb.kit.ASearchBar
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.LocalAScreenEnd
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -54,6 +57,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SearchScreen(services: Services, router: Router) {
     val scope = rememberCoroutineScope()
+    // The app's own scope: the action goes on when its sheet closes or the search page is left.
+    val appScope = (LocalContext.current.applicationContext as DriveApp).scope
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     val recents by services.settings.recentSearches.collectAsState()
@@ -216,7 +221,7 @@ fun SearchScreen(services: Services, router: Router) {
                 onShare = { selection.singleOrNull()?.let { router.present(Route.Share(it)) } },
                 onOffline = {
                     val ids = selection.toList()
-                    scope.launch {
+                    appScope.launch(Dispatchers.Main) {
                         try {
                             ids.forEach { services.files.setOffline(it, true) }
                             endSelecting()
@@ -230,12 +235,12 @@ fun SearchScreen(services: Services, router: Router) {
                 },
                 onTrash = {
                     val ids = selection.toList()
-                    scope.launch {
+                    appScope.launch(Dispatchers.Main) {
                         try {
                             services.files.trash(ids)
                             endSelecting()
                             router.toast(movedText, undo = {
-                                scope.launch {
+                                appScope.launch(Dispatchers.Main) {
                                     try {
                                         services.files.restore(ids)
                                     } catch (c: CancellationException) {
@@ -257,7 +262,7 @@ fun SearchScreen(services: Services, router: Router) {
                 onDuplicate = {
                     val target = only
                     if (target != null) {
-                        scope.launch {
+                        appScope.launch(Dispatchers.Main) {
                             try {
                                 services.files.duplicate(target.id)
                                 endSelecting()
@@ -276,8 +281,16 @@ fun SearchScreen(services: Services, router: Router) {
                         try {
                             val pick = router.pickFolder(moveTitle)
                             if (pick != null) {
-                                services.files.move(ids, pick.id)
-                                endSelecting()
+                                appScope.launch(Dispatchers.Main) {
+                                    try {
+                                        services.files.move(ids, pick.id)
+                                        endSelecting()
+                                    } catch (c: CancellationException) {
+                                        throw c
+                                    } catch (e: Throwable) {
+                                        router.toast(e.words ?: errorText)
+                                    }
+                                }
                             }
                         } catch (c: CancellationException) {
                             throw c

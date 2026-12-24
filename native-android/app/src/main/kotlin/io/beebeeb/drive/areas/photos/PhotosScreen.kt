@@ -19,11 +19,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.DriveError
@@ -52,6 +54,7 @@ import io.beebeeb.kit.AScreen
 import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkTone
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -87,6 +90,8 @@ private fun columnLabel(columns: Int): Int = when (columns) {
 @Composable
 fun PhotosScreen(services: Services, router: Router) {
     val scope = rememberCoroutineScope()
+    // The app's own scope: the action goes on when the selection bar closes or the tab is left.
+    val appScope = (LocalContext.current.applicationContext as DriveApp).scope
     val columns by services.settings.photoColumns.collectAsState()
     val notice by services.photos.listingNotice.collectAsState()
     val backupSettings by services.backup.settings.collectAsState()
@@ -402,7 +407,7 @@ fun PhotosScreen(services: Services, router: Router) {
                     val ids = selection.toList()
                     selecting = false
                     selection = emptySet()
-                    scope.launch {
+                    appScope.launch(Dispatchers.Main) {
                         try {
                             ids.forEach { services.files.setOffline(it, true) }
                             router.toast(keptOnPhone)
@@ -419,11 +424,11 @@ fun PhotosScreen(services: Services, router: Router) {
                     val ids = selection.toList()
                     selecting = false
                     selection = emptySet()
-                    scope.launch {
+                    appScope.launch(Dispatchers.Main) {
                         try {
                             services.files.trash(ids)
                             router.toast(movedToTrash, undo = {
-                                scope.launch {
+                                appScope.launch(Dispatchers.Main) {
                                     try {
                                         services.files.restore(ids)
                                     } catch (e: CancellationException) {
@@ -446,16 +451,18 @@ fun PhotosScreen(services: Services, router: Router) {
                     val ids = selection.toList()
                     scope.launch {
                         val pick = router.pickFolder(moveTitle) ?: return@launch
-                        try {
-                            services.files.move(ids, pick.id)
-                            selecting = false
-                            selection = emptySet()
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: DriveError) {
-                            router.toast(e.text)
-                        } catch (_: Exception) {
-                            router.toast(errorText)
+                        appScope.launch(Dispatchers.Main) {
+                            try {
+                                services.files.move(ids, pick.id)
+                                selecting = false
+                                selection = emptySet()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: DriveError) {
+                                router.toast(e.text)
+                            } catch (_: Exception) {
+                                router.toast(errorText)
+                            }
                         }
                     }
                 },

@@ -29,8 +29,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.beebeeb.drive.DriveApp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.AppTab
 import io.beebeeb.drive.core.DriveError
@@ -59,6 +61,7 @@ import io.beebeeb.kit.AkIcon
 import io.beebeeb.kit.AkSize
 import io.beebeeb.kit.LocalAScreenEnd
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -92,6 +95,8 @@ private fun readOnlyFolder(folder: FileID?, here: FileItem?): Boolean =
 fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     val files = services.files
     val scope = rememberCoroutineScope()
+    // The app's own scope: trash, move, duplicate and keep offline go on when the page closes.
+    val appScope = (LocalContext.current.applicationContext as DriveApp).scope
     val viewMode by services.settings.viewMode.collectAsState()
 
     var chosen by remember(folder) { mutableStateOf<FolderView?>(null) }
@@ -119,9 +124,9 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     val couldNotTrash = stringResource(R.string.actions_could_not_trash)
     val couldNotRestore = stringResource(R.string.actions_could_not_restore)
     val movedTrash = stringResource(R.string.actions_moved_trash)
+    val movedText = stringResource(R.string.files_moved)
     val moveTo = stringResource(R.string.actions_move_to)
     val couldNotMove = stringResource(R.string.actions_could_not_move)
-    val movedText = stringResource(R.string.files_moved)
     val couldNotCopy = stringResource(R.string.actions_could_not_copy)
     val duplicatedText = stringResource(R.string.actions_duplicated)
     val addLabel = stringResource(R.string.files_add)
@@ -343,7 +348,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                     val ids = picked.map { it.id }
                     if (ids.isNotEmpty()) {
                         stopSelecting()
-                        scope.launch {
+                        appScope.launch(Dispatchers.Main) {
                             if (act(couldNotKeep) { ids.forEach { files.setOffline(it, true) } }) router.toast(keptPhone)
                         }
                     }
@@ -352,12 +357,12 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                     val ids = picked.map { it.id }
                     if (ids.isNotEmpty()) {
                         stopSelecting()
-                        scope.launch {
+                        appScope.launch(Dispatchers.Main) {
                             if (act(couldNotTrash) { files.trash(ids) }) {
                                 router.toast(
                                     movedTrash,
                                     undo = {
-                                        scope.launch {
+                                        appScope.launch(Dispatchers.Main) {
                                             try {
                                                 files.restore(ids)
                                             } catch (c: CancellationException) {
@@ -383,9 +388,13 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                             } catch (_: Exception) {
                                 null
                             }
-                            if (pick != null && act(couldNotMove) { files.move(ids, pick.id) }) {
-                                stopSelecting()
-                                router.toast(movedText)
+                            if (pick != null) {
+                                appScope.launch(Dispatchers.Main) {
+                                    if (act(couldNotMove) { files.move(ids, pick.id) }) {
+                                        stopSelecting()
+                                        router.toast(movedText)
+                                    }
+                                }
                             }
                         }
                     }
@@ -406,7 +415,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                 onDuplicate = {
                     single?.let { one ->
                         stopSelecting()
-                        scope.launch {
+                        appScope.launch(Dispatchers.Main) {
                             if (act(couldNotCopy) { files.duplicate(one.id) }) router.toast(duplicatedText)
                         }
                     }
@@ -644,6 +653,6 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     }
     val sheetItem = actionItem
     if (sheetItem != null) {
-        FileActionsSheet(item = sheetItem, services = services, router = router, onDismiss = { actionItem = null }, scope = scope)
+        FileActionsSheet(item = sheetItem, services = services, router = router, onDismiss = { actionItem = null })
     }
 }
