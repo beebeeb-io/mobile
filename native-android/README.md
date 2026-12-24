@@ -9,6 +9,7 @@ Kotlin and Compose on our `android-kit`. End-to-end encrypted storage, backed up
 | `gradle/libs.versions.toml` | every version, in one place |
 | `gradle.properties` | names the folder with core (`build/core-src`) and the kit (`../../android-kit`) |
 | `CORE_REV` | the revision of core the app is built with |
+| `KIT_REV` | the revision of `android-kit` (branch `drive-parts-main`) the app is built with |
 | `scripts/build-android-core.sh` | fetches core at `CORE_REV` and builds the native library and the Kotlin functions |
 | `app/src/main/AndroidManifest.xml` | the app, its launcher and the account links |
 | `app/src/main/kotlin/io/beebeeb/drive/` | the app's Kotlin |
@@ -21,4 +22,4 @@ Kotlin and Compose on our `android-kit`. End-to-end encrypted storage, backed up
 - **Three build types:** `debug`, `trial` (the release build beside the real app, another server, the debug key) and `release` (`io.beebeeb.app`). All three can be on one phone.
 - **Links:** `https://app.beebeeb.io` with `autoVerify` for the account pages, and `beebeeb-drive://signin` back from the browser.
 - **Signing:** release signs from `keystore.properties` beside `settings.gradle.kts` when it exists; the file and the key are never in this repository.
-- **Building:** the Gradle wrapper is in this folder (Gradle 9.9.4): `./gradlew :app:assembleDebug`. It needs JDK 21, Android SDK platform 37.1, NDK 28.2.13676358, Rust and `cargo-ndk`, and `android-kit` checked out beside the repository. Run `scripts/build-android-core.sh` first.
+- **Building:** the Gradle wrapper is in this folder (Gradle 9.9.4): `./gradlew :app:assembleDebug`. It needs JDK 21, Android SDK platform 37.1, NDK 28.2.13676358, Rust and `cargo-ndk`, and `android-kit` checked out beside the repository. Run `scripts/build-android-core.sh` first, and check out `android-kit` at the revision in `KIT_REV`.
