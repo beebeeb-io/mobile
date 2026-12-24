@@ -144,8 +144,6 @@ internal suspend fun unregisterStoredDevices(c: LiveContext, store: DataStore<Pr
 internal object Keys {
     val theme = stringPreferencesKey("theme")
     val viewMode = stringPreferencesKey("viewMode")
-    val lockOn = booleanPreferencesKey("lockOn")
-    val lockDelay = intPreferencesKey("lockDelay")
     val photoLoading = stringPreferencesKey("photoLoading")
     val photoColumns = intPreferencesKey("photoColumns")
     val recentSearches = stringPreferencesKey("recentSearches")

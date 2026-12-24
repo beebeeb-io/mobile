@@ -149,9 +149,9 @@ class LiveSettings internal constructor(
         write { it[Keys.viewMode] = if (mode == ViewMode.Grid) "grid" else "list" }
     }
 
-    override suspend fun setLockOn(on: Boolean) { write { it[Keys.lockOn] = on } }
+    override suspend fun setLockOn(on: Boolean) {}
 
-    override suspend fun setLockDelay(seconds: Int) { write { it[Keys.lockDelay] = seconds } }
+    override suspend fun setLockDelay(seconds: Int) {}
 
     override suspend fun setPhotoLoading(loading: PhotoLoading) {
         write {
