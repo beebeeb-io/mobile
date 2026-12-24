@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.FirstLoad
@@ -47,46 +49,58 @@ fun GettingReadyScreen(services: Services, router: Router, modifier: Modifier = 
     val first by services.files.firstLoad.collectAsState()
     val scope = rememberCoroutineScope()
     var asked by remember { mutableStateOf(false) }
+    var had by remember { mutableStateOf(first != null) }
     val load = first
-    val waiting = load?.thumbnailsWaitingForWifi == true
+
+    // It closes itself when the list is ready, as on the iPhone; the X or back only leaves it.
+    LaunchedEffect(load) {
+        if (load != null) {
+            had = true
+        } else if (had) {
+            had = false
+            router.dismiss()
+        }
+    }
 
     AScreen(
         modifier = modifier,
+        scroll = null,
         bar = { ABar(onClose = { router.dismiss() }) },
         bottom = {
-            if (waiting) {
-                AActions {
-                    ABtn(
-                        label = stringResource(R.string.status_ready_use_mobile_data),
-                        onClick = {
-                            asked = true
-                            scope.launch {
-                                try {
-                                    services.settings.startThumbnailJob()
-                                } catch (c: CancellationException) {
-                                    throw c
-                                } catch (_: Throwable) {
-                                    asked = false
-                                }
+            AActions {
+                ABtn(
+                    label = stringResource(R.string.status_ready_use_mobile_data),
+                    onClick = {
+                        asked = true
+                        scope.launch {
+                            try {
+                                services.settings.startThumbnailJob()
+                            } catch (c: CancellationException) {
+                                throw c
+                            } catch (_: Throwable) {
+                                asked = false
                             }
-                        },
-                        kind = ABtnKind.Text,
-                        size = ABtnSize.Medium,
-                        enabled = !asked,
-                    )
-                }
+                        }
+                    },
+                    kind = ABtnKind.Text,
+                    size = ABtnSize.Medium,
+                    enabled = !asked,
+                )
             }
         },
     ) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 32.dp)) {
-            Text(stringResource(R.string.status_ready_title), style = Ak.type.title, color = Ak.colors.ink)
+        Column(
+            Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(stringResource(R.string.status_ready_title), style = Ak.type.large, color = Ak.colors.ink)
             Text(
                 stringResource(R.string.status_ready_text),
                 Modifier.padding(top = 8.dp),
-                style = Ak.type.sub,
+                style = Ak.type.body,
                 color = Ak.colors.ink2,
             )
-            ReadyProgress(load)
+            ReadyProgress(load, top = 24.dp)
             ReadyParts(load)
         }
     }
@@ -104,19 +118,19 @@ fun GettingReadyStrip(services: Services, router: Router, modifier: Modifier = M
             .padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp),
     ) {
         Text(stringResource(R.string.status_ready_title), style = Ak.type.title, color = Ak.colors.ink)
-        ReadyProgress(load)
+        ReadyProgress(load, top = 12.dp)
         SlimParts(load)
     }
 }
 
 @Composable
-private fun ReadyProgress(load: FirstLoad?) {
+private fun ReadyProgress(load: FirstLoad?, top: Dp) {
     val value = if (load == null || load.total <= 0) {
         null
     } else {
         (load.done.toFloat() / load.total.toFloat()).coerceIn(0f, 1f)
     }
-    AProgress(Modifier.padding(top = 16.dp), value = value)
+    AProgress(Modifier.padding(top = top), value = value)
     if (load == null) return
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -184,7 +198,7 @@ private fun PartRow(part: String, state: String, line: Boolean) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(part, style = Ak.type.sub, color = Ak.colors.ink)
+            Text(part, style = Ak.type.body, color = Ak.colors.ink)
             Text(state, style = Ak.type.sub, color = Ak.colors.sub)
         }
     }

@@ -266,14 +266,14 @@ fun AvailableOfflineScreen(services: Services, router: Router, modifier: Modifie
                     Row(
                         Modifier.fillMaxWidth().padding(top = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom,
                     ) {
                         Text(
                             formatSize(total),
-                            style = Ak.type.sub.copy(fontWeight = FontWeight.SemiBold),
+                            Modifier.alignByBaseline(),
+                            style = Ak.type.body.copy(fontWeight = FontWeight.SemiBold),
                             color = Ak.colors.ink,
                         )
-                        Text(status, style = Ak.type.sub, color = Ak.colors.sub)
+                        Text(status, Modifier.alignByBaseline(), style = Ak.type.sub, color = Ak.colors.sub)
                     }
                 }
             }

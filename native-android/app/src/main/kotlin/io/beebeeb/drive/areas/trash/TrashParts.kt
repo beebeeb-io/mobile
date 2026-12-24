@@ -1,15 +1,26 @@
 package io.beebeeb.drive.areas.trash
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import io.beebeeb.account.AccountClient
+import io.beebeeb.account.BeebeebConfirm
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileItem
@@ -29,20 +40,23 @@ import io.beebeeb.kit.AkIcon
 @Composable
 internal fun TrashSummaryLine(count: Int, bytes: Long) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
-        Text(
-            pluralStringResource(R.plurals.trash_items, count, countText(count)),
-            style = Ak.type.sub.copy(fontWeight = FontWeight.SemiBold),
-            color = Ak.colors.ink,
-        )
-        Text(
-            stringResource(R.string.trash_bytes, formatSize(bytes)),
-            Modifier.padding(top = 2.dp),
-            style = Ak.type.sub,
-            color = Ak.colors.sub,
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                pluralStringResource(R.plurals.trash_items, count, countText(count)),
+                Modifier.alignByBaseline(),
+                style = Ak.type.body.copy(fontWeight = FontWeight.SemiBold),
+                color = Ak.colors.ink,
+            )
+            Text(
+                stringResource(R.string.trash_bytes, formatSize(bytes)),
+                Modifier.alignByBaseline(),
+                style = Ak.type.sub,
+                color = Ak.colors.sub,
+            )
+        }
         Text(
             stringResource(R.string.trash_note),
-            Modifier.padding(top = 8.dp, bottom = 8.dp),
+            Modifier.padding(top = 4.dp, bottom = 8.dp),
             style = Ak.type.sub,
             color = Ak.colors.sub,
         )
@@ -51,14 +65,24 @@ internal fun TrashSummaryLine(count: Int, bytes: Long) {
 
 @Composable
 internal fun EmptyingNote(progress: TrashProgress) {
-    val text = if (progress.total > TrashProgress.part) {
+    val rest = if (progress.total > TrashProgress.part) {
         stringResource(R.string.trash_emptying_parts, progress.done, progress.total)
     } else {
         stringResource(R.string.trash_emptying, progress.done, progress.total)
     }
+    val ink = Ak.colors.ink
+    val ink2 = Ak.colors.sub
+    val title = stringResource(R.string.trash_emptying_title)
+    val text = remember(title, rest, ink, ink2) {
+        buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = ink)) { append(title) }
+            append(" ")
+            withStyle(SpanStyle(color = ink2)) { append(rest) }
+        }
+    }
     val value = if (progress.total > 0) progress.done.toFloat() / progress.total.toFloat() else null
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
-        Text(text, style = Ak.type.sub, color = Ak.colors.ink)
+        Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Ak.type.sub, color = Ak.colors.sub)
         AProgress(Modifier.padding(top = 12.dp), value = value)
     }
 }
@@ -87,9 +111,33 @@ internal data class TrashConfirm(
     val empty: Boolean,
 )
 
-/** DA-0749: asks for the authenticator code before anything is deleted for good. */
+/**
+ * DA-0749: the proof step before anything is deleted for good. BeebeebConfirm when the shell supplies the account,
+ * otherwise the drawn code dialog. The service calls carry no token yet (P10/P19).
+ */
 @Composable
-internal fun TrashConfirmDialog(dialog: TrashConfirm, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun TrashConfirmDialog(
+    dialog: TrashConfirm,
+    account: AccountClient?,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    if (account != null) {
+        val title = if (dialog.empty) {
+            stringResource(R.string.trash_confirm_empty_title)
+        } else if (dialog.count == 1) {
+            stringResource(R.string.trash_confirm_delete_one)
+        } else {
+            stringResource(R.string.trash_confirm_delete_many)
+        }
+        BeebeebConfirm(
+            account = account,
+            title = title,
+            onConfirmed = { onConfirm() },
+            onCancel = onDismiss,
+        )
+        return
+    }
     val itemsText = pluralStringResource(R.plurals.trash_items, dialog.count, countText(dialog.count))
     TrashProof(
         title = stringResource(if (dialog.empty) R.string.trash_empty_dialog_title else R.string.trash_delete_dialog_title),

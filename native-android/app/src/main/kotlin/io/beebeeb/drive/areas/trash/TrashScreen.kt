@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import io.beebeeb.account.AccountClient
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileItem
@@ -50,7 +51,7 @@ import kotlinx.coroutines.launch
  * for good asks for the authenticator code and carries on when the screen is left.
  */
 @Composable
-fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifier) {
+fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifier, account: AccountClient? = null) {
     val files = services.files
     val scope = rememberCoroutineScope()
     val emptying by files.emptying.collectAsState()
@@ -68,18 +69,12 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
     var busy by remember { mutableStateOf(false) }
     var wasEmptying by remember { mutableStateOf(false) }
 
-    val titleText = stringResource(R.string.trash_title)
-    val emptyAction = stringResource(R.string.trash_empty_action)
-    val emptyTitle = stringResource(R.string.trash_empty_title)
-    val emptyBody = stringResource(R.string.trash_empty_text)
-    val restoreText = stringResource(R.string.trash_restore)
-    val deleteText = stringResource(R.string.trash_delete_forever)
-    val restoredText = stringResource(R.string.trash_restored)
-    val couldNotRestoreText = stringResource(R.string.trash_could_not_restore)
-    val emptiedText = stringResource(R.string.trash_emptied)
-    val couldNotEmptyText = stringResource(R.string.trash_could_not_empty)
-    val couldNotDeleteText = stringResource(R.string.trash_could_not_delete)
-    val couldNotLoadText = stringResource(R.string.trash_could_not_load)
+    val titleText = stringResource(R.string.trash_title); val emptyAction = stringResource(R.string.trash_empty_action)
+    val emptyTitle = stringResource(R.string.trash_empty_title); val emptyBody = stringResource(R.string.trash_empty_text)
+    val restoreText = stringResource(R.string.trash_restore); val deleteText = stringResource(R.string.trash_delete_forever)
+    val restoredText = stringResource(R.string.trash_restored); val couldNotRestoreText = stringResource(R.string.trash_could_not_restore)
+    val emptiedText = stringResource(R.string.trash_emptied); val couldNotEmptyText = stringResource(R.string.trash_could_not_empty)
+    val couldNotDeleteText = stringResource(R.string.trash_could_not_delete); val couldNotLoadText = stringResource(R.string.trash_could_not_load)
     val tryAgainText = stringResource(R.string.trash_try_again)
 
     suspend fun load(): Throwable? {
@@ -184,14 +179,8 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
     }
 
     fun askEmpty() {
-        val sum = summary
         val list = items.orEmpty()
-        confirm = TrashConfirm(
-            ids = emptyList(),
-            count = sum?.count ?: list.size,
-            bytes = sum?.bytes ?: list.sumOf { it.size },
-            empty = true,
-        )
+        confirm = TrashConfirm(emptyList(), summary?.count ?: list.size, summary?.bytes ?: list.sumOf { it.size }, true)
     }
 
     fun act(chosen: TrashConfirm) {
@@ -320,8 +309,13 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
                 ABar(
                     title = titleText,
                     onBack = { router.dismiss() },
-                    textAction = if (list.isNotEmpty() && active == null) {
-                        ATextAction(label = emptyAction, danger = true, onClick = { askEmpty() })
+                    textAction = if (list.isNotEmpty() || active != null) {
+                        ATextAction(
+                            label = emptyAction,
+                            enabled = active == null && !busy,
+                            danger = true,
+                            onClick = { askEmpty() },
+                        )
                     } else {
                         null
                     },
@@ -339,7 +333,7 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
             contentPadding = PaddingValues(bottom = LocalAScreenEnd.current),
         ) {
             itemsIndexed(list, key = { _, item -> item.id }) { index, item ->
-                ARowLine(line = index > 0 && active == null) {
+                ARowLine(line = index > 0 && active == null, modifier = Modifier.animateItem()) {
                     val click = fun() { if (selecting) toggle(item.id) else openDetails(item) }
                     val longClick = fun() {
                         if (selecting) toggle(item.id) else selection = setOf(item.id)
@@ -393,8 +387,12 @@ fun TrashScreen(services: Services, router: Router, modifier: Modifier = Modifie
     if (dialog != null) {
         TrashConfirmDialog(
             dialog = dialog,
+            account = account,
             onDismiss = { confirm = null },
-            onConfirm = { act(dialog) },
+            onConfirm = {
+                // The token or code is collected; the service calls take no token yet (P10/P19).
+                act(dialog)
+            },
         )
     }
 }

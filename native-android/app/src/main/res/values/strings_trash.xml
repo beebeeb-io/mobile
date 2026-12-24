@@ -22,8 +22,12 @@
     <string name="trash_dialog_bold">%1$s and %2$s will be permanently deleted.</string>
     <string name="trash_dialog_rest">They can\'t be restored by you or by Beebeeb, on any device.</string>
     <string name="trash_code_label">Authenticator code</string>
-    <string name="trash_emptying">Emptying Trash. %1$d of %2$d items deleted for good. You can leave this screen; it carries on.</string>
-    <string name="trash_emptying_parts">Emptying Trash. %1$d of %2$d items deleted for good. You can leave this screen. It asks for your password every 500 items.</string>
+    <string name="trash_confirm_empty_title">Authenticate to empty Trash</string>
+    <string name="trash_confirm_delete_one">Authenticate to permanently delete this item</string>
+    <string name="trash_confirm_delete_many">Authenticate to permanently delete these items</string>
+    <string name="trash_emptying_title">Emptying Trash.</string>
+    <string name="trash_emptying">%1$d of %2$d items deleted for good. You can leave this screen; it carries on.</string>
+    <string name="trash_emptying_parts">%1$d of %2$d items deleted for good. You can leave this screen. It asks for your password every 500 items.</string>
     <string name="trash_emptied">Trash emptied</string>
     <string name="trash_could_not_empty">Couldn\'t empty Trash.</string>
     <string name="trash_could_not_delete">Couldn\'t delete them. Check your connection.</string>
