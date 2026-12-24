@@ -1,5 +1,6 @@
 package io.beebeeb.drive.areas.scan
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,12 +20,14 @@ import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.UploadSource
+import io.beebeeb.drive.areas.add.Staging
 import io.beebeeb.drive.kit.dayText
 import io.beebeeb.drive.kit.words
 import io.beebeeb.kit.ADialog
 import io.beebeeb.kit.ADialogAction
 import io.beebeeb.kit.AField
 import io.beebeeb.kit.BeebeebTheme
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -41,9 +44,9 @@ private sealed interface ScanStep {
  * DA-0419 to DA-0419c: scan a document. The camera page takes pages; every page opens the check page where
  * pages can be retaken, added and saved as one PDF into the folder the person was in.
  *
- * The pages stand in memory only: nothing is written to the phone, so nothing is left when the scan is
- * cancelled, the app closes or the app starts again. The PDF is made off the main thread, then encrypted and
- * queued by [Services.transfers].
+ * The pages stand in memory only until Save: nothing is written to the phone before that, so nothing is left when
+ * the scan is cancelled, the app closes or the app starts again. Save writes one PDF to the app's own cache for a
+ * moment, makes it off the main thread, then hands it to [Services.transfers] and deletes it.
  */
 @Composable
 fun ScanScreen(folder: FileID?, services: Services, router: Router) {
@@ -55,6 +58,7 @@ fun ScanScreen(folder: FileID?, services: Services, router: Router) {
     var askName by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val addFail = stringResource(R.string.add_could_not_add)
     val presented = rememberPresentedId(router)
@@ -90,8 +94,13 @@ fun ScanScreen(folder: FileID?, services: Services, router: Router) {
         val toSave = pages
         scope.launch {
             try {
-                val bytes = withContext(Dispatchers.Default) { ScanPdf.build(toSave.map { it.bitmap }) }
-                services.transfers.add(listOf(UploadSource.Data(bytes, name)), folder)
+                val file = File(Staging.cameraDir(context), name.replace('/', '-'))
+                try {
+                    withContext(Dispatchers.Default) { ScanPdf.build(toSave.map { it.bitmap }, file) }
+                    services.transfers.add(listOf(UploadSource.File(Uri.fromFile(file))), folder)
+                } finally {
+                    file.delete()
+                }
                 askName = false
                 // The readable pages and the PDF are gone as soon as the encrypted copy is ready.
                 pages = emptyList()
