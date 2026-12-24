@@ -67,7 +67,7 @@ fun ViewerOverlays(
                 title = stringResource(R.string.viewer_rename_title),
                 action = stringResource(R.string.viewer_rename_title),
                 initial = item.name,
-                folder = null,
+                folder = item.parent,
                 isFolder = false,
                 transfers = services.transfers,
                 onDismiss = onRenameDismiss,
