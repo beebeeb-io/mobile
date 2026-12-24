@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import io.beebeeb.account.AccountState
 import io.beebeeb.drive.core.AppTheme
 import io.beebeeb.drive.core.CacheKind
 import io.beebeeb.drive.core.CacheUse
@@ -102,10 +103,11 @@ class LiveSettings internal constructor(
 
     private val folderViews = MutableStateFlow<Map<String, FolderView>>(emptyMap())
 
-    override val firstRun: StateFlow<FirstRunState> = stored.map { prefs ->
-        val uid = c.userId ?: return@map FirstRunState()
-        SettingsCodec.parseFirstRun(prefs[Keys.firstRun(uid)])
-    }.stateIn(scope, SharingStarted.Eagerly, FirstRunState())
+    override val firstRun: StateFlow<FirstRunState> =
+        combine(stored, c.account.state) { prefs, state ->
+            val uid = (state as? AccountState.SignedIn)?.profile?.userId
+            if (uid == null) FirstRunState(done = true) else SettingsCodec.parseFirstRun(prefs[Keys.firstRun(uid)])
+        }.stateIn(scope, SharingStarted.Eagerly, FirstRunState(done = true))
 
     init {
         scope.launch {
@@ -169,7 +171,7 @@ class LiveSettings internal constructor(
     }
 
     override suspend fun setFirstRun(state: FirstRunState) {
-        val uid = c.userId ?: return
+        val uid = (c.account.state.value as? AccountState.SignedIn)?.profile?.userId ?: c.userId ?: return
         val json = JSONObject()
             .put("done", state.done)
             .put("cardDismissed", state.cardDismissed)
