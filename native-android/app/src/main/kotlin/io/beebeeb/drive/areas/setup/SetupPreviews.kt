@@ -310,7 +310,7 @@ internal fun PreviewsStep(
                 label = stringResource(R.string.setup_previews_format),
                 items = listOf(formatNames[1]),
                 selected = 0,
-                onSelect = {},
+                enabled = false,
             )
         }
         Row(

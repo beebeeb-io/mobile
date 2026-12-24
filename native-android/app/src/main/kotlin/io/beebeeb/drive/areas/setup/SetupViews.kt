@@ -150,7 +150,7 @@ internal fun SetupPick(
     label: String,
     items: List<String>,
     selected: Int,
-    onSelect: (Int) -> Unit,
+    onSelect: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
@@ -164,9 +164,9 @@ internal fun SetupPick(
         ASeg(
             items = items,
             selected = selected,
-            onSelect = onSelect,
+            onSelect = { onSelect?.invoke(it) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            enabled = enabled,
+            enabled = enabled && onSelect != null,
         )
         Spacer(Modifier.height(16.dp))
     }
