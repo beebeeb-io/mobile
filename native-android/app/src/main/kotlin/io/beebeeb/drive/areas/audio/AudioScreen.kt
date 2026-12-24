@@ -174,6 +174,7 @@ fun AudioScreen(files: List<FileItem>, start: FileID, services: Services, router
                 actionsOpen = false
                 AudioPlayer.refresh()
             },
+            scope = scope,
         )
     }
     ask?.let { go -> OpenElsewhereDialog(onDismiss = { ask = null }, onOpen = { ask = null; go() }) }
