@@ -1,5 +1,7 @@
 package io.beebeeb.drive.areas.backup
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -82,6 +84,17 @@ internal fun WhatToBackUpPage(
         }
     }
 
+    /** Gives back the kept read access of photos that leave the selection. */
+    fun releaseLeft(next: List<String>?) {
+        val kept = next.orEmpty().toSet()
+        for (old in settings.albums.orEmpty()) {
+            if (old in kept) continue
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(Uri.parse(old), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+    }
+
     fun chooseAll() {
         scope.launch {
             val state = services.system.permission(Permission.Photos)
@@ -89,21 +102,26 @@ internal fun WhatToBackUpPage(
                 val result = services.system.ask(Permission.Photos)
                 access = result
                 if (!result.allows) {
+                    releaseLeft(null)
                     save(settings.copy(albums = null))
                     if (result == PermissionState.Denied) showAccess = true
                     return@launch
                 }
+                releaseLeft(null)
                 save(settings.copy(albums = null, photos = true))
                 return@launch
             }
+            releaseLeft(null)
             save(settings.copy(albums = null))
         }
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         if (uris.isNotEmpty()) {
+            val next = uris.map { it.toString() }
+            releaseLeft(next)
             keepUriAccess(context, uris)
-            save(settings.copy(albums = uris.map { it.toString() }, photos = true))
+            save(settings.copy(albums = next, photos = true))
         }
     }
 
