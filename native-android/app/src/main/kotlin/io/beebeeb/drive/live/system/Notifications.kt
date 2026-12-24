@@ -16,6 +16,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import io.beebeeb.drive.R
 import io.beebeeb.drive.core.AppTheme
 import io.beebeeb.drive.core.FileSort
 import io.beebeeb.drive.core.FirstRunState
@@ -52,20 +53,20 @@ internal object NotificationChannels {
 
     private class Row(
         val id: String,
-        val name: String,
+        val nameRes: Int,
         val importance: Int,
         val privateOnLock: Boolean,
     )
 
     private val rows = listOf(
-        Row(security, "New sign-ins and security changes", NotificationManager.IMPORTANCE_HIGH, false),
-        Row(shared, "Shared with you", NotificationManager.IMPORTANCE_DEFAULT, false),
-        Row(fileUpdates, "File updates", NotificationManager.IMPORTANCE_DEFAULT, false),
-        Row(storage, "Storage warnings", NotificationManager.IMPORTANCE_DEFAULT, false),
-        Row(backupFinished, "Backup finished", NotificationManager.IMPORTANCE_DEFAULT, true),
-        Row(backupAttention, "Backup needs attention", NotificationManager.IMPORTANCE_DEFAULT, true),
-        Row(dailySummary, "Daily summary", NotificationManager.IMPORTANCE_LOW, true),
-        Row(weeklyCheckIn, "Weekly check-in", NotificationManager.IMPORTANCE_LOW, true),
+        Row(security, R.string.notify_security_title, NotificationManager.IMPORTANCE_HIGH, false),
+        Row(shared, R.string.notify_shared, NotificationManager.IMPORTANCE_DEFAULT, false),
+        Row(fileUpdates, R.string.notify_updates, NotificationManager.IMPORTANCE_DEFAULT, false),
+        Row(storage, R.string.notify_storage, NotificationManager.IMPORTANCE_DEFAULT, false),
+        Row(backupFinished, R.string.notify_backup_done, NotificationManager.IMPORTANCE_DEFAULT, true),
+        Row(backupAttention, R.string.notify_backup_attention, NotificationManager.IMPORTANCE_DEFAULT, true),
+        Row(dailySummary, R.string.notify_daily, NotificationManager.IMPORTANCE_LOW, true),
+        Row(weeklyCheckIn, R.string.notify_weekly, NotificationManager.IMPORTANCE_LOW, true),
     )
 
     /** Creates the channels once; a channel the user changed keeps his choice. */
@@ -74,7 +75,7 @@ internal object NotificationChannels {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         for (row in rows) {
             if (manager.getNotificationChannel(row.id) != null) continue
-            val channel = NotificationChannel(row.id, row.name, row.importance)
+            val channel = NotificationChannel(row.id, context.getString(row.nameRes), row.importance)
             if (row.privateOnLock) channel.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             manager.createNotificationChannel(channel)
         }

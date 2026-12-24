@@ -4,10 +4,10 @@ import android.content.Context
 import io.beebeeb.drive.BuildConfig
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.DriveError.Kind
-import io.beebeeb.drive.core.DriveErrors
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.OfflineState
+import io.beebeeb.drive.live.DriveErrors
 import io.beebeeb.drive.live.DriveLive
 import io.beebeeb.drive.live.LiveContext
 import io.beebeeb.drive.live.toDriveError
@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -220,6 +221,56 @@ internal class OfflineFiles(
 
     // MARK: Reading a kept copy
 
+    /** The row kept for [id] when nothing newer is known, or null when no copy is kept with content. */
+    fun keptItem(id: FileID): FileItem? {
+        val entry = synchronized(lock) { entries[id] } ?: return null
+        if (!hasBlob(id)) return null
+        return FileItem(
+            id = id,
+            name = entry.name,
+            isFolder = false,
+            size = entry.size,
+            modified = Instant.ofEpochMilli(entry.savedAt),
+            kind = KindOf.of(entry.name, null),
+            pinned = LiveDefaults.of(c.app).isPinned(id),
+            locked = LiveDefaults.of(c.app).isLocked(id),
+            offline = stateOf(id),
+        )
+    }
+
+    /** Writes a readable copy of the kept sealed copy of [id] to [destination]; false when none is kept or it fails. */
+    suspend fun openKeptCopy(id: FileID, destination: File): Boolean {
+        val kept = synchronized(lock) {
+            val entry = entries[id] ?: return false
+            if (!hasBlob(id)) return false
+            entry
+        }
+        val blob = blobOf(id)
+        val chunkSize = kept.chunkSize ?: DEFAULT_CHUNK
+        return try {
+            val h = core.handles()
+            c.core {
+                h.downloads.openSealedFile(
+                    fileId = id,
+                    nameEncrypted = kept.nameEncrypted,
+                    chunkSizeBytes = chunkSize,
+                    sealedPath = blob.path,
+                    outputPath = destination.path,
+                    expectedSize = kept.size.toULong(),
+                    sharedWithMe = false,
+                )
+            }
+            destination.isFile
+        } catch (e: CancellationException) {
+            destination.delete()
+            throw e
+        } catch (_: Throwable) {
+            destination.delete()
+            false
+        }
+    }
+
+
     /** Writes a readable copy of [id] when the kept sealed copy is the current version; false otherwise. */
     suspend fun openCurrentCopy(id: FileID, data: uniffi.beebeeb_uniffi.FileData, destination: File): Boolean {
         val kept = synchronized(lock) {
@@ -255,45 +306,43 @@ internal class OfflineFiles(
 
     suspend fun offlineItems(): List<FileItem> {
         val inside = core.inLockedFolders()
-        val snapshot: List<Pair<FileItem, OfflineState>>
+        val kept: List<Pair<FileID, Kept?>>
         synchronized(lock) {
             val inFolders = members.values.flatten().toHashSet()
             val ids = LinkedHashSet<FileID>()
             ids += folders
             ids += entries.keys
-            snapshot = ids.filter { it !in inside && (it in folders || it !in inFolders) }.mapNotNull { id ->
-                val entry = entries[id]
-                val data = try {
-                    core.current(id)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    null
-                }
-                if (data != null) {
-                    if (id in folders && !data.isFolder) return@mapNotNull null
-                    if (data.isTrashed) return@mapNotNull null
-                    val item = core.item(data)
-                    item.copy(offline = stateOf(id)) to stateOf(id)
-                } else if (entry != null) {
-                    val item = FileItem(
-                        id = id,
-                        name = entry.name,
-                        isFolder = false,
-                        size = entry.size,
-                        modified = Instant.ofEpochMilli(entry.savedAt),
-                        kind = KindOf.of(entry.name, null),
-                        pinned = LiveDefaults.of(c.app).isPinned(id),
-                        locked = LiveDefaults.of(c.app).isLocked(id),
-                        offline = stateOf(id),
-                    )
-                    item to stateOf(id)
-                } else {
-                    null
-                }
-            }
+            kept = ids.filter { it !in inside && (it in folders || it !in inFolders) }.map { id -> id to entries[id] }
         }
-        return snapshot.map { it.first }.sortedBy { it.name.lowercase() }
+        return kept.mapNotNull { (id, entry) ->
+            val data = try {
+                core.current(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+            if (data != null) {
+                if (id in folders && !data.isFolder) return@mapNotNull null
+                if (data.isTrashed) return@mapNotNull null
+                val item = core.item(data)
+                item.copy(offline = stateOf(id))
+            } else if (entry != null) {
+                FileItem(
+                    id = id,
+                    name = entry.name,
+                    isFolder = false,
+                    size = entry.size,
+                    modified = Instant.ofEpochMilli(entry.savedAt),
+                    kind = KindOf.of(entry.name, null),
+                    pinned = LiveDefaults.of(c.app).isPinned(id),
+                    locked = LiveDefaults.of(c.app).isLocked(id),
+                    offline = stateOf(id),
+                )
+            } else {
+                null
+            }
+        }.sortedBy { it.name.lowercase() }
     }
 
     // MARK: Fetching

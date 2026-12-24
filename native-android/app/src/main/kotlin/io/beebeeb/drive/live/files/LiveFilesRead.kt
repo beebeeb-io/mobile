@@ -381,6 +381,8 @@ internal object WaitingUploads {
 
     fun of(id: FileID): String? = waiting[id]
 
+    fun all(): Map<FileID, String> = waiting
+
     fun set(all: Map<FileID, String>) {
         waiting = all
     }

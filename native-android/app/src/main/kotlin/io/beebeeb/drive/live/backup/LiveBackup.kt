@@ -44,6 +44,8 @@ class LiveBackup(private val c: LiveContext) : BackupService {
 
     init {
         PhotoBackup.start(c)
+        ContactsBackup.start(c)
+        CalendarBackup.start(c)
         _settings.value = loadSettings()
         c.onOpen { refresh() }
         c.onClose {
@@ -118,6 +120,9 @@ class LiveBackup(private val c: LiveContext) : BackupService {
         } else {
             PhotoBackup.runNow()
         }
+        val ignoreWifi = wifiOnly && mobile && force
+        if (_settings.value.contacts) ContactsBackup.runNow(force, ignoreWifi)
+        if (_settings.value.calendar) CalendarBackup.runNow(force, ignoreWifi)
         refresh()
     }
 
@@ -126,7 +131,10 @@ class LiveBackup(private val c: LiveContext) : BackupService {
         val wifiOnly = _settings.value.wifiOnly
         val mobile = runCatching { Networks.of(c.app) }.getOrNull()?.onMobileData?.value == true
         if (wifiOnly && mobile) throw DriveError(DriveError.Kind.Refused, WAITING_FOR_WIFI)
-        // Contacts and calendar backups belong to their own services; the attempt is made by the next pass.
+        when (category) {
+            BackupStatus.Kind.Contacts -> ContactsBackup.replaceRefused()
+            BackupStatus.Kind.Calendar -> CalendarBackup.replaceRefused()
+        }
         refresh()
     }
 
@@ -181,10 +189,19 @@ class LiveBackup(private val c: LiveContext) : BackupService {
     private suspend fun buildStatus(s: BackupSettings): BackupStatus {
         if (c.userId == null) return BackupStatus(phase = BackupStatus.Phase.Off)
         if (!s.photos && !s.contacts && !s.calendar) return BackupStatus(phase = BackupStatus.Phase.Off)
+        val contacts = ContactsBackup.category(c)
+        val calendar = CalendarBackup.category(c)
         val counts = withContext(Dispatchers.IO) { BackupInsightsStore.counts(c.app) }
         val last = counts.lastBackupMs?.let { Instant.ofEpochMilli(it) }
         if (!s.photos) {
-            return BackupStatus(phase = BackupStatus.Phase.Idle, done = 0, total = 0, lastBackup = last)
+            return BackupStatus(
+                phase = BackupStatus.Phase.Idle,
+                done = 0,
+                total = 0,
+                lastBackup = last,
+                contacts = contacts,
+                calendar = calendar,
+            )
         }
         if (!MediaLibrary.hasAccess(c.app)) {
             return BackupStatus(
@@ -192,20 +209,36 @@ class LiveBackup(private val c: LiveContext) : BackupService {
                 blocked = NO_ACCESS,
                 noAccess = true,
                 lastBackup = last,
+                contacts = contacts,
+                calendar = calendar,
             )
         }
         val stopped = stoppedWords()
         if (stopped != null) {
-            return BackupStatus(phase = BackupStatus.Phase.Blocked, blocked = stopped, lastBackup = last)
+            return BackupStatus(
+                phase = BackupStatus.Phase.Blocked,
+                blocked = stopped,
+                lastBackup = last,
+                contacts = contacts,
+                calendar = calendar,
+            )
         }
         if (s.albums != null && s.albums.isEmpty()) {
-            return BackupStatus(phase = BackupStatus.Phase.Blocked, blocked = ALBUM_GONE, lastBackup = last)
+            return BackupStatus(
+                phase = BackupStatus.Phase.Blocked,
+                blocked = ALBUM_GONE,
+                lastBackup = last,
+                contacts = contacts,
+                calendar = calendar,
+            )
         }
         if (PhotoBackup.folder == null && PhotoBackup.failure != null) {
             return BackupStatus(
                 phase = BackupStatus.Phase.Blocked,
                 blocked = PhotoBackup.failure ?: NOT_STARTED,
                 lastBackup = last,
+                contacts = contacts,
+                calendar = calendar,
             )
         }
         val net = runCatching { Networks.of(c.app) }.getOrNull()
@@ -217,6 +250,8 @@ class LiveBackup(private val c: LiveContext) : BackupService {
                 failed = counts.failed,
                 lastBackup = last,
                 waiting = counts.queued,
+                contacts = contacts,
+                calendar = calendar,
             )
         }
         if (s.wifiOnly && net?.onMobileData?.value == true && counts.queued > 0) {
@@ -227,6 +262,8 @@ class LiveBackup(private val c: LiveContext) : BackupService {
                 failed = counts.failed,
                 lastBackup = last,
                 waiting = counts.queued,
+                contacts = contacts,
+                calendar = calendar,
             )
         }
         val onDevice = withContext(Dispatchers.IO) { MediaLibrary.count(c.app, s.videos) }
@@ -244,6 +281,8 @@ class LiveBackup(private val c: LiveContext) : BackupService {
             failed = counts.failed,
             lastBackup = last,
             waiting = pending,
+            contacts = contacts,
+            calendar = calendar,
         )
     }
 

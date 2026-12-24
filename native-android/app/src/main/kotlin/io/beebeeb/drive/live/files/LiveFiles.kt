@@ -17,7 +17,12 @@ import io.beebeeb.drive.core.TrashProgress
 import io.beebeeb.drive.core.TrashSummary
 import io.beebeeb.drive.live.DriveLive
 import io.beebeeb.drive.live.LiveContext
+import io.beebeeb.drive.live.preview.LivePreview
+import io.beebeeb.drive.live.preview.safeName
 import io.beebeeb.drive.live.transfers.LiveTransfers
+import io.beebeeb.drive.live.transfers.retrySync
+import io.beebeeb.drive.live.transfers.settle
+import io.beebeeb.drive.live.transfers.syncProblems
 import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,7 +92,7 @@ internal class LiveFiles(
 
     override suspend fun item(id: FileID): FileItem = read.item(id)
 
-    override suspend fun path(id: FileID?): List<FileItem> = read.path(id)
+    override suspend fun path(id: FileID): List<FileItem> = read.path(id)
 
     override suspend fun pins(): List<FileItem> = read.pins()
 
@@ -132,6 +137,25 @@ internal class LiveFiles(
     override suspend fun trashSummary(): TrashSummary = writes.trashSummary()
 
     override suspend fun offlineItems(): List<FileItem> = offline.offlineItems()
+
+    /** What the preview service opens when the network is away: the row and its kept copy written on demand. */
+    suspend fun offlineKept(id: FileID): LivePreview.OfflineKept? {
+        val item = offline.keptItem(id) ?: return null
+        return LivePreview.OfflineKept(item) {
+            val dir = File(File(c.cacheDir(), "open"), id)
+            dir.mkdirs()
+            val destination = File(dir, safeName(item.name))
+            if (!offline.openKeptCopy(id, destination)) {
+                destination.delete()
+                throw io.beebeeb.drive.core.DriveError(
+                    io.beebeeb.drive.core.DriveError.Kind.Offline,
+                    "This file is not available offline.",
+                    "offline",
+                )
+            }
+            destination
+        }
+    }
 
     override suspend fun exportVersion(id: FileID, versionID: String): File = writes.exportVersion(id, versionID)
 

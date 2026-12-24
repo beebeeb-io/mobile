@@ -33,6 +33,7 @@ import io.beebeeb.drive.core.LinkOptions
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.ShareLink
+import io.beebeeb.drive.kit.isPicture
 import io.beebeeb.drive.kit.symbol
 import io.beebeeb.kit.AActions
 import io.beebeeb.kit.ABtn
@@ -177,7 +178,7 @@ private fun ShareSheetBody(
             try {
                 val file = services.files.exportCopy(listOf(item.id), zip = false).firstOrNull()
                     ?: error(R.string.share_err_send_copy)
-                val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+                val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = context.contentResolver.getType(uri) ?: "*/*"
                     putExtra(Intent.EXTRA_STREAM, uri)

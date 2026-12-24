@@ -1,6 +1,7 @@
 package io.beebeeb.drive.live.backup
 import android.Manifest
 import android.content.*
+import android.database.ContentObserver
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
@@ -297,29 +298,29 @@ object ContactsBackup {
     }
 
     /** A screen asked for contacts now; [force] lifts the incomplete-export refusal. */
-    suspend fun runNow(force: Boolean = false) { backup(force) }
+    suspend fun runNow(force: Boolean = false, ignoreWifi: Boolean = false) { backup(force, ignoreWifi) }
     /** The "Back up anyway" choice on a refused export. */
     suspend fun replaceRefused() { backup(force = true) }
 
-    suspend fun backup(force: Boolean = false): Boolean {
+    suspend fun backup(force: Boolean = false, ignoreWifi: Boolean = false): Boolean {
         val c = installed ?: return false
         val uid = c.userId ?: return false
         if (!running.compareAndSet(false, true)) return false
         waitingForWifi = false
         return try {
-            withContext(Dispatchers.IO) { mutex.withLock { runPass(c, uid, force) } }
+            withContext(Dispatchers.IO) { mutex.withLock { runPass(c, uid, force, ignoreWifi) } }
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { false } finally {
             running.set(false); waitingForWifi = false
         }
     }
 
-    private suspend fun runPass(c: LiveContext, uid: String, force: Boolean): Boolean {
+    private suspend fun runPass(c: LiveContext, uid: String, force: Boolean, ignoreWifi: Boolean = false): Boolean {
         val p = prefs(c)
         if (!p.getBoolean(KEY, false)) return false
         val ledger = CategoryLedger(c.app, uid, GROUP)
         val denied = { !CategoryBackup.granted(c, Manifest.permission.READ_CONTACTS) }
         if (denied()) { ledger.recordFailure("permission_denied"); return false }
-        if (!CategoryBackup.canSend(c, p.getBoolean(WIFI, true)) { waitingForWifi = it }) return false
+        if (!CategoryBackup.canSend(c, p.getBoolean(WIFI, true) && !ignoreWifi) { waitingForWifi = it }) return false
         if (c.userId != uid) return false
         val data = try {
             c.app.contentResolver.openInputStream(ContactsContract.Contacts.CONTENT_VCARD_URI)?.use { CategoryBackup.readLimited(it) }

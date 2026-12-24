@@ -12,6 +12,7 @@ import androidx.navigation.toRoute
 import io.beebeeb.drive.account.AccountPageRoute
 import io.beebeeb.drive.account.plansPages
 import io.beebeeb.drive.core.Route
+import io.beebeeb.drive.live.transfers.UploadNotifications
 import io.beebeeb.drive.shell.DriveShell
 import io.beebeeb.kit.ASecureWindow
 import io.beebeeb.kit.BeebeebTheme
@@ -59,9 +60,15 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun take(intent: Intent) {
+        val parts = application as DriveApp
+        // The uploads notification opens the uploads screen; the extra is used once.
+        if (intent.getBooleanExtra(UploadNotifications.EXTRA_OPEN_UPLOADS, false)) {
+            intent.removeExtra(UploadNotifications.EXTRA_OPEN_UPLOADS)
+            parts.router.present(Route.Uploads)
+        }
         // Android repeats the old link when the app is opened from the list of recent apps.
         if (intent.action != Intent.ACTION_VIEW || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        (application as DriveApp).gate.open(intent)
+        parts.gate.open(intent)
         // The link holds a token: it does not stay with the activity.
         setIntent(Intent(Intent.ACTION_MAIN))
     }

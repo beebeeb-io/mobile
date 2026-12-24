@@ -60,10 +60,13 @@ object DriveLive {
         liveContext = c
         c.onClose { planState.value = null }
         c.onRevoked { planState.value = null }
+        val files = LiveFiles(c)
+        val preview = LivePreview(c)
+        preview.offlineKept = { id -> files.offlineKept(id) }
         liveServices = Services(
-            files = LiveFiles(c),
+            files = files,
             transfers = LiveTransfers(c),
-            preview = LivePreview(c),
+            preview = preview,
             photos = LivePhotos(c),
             backup = LiveBackup(c),
             sharing = LiveSharing(c),

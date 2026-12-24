@@ -1,5 +1,6 @@
 package io.beebeeb.drive.live.files
 
+import io.beebeeb.drive.live.DriveLive
 import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.DriveError.Kind
 import io.beebeeb.drive.core.FileID
@@ -130,7 +131,11 @@ internal class FileChanges(
         each(ids, gone = true, onDone = { done ->
             markTrashed(done)
             offline.dropOffline(done)
-            for (id in done) defaults.setPinned(id, false)
+            val waiting = WaitingUploads.all()
+            for (id in done) {
+                defaults.setPinned(id, false)
+                waiting[id]?.let { row -> runCatching { DriveLive.services.transfers.cancel(row) } }
+            }
             trashChanged()
         }) { files, id -> files.trash(id) }
     }
