@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- The only places the camera app may write: a photo it takes for the add sheet, and the readable copy while it uploads. -->
+    <cache-path name="add_camera" path="camera/" />
+    <cache-path name="add_picked" path="add-picked/" />
+</paths>

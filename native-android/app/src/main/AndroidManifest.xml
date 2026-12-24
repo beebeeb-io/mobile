@@ -43,5 +43,16 @@
                 <data android:path="/cli-auth" />
             </intent-filter>
         </activity>
+
+        <!-- Hands the camera app a private place to write a photo it takes for a folder (DA-0418). Its files are never shared or readable by another app. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>
