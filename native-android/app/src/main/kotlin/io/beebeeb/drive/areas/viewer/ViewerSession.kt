@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.coroutines.coroutineContext
 
 /** State and actions of one open viewer: entries, loaded media, originals, menu actions and overlays. */
@@ -287,13 +288,25 @@ class ViewerSession(
     fun saveToPhone(item: FileItem) {
         val id = item.id
         scope.launch {
+            var copy: File? = null
             try {
-                val content = originals[id] ?: run {
+                val content = if (item.kind == FileKind.Video) {
                     showingOriginal[id] = true
                     try {
-                        fetchOriginal(id)
+                        PreviewContent.File(
+                            services.files.exportCopy(listOf(id), false).first().also { copy = it },
+                        )
                     } finally {
                         showingOriginal[id] = false
+                    }
+                } else {
+                    originals[id] ?: run {
+                        showingOriginal[id] = true
+                        try {
+                            fetchOriginal(id)
+                        } finally {
+                            showingOriginal[id] = false
+                        }
                     }
                 }
                 SaveToPhone.save(context, item, content)
@@ -304,6 +317,8 @@ class ViewerSession(
                 snack.show(context.getString(R.string.viewer_cant_save))
             } catch (e: Throwable) {
                 snack.show(listOfNotNull(context.getString(R.string.viewer_could_not_save), e.words).joinToString(" "))
+            } finally {
+                copy?.let { runCatching { services.files.discardCopies(listOf(it)) } }
             }
         }
     }

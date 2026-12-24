@@ -15,11 +15,7 @@ object SaveToPhone {
     class Unsupported : Exception("This file can't be saved here")
 
     suspend fun save(context: Context, item: FileItem, content: PreviewContent): Unit = withContext(Dispatchers.IO) {
-        val bytes: ByteArray = when (content) {
-            is PreviewContent.Image -> content.data
-            is PreviewContent.File -> content.file.readBytes()
-            else -> throw Unsupported()
-        }
+        if (content !is PreviewContent.Image && content !is PreviewContent.File) throw Unsupported()
         val video = item.kind == FileKind.Video
         val resolver = context.contentResolver
         val collection = if (video) {
@@ -39,7 +35,13 @@ object SaveToPhone {
         val uri = resolver.insert(collection, values) ?: throw IllegalStateException("No place to save")
         try {
             val out = resolver.openOutputStream(uri) ?: throw IllegalStateException("No stream to save")
-            out.use { stream -> stream.write(bytes) }
+            out.use { stream ->
+                when (content) {
+                    is PreviewContent.Image -> stream.write(content.data)
+                    is PreviewContent.File -> content.file.inputStream().use { it.copyTo(stream) }
+                    else -> throw Unsupported()
+                }
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 resolver.update(uri, done, null, null)
