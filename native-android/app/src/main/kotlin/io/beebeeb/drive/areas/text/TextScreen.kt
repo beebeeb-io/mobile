@@ -313,7 +313,7 @@ fun TextScreen(
     val onlyStart = stringResource(R.string.text_only_start)
 
     val doShare: () -> Unit = { if (onShare != null) onShare() else router.present(Route.Share(item.id)) }
-    val actions = buildList {
+    val barActions = buildList {
         if (editable && onEdit != null) add(ABarAction(icon = AkIcon.Edit, label = editLabel, onClick = { onEdit() }))
         if (isTable) add(ABarAction(icon = AkIcon.Share, label = shareLabel, onClick = doShare))
         if (isSource) {
@@ -405,7 +405,7 @@ fun TextScreen(
 
     AScreen(
         bar = {
-            ABar(title = item.name, onBack = onBack, actions = actions, menu = menu)
+            ABar(title = item.name, onBack = onBack, actions = barActions, menu = menu)
         },
         scroll = null,
     ) {
