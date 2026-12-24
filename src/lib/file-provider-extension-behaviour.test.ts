@@ -3175,7 +3175,7 @@ describe('task 1722 (G4/G5, review I1): content is streamed into the registered 
   const fetchBody = declaration(extensionSource, 'func fetchContents(');
 
   test('the download lands in a file, never in one Data buffer', () => {
-    const download = declaration(apiClient, 'func downloadEncrypted(fileId: String)');
+    const download = declaration(apiClient, 'func downloadEncrypted(fileId: String, maxChunkSize: Int = .max)');
     expect(download).toContain('session.download(for:');
     expect(download).not.toContain('session.data(for:');
     const downloaded = declaration(apiClient, 'struct DownloadedEncryptedFile {');
