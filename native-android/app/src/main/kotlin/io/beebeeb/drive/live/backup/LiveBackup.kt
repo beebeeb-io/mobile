@@ -2,6 +2,7 @@ package io.beebeeb.drive.live.backup
 
 import android.content.Context
 import android.content.SharedPreferences
+import io.beebeeb.drive.R
 import io.beebeeb.drive.core.BackupAlbum
 import io.beebeeb.drive.core.BackupDevice
 import io.beebeeb.drive.core.BackupInsights
@@ -232,6 +233,15 @@ class LiveBackup(private val c: LiveContext) : BackupService {
                 phase = BackupStatus.Phase.Blocked,
                 blocked = NO_ACCESS,
                 noAccess = true,
+                lastBackup = last,
+                contacts = contacts,
+                calendar = calendar,
+            )
+        }
+        if (s.videos && !MediaLibrary.videosAllowed(c.app)) {
+            return BackupStatus(
+                phase = BackupStatus.Phase.Blocked,
+                blocked = c.app.getString(R.string.backup_videos_no_access),
                 lastBackup = last,
                 contacts = contacts,
                 calendar = calendar,

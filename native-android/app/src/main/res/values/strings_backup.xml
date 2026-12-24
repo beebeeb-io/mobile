@@ -121,6 +121,7 @@
     <string name="backup_empty_text">This folder is empty.</string>
     <string name="backup_off_title">Backup is off</string>
     <string name="backup_no_access_title">Photos can\'t be backed up</string>
+    <string name="backup_videos_no_access">Beebeeb is not allowed to read your videos.</string>
     <string name="backup_blocked_title">Backup is blocked</string>
     <string name="backup_waiting_wifi">Waiting for Wi-Fi</string>
     <string name="backup_checking">Checking backup…</string>
