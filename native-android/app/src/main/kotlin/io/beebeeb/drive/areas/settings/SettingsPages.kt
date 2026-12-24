@@ -5,7 +5,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
 import io.beebeeb.drive.areas.backup.BackupsSettingsScreen
 import io.beebeeb.drive.core.Route
-import io.beebeeb.drive.areas.backup.BackupsSettingsScreen
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
 import io.beebeeb.drive.core.SettingsPage

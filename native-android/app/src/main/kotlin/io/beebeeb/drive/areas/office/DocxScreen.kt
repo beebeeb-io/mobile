@@ -1,5 +1,6 @@
 package io.beebeeb.drive.areas.office
 
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -189,7 +190,7 @@ fun DocxScreen(
                         ) {
                             itemsIndexed(s.pages, key = { i, _ -> i }) { _, html ->
                                 Box(Modifier.fillMaxWidth().padding(horizontal = AkSize.gutter, vertical = 4.dp)) {
-                                    OfficeHtmlPaper(html)
+                                    OfficeHtmlPaper(html, onGone = { state = DocxState.Unreadable })
                                 }
                             }
                         }
@@ -240,7 +241,7 @@ private fun OpenElsewhereButton(onClick: () -> Unit) {
 
 /** One sheet of paper: white, slightly lifted, a WebView showing cleaned HTML with script and network off. */
 @Composable
-private fun OfficeHtmlPaper(html: String, modifier: Modifier = Modifier) {
+private fun OfficeHtmlPaper(html: String, onGone: () -> Unit, modifier: Modifier = Modifier) {
     val fontScale = LocalDensity.current.fontScale
     val shape = RoundedCornerShape(2.dp)
     val web = remember { arrayOfNulls<WebView>(1) }
@@ -254,7 +255,7 @@ private fun OfficeHtmlPaper(html: String, modifier: Modifier = Modifier) {
     ) {
         AndroidView(
             modifier = Modifier.fillMaxWidth(),
-            factory = { ctx -> officeDisplayView(ctx).also { web[0] = it } },
+            factory = { ctx -> officeDisplayView(ctx, onGone).also { web[0] = it } },
             update = { view ->
                 view.settings.textZoom = (100 * fontScale).roundToInt().coerceIn(100, 300)
                 if (view.tag != html) {
@@ -267,7 +268,7 @@ private fun OfficeHtmlPaper(html: String, modifier: Modifier = Modifier) {
 }
 
 /** The display WebView: no script, no network, no file access, no bridge; pinch zoom and long-press selection on. */
-private fun officeDisplayView(context: android.content.Context): WebView = WebView(context).apply {
+private fun officeDisplayView(context: android.content.Context, onGone: () -> Unit): WebView = WebView(context).apply {
     settings.javaScriptEnabled = false
     settings.domStorageEnabled = false
     settings.databaseEnabled = false
@@ -294,5 +295,10 @@ private fun officeDisplayView(context: android.content.Context): WebView = WebVi
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
             officeBlocked(request)
+        override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+            onGone()
+            view?.destroy()
+            return true
+        }
     }
 }
