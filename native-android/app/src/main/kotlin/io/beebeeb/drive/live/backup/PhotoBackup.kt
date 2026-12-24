@@ -73,6 +73,9 @@ object PhotoBackup {
     /** Photos this phone could not read in this pass; they are passed over until the app starts again. */
     val unreadableCount: Int get() = source?.unreadable?.size ?: 0
 
+    /** Ids of the photos this phone could not read in this pass. */
+    val unreadableIds: Set<String> get() = source?.unreadable?.toSet().orEmpty()
+
     /** Set when the last stop came from core; cleared when a pass runs again. */
     @Volatile
     var stoppedReason: String? = null

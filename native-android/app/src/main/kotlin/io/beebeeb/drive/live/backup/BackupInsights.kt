@@ -29,6 +29,7 @@ internal object BackupInsightsStore {
     private const val DAYS_RECENT = 7
     private const val RETRY_LIMIT = 3L
     private const val FAILURE_REASON = "Upload failed"
+    private const val UNREADABLE_REASON = "Couldn't read the photo"
     private const val LOG_NAME = "beebeeb-backup-log.txt"
 
     data class Counts(
@@ -96,9 +97,13 @@ internal object BackupInsightsStore {
                 ).use { cur ->
                     while (cur.moveToNext()) if (!cur.isNull(0)) ids += cur.getString(0)
                 }
-                val names = MediaLibrary.names(app, ids)
+                val unread = PhotoBackup.unreadableIds.filter { it !in ids }
+                val names = MediaLibrary.names(app, ids + unread)
                 for (id in ids) {
                     failures += BackupInsights.Failure(id, names[id] ?: "Photo", FAILURE_REASON)
+                }
+                for (id in unread) {
+                    failures += BackupInsights.Failure(id, names[id] ?: "Photo", UNREADABLE_REASON)
                 }
                 val cutoff = System.currentTimeMillis() - DAYS_RECENT * 24L * 60 * 60 * 1000
                 val zone = ZoneId.systemDefault()

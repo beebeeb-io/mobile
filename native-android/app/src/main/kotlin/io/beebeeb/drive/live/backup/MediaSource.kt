@@ -167,6 +167,7 @@ internal class MediaSource(
                 val modifiedMs = if (c.isNull(dateCol)) null else c.getLong(dateCol) * 1000L
                 val size = if (c.isNull(sizeCol)) null else c.getLong(sizeCol).coerceAtLeast(0L).toULong()
                 val key = if (epoch == 0) id.toString() else "e$epoch-$id"
+                if (key in unreadable || size == 0UL) continue
                 if (mime != null) mimes[key] = mime
                 names[key] = name
                 out += Row(id, AssetData(key, name, mime, modifiedMs, size))
