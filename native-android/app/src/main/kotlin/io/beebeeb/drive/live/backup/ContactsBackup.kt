@@ -204,12 +204,14 @@ internal object CategoryBackup {
                     uploads.enqueueReplacement(UploadReplacementData(
                         sourcePath = target.absolutePath, name = file.name, mimeType = file.mimeType ?: mime,
                         fileId = existing.id, baseVersionNumber = file.versionNumber ?: 1, currentNameEncrypted = file.nameEncrypted,
+                        ownBackup = true,
                     ))
                 }
             } else {
                 c.core {
                     uploads.enqueue(UploadEnqueueData(
                         sourcePath = target.absolutePath, name = fileName, mimeType = mime, parentId = folder, sharedFolderId = null,
+                        ownBackup = true,
                     ))
                 }
             }
