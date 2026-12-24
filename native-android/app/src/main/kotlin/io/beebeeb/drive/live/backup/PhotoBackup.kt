@@ -345,6 +345,7 @@ object PhotoBackup {
         startObserver(c)
         PhotoBackupWork.schedule(c.app, settings.wifiOnly)
         openHandle(c, userId, settings, startup = true)
+        PhotoBackupWork.trigger(c.app, settings.wifiOnly)
     }
 
     private fun close() {

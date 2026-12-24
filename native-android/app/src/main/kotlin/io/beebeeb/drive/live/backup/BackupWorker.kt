@@ -15,10 +15,12 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import io.beebeeb.account.AccountState
 import io.beebeeb.drive.live.DriveLive
 import io.beebeeb.drive.live.transfers.UploadBackground
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -109,11 +111,15 @@ class PhotoBackupWorker(appContext: Context, params: WorkerParameters) : Corouti
         val app = applicationContext
         val on = app.getSharedPreferences(PhotoBackupWork.PREFS, Context.MODE_PRIVATE).getBoolean(PhotoBackupWork.KEY_ENABLED, false)
         if (!on || BackupNotification.paused(app)) return Result.success()
+        val state = DriveLive.context.account.state.first { it !is AccountState.Loading }
+        if (state !is AccountState.SignedIn) return Result.success()
+        runCatching { DriveLive.context.open() }
+        if (!PhotoBackup.settingsOf().photos) return Result.success()
         // In a fresh process the session and the backup service are still being opened.
         val pb = withTimeoutOrNull(60_000L) {
             while (PhotoBackup.active() == null) delay(500)
             PhotoBackup.active()
-        } ?: return if (runCatching { DriveLive.context.userId }.getOrNull() == null) Result.success() else Result.retry()
+        } ?: return Result.retry()
         while (!isStopped) {
             when (pb.run(shouldStop = { isStopped })) {
                 PassResult.More -> {
