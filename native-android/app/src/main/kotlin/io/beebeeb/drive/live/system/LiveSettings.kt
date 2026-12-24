@@ -113,9 +113,19 @@ class LiveSettings internal constructor(
             _canLock.value = keyguard?.isDeviceSecure == true
             loadPreferences()
         }
-        c.onSignOut("notification settings", needsServer = false) {
-            serverPrefs.value = ServerPrefs()
+        c.onSignOut("search history", needsServer = false) {
+            forgetAccount()
             true
+        }
+        c.onRevoked { forgetAccount() }
+    }
+
+    /** What was searched and how folders were shown says something about the account: it does not stay for the next one. */
+    private suspend fun forgetAccount() {
+        serverPrefs.value = ServerPrefs()
+        write {
+            it.remove(Keys.recentSearches)
+            it.remove(Keys.folderViews)
         }
     }
 

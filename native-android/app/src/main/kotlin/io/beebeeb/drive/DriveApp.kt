@@ -35,6 +35,6 @@ class DriveApp : Application() {
         router = Router()
         gate = AccountGate(app = this, router = router)
         // P17's live layer takes the session from the account package into core and keeps the lists that sign-out and revocation run.
-        DriveLive.start(this, gate.account, scope)
+        DriveLive.start(this, gate.account, scope) { names -> router.setLeftBehind(router.leftBehind.value + names) }
     }
 }

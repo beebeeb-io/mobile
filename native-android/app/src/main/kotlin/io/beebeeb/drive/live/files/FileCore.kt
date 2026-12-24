@@ -38,6 +38,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import uniffi.beebeeb_uniffi.DeviceSettingsData
 import uniffi.beebeeb_uniffi.DownloadServiceHandle
 import uniffi.beebeeb_uniffi.EventStreamHandle
 import uniffi.beebeeb_uniffi.FileData
@@ -190,6 +192,23 @@ class FileCore private constructor(internal val c: LiveContext) {
         return try {
             c.core {
                 val client = c.client
+                // Core refuses every upload until this phone's settings are saved.
+                val local = client.settings(store)
+                try {
+                    local.saveLocal(
+                        QUEUE_DEVICE, PRODUCT,
+                        DeviceSettingsData(
+                            cacheBytes = 200UL shl 20,
+                            thumbnailBytes = 200UL shl 20,
+                            wifiOnly = false,
+                            uploadStagingBytes = 512UL shl 20,
+                            versionHistoryEnabled = true,
+                            versionHistoryDays = 30u.toUShort(),
+                        ),
+                    )
+                } finally {
+                    local.close()
+                }
                 Handles(
                     store = store,
                     downloads = client.downloads(store, cache, DOWNLOAD_LIMIT, "mobile_app"),
@@ -198,7 +217,7 @@ class FileCore private constructor(internal val c: LiveContext) {
                         client.thumbnails(store, NoCodec, File(cache, "thumbs").path, THUMB_LIMIT, "android", QUEUE_DEVICE, PRODUCT)
                     }.getOrNull(),
                     sync = client.sync(c.storePath(userId), SyncDevice.id(c)),
-                    events = c.events,
+                    events = client.events(),
                 )
             }
         } catch (e: CancellationException) {
@@ -294,8 +313,8 @@ class FileCore private constructor(internal val c: LiveContext) {
 
     /** Locked and the key is gone: core's readable copies and thumbnails go too. */
     private suspend fun emptyCache(h: Handles) {
-        runCatching { c.core { h.downloads.clearCache() } }
-        runCatching { c.core { h.thumbnails?.clear() } }
+        runCatching { withContext(c.io) { h.downloads.clearCache() } }
+        runCatching { withContext(c.io) { h.thumbnails?.clear() } }
     }
 
     // MARK: Sync

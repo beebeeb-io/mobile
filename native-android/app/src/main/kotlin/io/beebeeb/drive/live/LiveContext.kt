@@ -1,6 +1,7 @@
 package io.beebeeb.drive.live
 
 import android.app.Application
+import android.content.Context
 import io.beebeeb.account.AccountClient
 import io.beebeeb.drive.BuildConfig
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,7 @@ import uniffi.beebeeb_uniffi.RuntimeProfile
 import uniffi.beebeeb_uniffi.ServiceException
 import uniffi.beebeeb_uniffi.StoreHandle
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
@@ -41,8 +43,8 @@ class LiveContext private constructor(
     val account: AccountClient,
     private val scope: CoroutineScope,
 ) {
-    /** The one dispatcher every call into core runs on. */
-    val io: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
+    /** Where every call into core runs: the calls block, so never on the main thread. Core guards its own state, so they may run side by side. */
+    val io: CoroutineDispatcher = Dispatchers.IO
 
     val apiBase: String = BuildConfig.API_ORIGIN
 
@@ -76,8 +78,10 @@ class LiveContext private constructor(
     private var isOpen = false
 
     private val adoptLock = Mutex()
-    private val lifecycle = Mutex()
     private val storeLock = Mutex()
+
+    /** Whose data is on this phone; still there after the app was stopped halfway a sign-out. Not a secret. */
+    private val owners get() = app.getSharedPreferences("drive_owner", Context.MODE_PRIVATE)
 
     private val openActions = CopyOnWriteArrayList<suspend () -> Unit>()
     private val closeActions = CopyOnWriteArrayList<suspend () -> Unit>()
@@ -91,7 +95,8 @@ class LiveContext private constructor(
     private data class SignOutClearer(val name: String, val needsServer: Boolean, val clear: suspend () -> Boolean)
 
     init {
-        scope.launch(io) { watchEvents() }
+        // Blocks one thread of its own, 250 ms at a time.
+        scope.launch(Dispatchers.IO) { watchEvents() }
         scope.launch(io) {
             for (ignored in changeSignal) {
                 delay(250)
@@ -157,10 +162,11 @@ class LiveContext private constructor(
     suspend fun <T> core(work: suspend () -> T): T = try {
         rawCore(work)
     } catch (e: ServiceException.SessionExpired) {
-        refused(null)
+        // The stored session can be the refused one: the account package asks the server itself.
+        if (refused(null)) account.sessionRefused(null)
         throw e
     } catch (e: ServiceException.SessionRequired) {
-        refused(null)
+        if (refused(null)) account.sessionRefused(null)
         throw e
     }
 
@@ -197,89 +203,128 @@ class LiveContext private constructor(
     }
 
     private suspend fun adoptCurrent(): Boolean {
-        val session = withContext(io) { account.session() } ?: return false
-        val key = session.masterKey
-        var keyClosed = false
-        try {
-            adoptLock.withLock {
-                withContext(io) {
-                    try {
-                        client.adoptSession(session.userId, session.token, key)
-                    } finally {
-                        keyClosed = true
-                        runCatching { key.close() }
-                    }
-                }
+        var switched = false
+        var opens = false
+        var user = ""
+        var oldStore: StoreHandle? = null
+        adoptLock.withLock {
+            val session = withContext(io) { account.session() } ?: return false
+            try {
+                withContext(io) { client.adoptSession(session.userId, session.token, session.masterKey) }
+            } finally {
+                runCatching { session.masterKey.close() }
             }
-        } finally {
-            if (!keyClosed) runCatching { key.close() }
-        }
-        val user = session.userId
-        var runClosedNow = false
-        var runOpenedNow = false
-        lifecycle.withLock {
-            val old = userId
-            if (isOpen && old != null && old != user) runClosedNow = true
+            user = session.userId
+            switched = isOpen && userId != null && userId != user
+            opens = !isOpen || switched
+            if (switched) {
+                oldStore = store
+                store = null
+            }
             userId = user
-            if (!isOpen || runClosedNow) {
-                isOpen = true
-                runOpenedNow = true
-            }
+            isOpen = true
         }
-        if (runClosedNow) runClosed()
-        if (runOpenedNow) runOpened()
+        if (switched) runClosed()
+        oldStore?.let { old -> withContext(io) { runCatching { old.close() } } }
+        if (opens) {
+            val owner = withContext(io) { owners.getString("user", null) }
+            if (owner != null && owner != user) {
+                signOut(needsServer = false)
+                removeFolder(owner)
+                removeCopies()
+            }
+            withContext(io) { owners.edit().putString("user", user).commit() }
+            runOpened()
+        }
         return true
     }
 
-    /** Ends the open session in core and runs the close list. */
+    /** Ends the open session in core and runs the close list. What is on the phone stays. */
     suspend fun close() {
         var was = false
-        lifecycle.withLock {
+        var user: String? = null
+        var oldStore: StoreHandle? = null
+        adoptLock.withLock {
             was = isOpen || userId != null
+            user = userId
+            oldStore = store
             isOpen = false
             userId = null
+            store = null
         }
         if (!was) return
         runClosed()
-        withContext(io) { runCatching { client.dropAdoptedSession() } }
-        closeStore()
+        // Opened files are readable; the preview service cannot find them once userId is null.
+        user?.let { id -> withContext(Dispatchers.IO) { runCatching { File(userDir(id), "cache/open").deleteRecursively() } } }
+        adoptLock.withLock { if (!isOpen) withContext(io) { runCatching { client.dropAdoptedSession() } } }
+        oldStore?.let { old -> withContext(io) { runCatching { old.close() } } }
     }
 
-    /** Runs the sign-out clearers: those that need the server first, then the others. Returns the names that stayed. */
-    suspend fun signOut(): List<String> {
+    /** Runs one half of the sign-out clearers. Returns the names that stayed. */
+    suspend fun signOut(needsServer: Boolean): List<String> {
         val stayed = mutableListOf<String>()
-        val all = signOutClearers.toList()
-        for (needsServer in listOf(true, false)) {
-            for (clearer in all) {
-                if (clearer.needsServer != needsServer) continue
-                val cleared = try {
-                    clearer.clear()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    false
-                }
-                if (!cleared) stayed += clearer.name
+        for (clearer in signOutClearers.toList()) {
+            if (clearer.needsServer != needsServer) continue
+            val cleared = try {
+                clearer.clear()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
             }
+            if (!cleared) stayed += clearer.name
         }
         return stayed
     }
 
-    /** Somebody signed this device out: stop local work, delete the account's data, then take the session out of core. */
-    suspend fun revoked(accountId: String) {
-        lifecycle.withLock { isOpen = false }
-        runClosed()
-        closeStore()
-        for (action in revokedActions) {
-            try {
-                action(accountId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-            }
+    /** The person left the account: everything of it goes. Also finishes one that was cut off. [left]: who was signed in. */
+    suspend fun leave(left: String?): List<String> {
+        // The next account is open already; opening it cleared the one before.
+        if (left != null && userId != null && userId != left) return emptyList()
+        val owner = userId ?: withContext(io) { owners.getString("user", null) }
+        if (owner == null) {
+            close()
+            return emptyList()
         }
-        withContext(io) { runCatching { client.dropAdoptedSession() } }
-        lifecycle.withLock { userId = null }
+        val stayed = signOut(needsServer = false).toMutableList()
+        close()
+        if (removeFolder(owner)) withContext(io) { owners.edit().remove("user").commit() } else stayed += "file list"
+        removeCopies()
+        return stayed
+    }
+
+    /** Somebody signed this device out: everything of the account goes. Throws when something stayed; the account package then asks again. */
+    suspend fun revoked(accountId: String) {
+        withContext(Dispatchers.IO) {
+            val owner = userId ?: owners.getString("user", null)
+            if (owner == null || owner == accountId) {
+                signOut(needsServer = false)
+                for (action in revokedActions) {
+                    try {
+                        action(accountId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                    }
+                }
+                close()
+                removeCopies()
+            }
+            if (!removeFolder(accountId)) throw IOException("account data stayed")
+            if (owners.getString("user", null) == accountId) owners.edit().remove("user").commit()
+            Unit
+        }
+    }
+
+    /** Not through userDir(): that makes the folder again. */
+    private suspend fun removeFolder(user: String): Boolean = withContext(Dispatchers.IO) {
+        val folder = File(File(app.filesDir, "drive"), user)
+        !folder.exists() || folder.deleteRecursively()
+    }
+
+    /** Readable copies outside the account's folder: exports, picked files, pictures of the camera, files of opened links. */
+    private suspend fun removeCopies() = withContext(Dispatchers.IO) {
+        for (name in listOf("export", "add-picked", "camera", "received")) runCatching { File(app.cacheDir, name).deleteRecursively() }
     }
 
     // Paths
@@ -305,15 +350,16 @@ class LiveContext private constructor(
         store?.let { return it }
         return storeLock.withLock {
             store ?: withContext(io) {
-                StoreHandle.open(storePath(requireNotNull(userId) { "not signed in" })).also { store = it }
+                val user = requireNotNull(userId) { "not signed in" }
+                val opened = StoreHandle.open(storePath(user))
+                // Another account can have come while the file was opened.
+                if (userId != user) {
+                    runCatching { opened.close() }
+                    error("not signed in")
+                }
+                opened.also { store = it }
             }
         }
-    }
-
-    private suspend fun closeStore() {
-        val old = store
-        store = null
-        if (old != null) withContext(io) { runCatching { old.close() } }
     }
 
     // Events and changes
@@ -346,7 +392,8 @@ class LiveContext private constructor(
     private suspend fun handleEvent(event: EngineEventData) {
         when (event.kind) {
             "files" -> filesChanged()
-            "session_expired", "account_mismatch" -> refused(null)
+            "session_expired", "account_mismatch" -> if (refused(null)) account.sessionRefused(null)
+
         }
         for (action in eventActions) {
             try {

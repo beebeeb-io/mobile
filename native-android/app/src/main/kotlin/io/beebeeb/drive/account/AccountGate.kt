@@ -93,6 +93,8 @@ class AccountGate(app: Application, private val router: Router) {
                 val stayed = DriveLive.signOut()
                 if (stayed.isNotEmpty()) router.setLeftBehind(stayed)
             },
+            // The account package's own key handle is copied into core by the live layer; the one it hands over is closed here.
+            afterSignIn = { session -> session.masterKey.close() },
             // Another device signed this phone out: the live layer removes what belongs to this account.
             onDeviceRevoked = { userId -> DriveLive.revoked(userId) },
         ),

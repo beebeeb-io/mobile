@@ -16,9 +16,11 @@ import io.beebeeb.drive.live.system.LiveSystem
 import io.beebeeb.drive.live.transfers.LiveTransfers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.util.concurrent.CopyOnWriteArrayList
@@ -53,7 +55,7 @@ object DriveLive {
     val plan: StateFlow<PlanInfo?> = planState.asStateFlow()
 
     /** Makes the live layer once, in `Application.onCreate`, and follows the account state from there. */
-    fun start(app: Application, account: AccountClient, scope: CoroutineScope) {
+    fun start(app: Application, account: AccountClient, scope: CoroutineScope, onLeftBehind: (List<String>) -> Unit = {}) {
         if (started) return
         started = true
         val c = LiveContext.get(app, account, scope)
@@ -76,22 +78,32 @@ object DriveLive {
             plan = planState,
         )
         scope.launch {
-            account.state.collect { state ->
+            var current: String? = null
+            account.state.buffer(Channel.UNLIMITED).collect { state ->
                 when (state) {
-                    is AccountState.SignedIn -> try {
-                        c.open()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Throwable) {
-                    }
-                    is AccountState.SignedOut -> {
-                        planState.value = null
+                    is AccountState.SignedIn -> {
+                        current = state.profile.userId
                         try {
-                            c.close()
+                            c.open()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Throwable) {
                         }
+                    }
+                    is AccountState.SignedOut -> {
+                        planState.value = null
+                        try {
+                            if (state.notice == null) {
+                                val stayed = c.leave(current)
+                                if (stayed.isNotEmpty()) onLeftBehind(stayed)
+                            } else {
+                                c.close()
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Throwable) {
+                        }
+                        current = null
                     }
                     is AccountState.Loading -> Unit
                 }
@@ -99,8 +111,8 @@ object DriveLive {
         }
     }
 
-    /** Runs the sign-out clearers and returns the names that stayed behind on this phone. */
-    suspend fun signOut(): List<String> = liveContext?.signOut() ?: emptyList()
+    /** Only what has to tell the server. The rest goes once the state is SignedOut. */
+    suspend fun signOut(): List<String> = liveContext?.signOut(needsServer = true) ?: emptyList()
 
     /** Runs what belongs to a device somebody signed out, then takes the session out of core. */
     suspend fun revoked(userId: String) {
