@@ -91,6 +91,19 @@ internal class FileChanges(
 
     init {
         cleanupExports()
+        c.onSignOut("exports", needsServer = false) {
+            withContext(Dispatchers.IO) {
+                cleanupExports()
+                File(c.app.filesDir, "save-staging").deleteRecursively()
+            }
+            true
+        }
+        c.onRevoked {
+            withContext(Dispatchers.IO) {
+                cleanupExports()
+                File(c.app.filesDir, "save-staging").deleteRecursively()
+            }
+        }
     }
 
     // MARK: Writes
@@ -488,6 +501,7 @@ internal class FileChanges(
     suspend fun exportCopy(ids: List<FileID>, zip: Boolean): List<File> {
         if (ids.isEmpty()) return emptyList()
         val root = exportRoot()
+        pruneExports(root)
         val folder = File(root, UUID.randomUUID().toString()).also { it.mkdirs() }
         try {
             val made = mutableListOf<File>()
@@ -540,6 +554,14 @@ internal class FileChanges(
     private fun cleanupExports() {
         runCatching {
             exportRoot().listFiles()?.forEach { it.deleteRecursively() }
+        }
+    }
+
+    /** Copies other apps were handed more than an hour ago are removed before a new one is made. */
+    private fun pruneExports(root: File) {
+        val cutoff = System.currentTimeMillis() - EXPORT_TTL_MS
+        runCatching {
+            root.listFiles()?.forEach { if (it.isDirectory && it.lastModified() < cutoff) it.deleteRecursively() }
         }
     }
 
@@ -661,5 +683,6 @@ internal class FileChanges(
         const val PAGE: UShort = 200u
         const val MAX_NAME = 120
         const val SUMMARY_TTL_MS = 60_000L
+        const val EXPORT_TTL_MS = 60 * 60 * 1000L
     }
 }
