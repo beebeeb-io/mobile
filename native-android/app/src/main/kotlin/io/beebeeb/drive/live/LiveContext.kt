@@ -163,11 +163,10 @@ class LiveContext private constructor(
     suspend fun <T> core(work: suspend () -> T): T = try {
         rawCore(work)
     } catch (e: ServiceException.SessionExpired) {
-        // The stored session can be the refused one: the account package asks the server itself.
-        if (refused(null)) account.sessionRefused(null)
+        refused(null)
         throw e
     } catch (e: ServiceException.SessionRequired) {
-        if (refused(null)) account.sessionRefused(null)
+        refused(null)
         throw e
     }
 
@@ -193,7 +192,11 @@ class LiveContext private constructor(
         } catch (_: Throwable) {
             false
         }
-        if (adopted) return true
+        if (adopted) {
+            // The stored token can be the refused one: the account package asks the server itself.
+            account.sessionRefused(answer)
+            return true
+        }
         account.sessionRefused(answer)
         return false
     }
@@ -396,7 +399,7 @@ class LiveContext private constructor(
     private suspend fun handleEvent(event: EngineEventData) {
         when (event.kind) {
             "files" -> filesChanged()
-            "session_expired", "account_mismatch" -> if (refused(null)) account.sessionRefused(null)
+            "session_expired", "account_mismatch" -> refused(null)
 
         }
         for (action in eventActions) {
