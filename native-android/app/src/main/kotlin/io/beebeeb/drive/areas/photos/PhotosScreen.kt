@@ -92,6 +92,7 @@ fun PhotosScreen(services: Services, router: Router) {
     val scope = rememberCoroutineScope()
     // The app's own scope: the action goes on when the selection bar closes or the tab is left.
     val appScope = (LocalContext.current.applicationContext as DriveApp).scope
+    val context = LocalContext.current
     val columns by services.settings.photoColumns.collectAsState()
     val notice by services.photos.listingNotice.collectAsState()
     val backupSettings by services.backup.settings.collectAsState()
@@ -134,7 +135,7 @@ fun PhotosScreen(services: Services, router: Router) {
     val keptOnPhone = stringResource(R.string.photos_kept_on_phone)
     val movedToTrash = stringResource(R.string.photos_moved_to_trash)
     val couldNotRestore = stringResource(R.string.actions_could_not_restore)
-    val moveTitle = stringResource(R.string.photos_move_title)
+    val moveTitle = stringResource(R.string.actions_move)
     val errorText = stringResource(R.string.photos_error)
 
     LaunchedEffect(services) {
@@ -456,6 +457,7 @@ fun PhotosScreen(services: Services, router: Router) {
                                 services.files.move(ids, pick.id)
                                 selecting = false
                                 selection = emptySet()
+                                router.toast(context.getString(R.string.actions_moved_to, pick.name))
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: DriveError) {

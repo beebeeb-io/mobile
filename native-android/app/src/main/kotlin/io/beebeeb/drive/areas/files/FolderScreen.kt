@@ -97,6 +97,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     val scope = rememberCoroutineScope()
     // The app's own scope: trash, move, duplicate and keep offline go on when the page closes.
     val appScope = (LocalContext.current.applicationContext as DriveApp).scope
+    val context = LocalContext.current
     val viewMode by services.settings.viewMode.collectAsState()
 
     var chosen by remember(folder) { mutableStateOf<FolderView?>(null) }
@@ -124,7 +125,6 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     val couldNotTrash = stringResource(R.string.actions_could_not_trash)
     val couldNotRestore = stringResource(R.string.actions_could_not_restore)
     val movedTrash = stringResource(R.string.actions_moved_trash)
-    val movedText = stringResource(R.string.files_moved)
     val moveTo = stringResource(R.string.actions_move_to)
     val couldNotMove = stringResource(R.string.actions_could_not_move)
     val couldNotCopy = stringResource(R.string.actions_could_not_copy)
@@ -392,7 +392,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                                 appScope.launch(Dispatchers.Main) {
                                     if (act(couldNotMove) { files.move(ids, pick.id) }) {
                                         stopSelecting()
-                                        router.toast(movedText)
+                                        router.toast(context.getString(R.string.actions_moved_to, pick.name))
                                     }
                                 }
                             }

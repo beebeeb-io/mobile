@@ -59,6 +59,7 @@ fun SearchScreen(services: Services, router: Router) {
     val scope = rememberCoroutineScope()
     // The app's own scope: the action goes on when its sheet closes or the search page is left.
     val appScope = (LocalContext.current.applicationContext as DriveApp).scope
+    val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
     val recents by services.settings.recentSearches.collectAsState()
@@ -285,6 +286,7 @@ fun SearchScreen(services: Services, router: Router) {
                                     try {
                                         services.files.move(ids, pick.id)
                                         endSelecting()
+                                        router.toast(context.getString(R.string.actions_moved_to, pick.name))
                                     } catch (c: CancellationException) {
                                         throw c
                                     } catch (e: Throwable) {
