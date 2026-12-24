@@ -3,6 +3,7 @@ package io.beebeeb.drive.live.system
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
@@ -33,50 +34,67 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.time.Instant
+import java.util.UUID
 
-/** The channels of DA-0750, with the names the notifications screen shows. */
+/** The channels of DA-0750, with the names the notifications screen shows. Android shows a server notification on the channel it names. */
 internal object NotificationChannels {
-    const val security = "security"
-    const val shared = "shared"
-    const val fileUpdates = "file_updates"
-    const val storage = "storage"
+    const val newDeviceLogin = "new_device_login"
+    const val shareReceived = "share_received"
+    const val fileUpdated = "file_updated"
+    const val storageWarning = "storage_warning"
+    const val fileRequestReceived = "file_request_received"
+    const val sharedFolderFilesAdded = "shared_folder_files_added"
+    const val sharedFolderItemsDeleted = "shared_folder_items_deleted"
     const val backupFinished = "backup_finished"
     const val backupAttention = "backup_attention"
-    const val dailySummary = "daily_summary"
-    const val weeklyCheckIn = "weekly_checkin"
+
+    /** The group of Shared with you: share_received and the three events of a shared folder. */
+    private const val sharedGroup = "shared"
+
+    /** Channel ids of earlier builds with no notification ever sent on them. */
+    private val legacy = listOf("security", "shared", "file_updates", "storage", "daily_summary", "weekly_checkin")
 
     private class Row(
         val id: String,
         val nameRes: Int,
         val importance: Int,
         val privateOnLock: Boolean,
+        val group: String? = null,
     )
 
     private val rows = listOf(
-        Row(security, R.string.notify_security_title, NotificationManager.IMPORTANCE_HIGH, false),
-        Row(shared, R.string.notify_shared, NotificationManager.IMPORTANCE_DEFAULT, false),
-        Row(fileUpdates, R.string.notify_updates, NotificationManager.IMPORTANCE_DEFAULT, false),
-        Row(storage, R.string.notify_storage, NotificationManager.IMPORTANCE_DEFAULT, false),
+        Row(newDeviceLogin, R.string.notify_security_title, NotificationManager.IMPORTANCE_HIGH, false),
+        Row(shareReceived, R.string.notify_shared, NotificationManager.IMPORTANCE_DEFAULT, false, sharedGroup),
+        Row(fileUpdated, R.string.notify_updates, NotificationManager.IMPORTANCE_DEFAULT, false),
+        Row(storageWarning, R.string.notify_storage, NotificationManager.IMPORTANCE_DEFAULT, false),
+        Row(fileRequestReceived, R.string.notify_shared, NotificationManager.IMPORTANCE_DEFAULT, false, sharedGroup),
+        Row(sharedFolderFilesAdded, R.string.notify_shared, NotificationManager.IMPORTANCE_DEFAULT, false, sharedGroup),
+        Row(sharedFolderItemsDeleted, R.string.notify_shared, NotificationManager.IMPORTANCE_DEFAULT, false, sharedGroup),
         Row(backupFinished, R.string.notify_backup_done, NotificationManager.IMPORTANCE_DEFAULT, true),
         Row(backupAttention, R.string.notify_backup_attention, NotificationManager.IMPORTANCE_DEFAULT, true),
-        Row(dailySummary, R.string.notify_daily, NotificationManager.IMPORTANCE_LOW, true),
-        Row(weeklyCheckIn, R.string.notify_weekly, NotificationManager.IMPORTANCE_LOW, true),
     )
 
     /** Creates the channels once; a channel the user changed keeps his choice. */
     fun ensure(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        for (old in legacy) manager.deleteNotificationChannel(old)
+        if (manager.getNotificationChannelGroup(sharedGroup) == null) {
+            manager.createNotificationChannelGroup(NotificationChannelGroup(sharedGroup, context.getString(R.string.notify_shared)))
+        }
         for (row in rows) {
             if (manager.getNotificationChannel(row.id) != null) continue
             val channel = NotificationChannel(row.id, context.getString(row.nameRes), row.importance)
             if (row.privateOnLock) channel.lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            if (row.group != null) channel.group = row.group
             manager.createNotificationChannel(channel)
         }
     }
@@ -111,8 +129,46 @@ internal class NotificationApi(private val c: LiveContext) {
 
     suspend fun save(fields: JSONObject): ServerPrefs = ServerPrefs.parse(c.http.json("PUT", path, fields))
 
+    /** Drive's own register, as the iPhone app does: never /devices/this. */
+    suspend fun register(deviceId: String, token: String, clientDeviceId: String?) {
+        val body = JSONObject()
+            .put("device_id", deviceId)
+            .put("platform", "android")
+            .put("token", token)
+            .put("token_kind", "fcm")
+        if (clientDeviceId != null) body.put("client_device_id", clientDeviceId)
+        c.http.json("POST", "/api/v1/notifications/register-device", body)
+    }
+
     suspend fun unregister(deviceId: String) {
         c.http.json("DELETE", "/api/v1/notifications/unregister-device", JSONObject().put("device_id", deviceId))
+    }
+}
+
+/**
+ * Registers this phone with the server for Google's push service, again at each start and when Google gives a new token. The id is
+ * kept once the server has taken it, so that signing out can unregister it; the client device id rides along when sync has one.
+ */
+internal object PushRegistration {
+    private val lock = Mutex()
+
+    suspend fun register(c: LiveContext, store: DataStore<Preferences>, token: String) {
+        lock.withLock {
+            val prefs = try {
+                store.data.first()
+            } catch (_: IOException) {
+                emptyPreferences()
+            }
+            val deviceId = prefs[Keys.pushDeviceId] ?: UUID.randomUUID().toString().lowercase()
+            NotificationApi(c).register(deviceId, token, knownClientDeviceId(c.app))
+            store.edit { it[Keys.pushDeviceId] = deviceId }
+        }
+    }
+
+    /** Where sync on this phone (SyncDevice) keeps its id, once it has one. */
+    private fun knownClientDeviceId(app: Application): String? {
+        val raw = app.getSharedPreferences("drive_sync", Context.MODE_PRIVATE).getString("device_id", null) ?: return null
+        return raw.takeIf { runCatching { UUID.fromString(it) }.isSuccess }
     }
 }
 

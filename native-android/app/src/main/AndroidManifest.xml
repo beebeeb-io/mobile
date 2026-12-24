@@ -193,5 +193,10 @@
             android:name=".widget.WidgetInitProvider"
             android:authorities="${applicationId}.widgetinit"
             android:exported="false" />
+
+        <!-- P63: a push from our server that Android shows itself uses the File updates channel (DA-0750) unless the server names another. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="file_updated" />
     </application>
 </manifest>

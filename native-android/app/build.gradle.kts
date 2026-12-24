@@ -33,6 +33,12 @@ android {
         buildConfigField("String", "API_ORIGIN", "\"https://api.beebeeb.io\"")
         // Where signing in begins, in the browser. As long as the server does not offer that, the app asks for the email and password itself.
         buildConfigField("String", "ACCOUNT_ORIGIN", "\"https://account.beebeeb.io\"")
+        // Google's push service (platform G7, P63): the four values of our Firebase project, given as gradle properties. Empty means
+        // Drive has no push from our server: those rows stay away and nothing fails. No google-services.json, ever in this repository.
+        buildConfigField("String", "FCM_APP_ID", "\"${providers.gradleProperty("beebeeb.fcm.appId").getOrElse("")}\"")
+        buildConfigField("String", "FCM_API_KEY", "\"${providers.gradleProperty("beebeeb.fcm.apiKey").getOrElse("")}\"")
+        buildConfigField("String", "FCM_PROJECT_ID", "\"${providers.gradleProperty("beebeeb.fcm.projectId").getOrElse("")}\"")
+        buildConfigField("String", "FCM_SENDER_ID", "\"${providers.gradleProperty("beebeeb.fcm.senderId").getOrElse("")}\"")
         buildConfigField("String", "CORE_REV", "\"${rootProject.file("CORE_REV").readText().trim().take(12)}\"")
         // The three core is built for. JNA and AndroidX bring more, and Android would pick one of those without core in it.
         ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
@@ -106,6 +112,8 @@ dependencies {
     implementation(libs.account)
     // The Google Play plan store of android-kit (P50); Google's billing library stays inside it.
     implementation(libs.billing)
+    // Waking through Google's push service (platform P35, P63), from android-kit; Google's libraries stay inside it (rule 8).
+    implementation("io.beebeeb.android:push-google")
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
