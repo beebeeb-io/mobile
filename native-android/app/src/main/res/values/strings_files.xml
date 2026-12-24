@@ -46,6 +46,7 @@
     <string name="files_could_not_keep">Couldn\'t keep it on this phone.</string>
     <string name="files_moved">Moved</string>
     <string name="files_renamed">Renamed</string>
+    <string name="files_needs_connection">Needs a connection to open</string>
 
     <!-- Tabs of the Files screen (the shell's bar) -->
     <string name="files_tab_shared">Shared</string>

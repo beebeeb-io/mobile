@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import io.beebeeb.drive.R
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.FilesService
+import io.beebeeb.drive.core.OfflineState
 import io.beebeeb.drive.core.ThumbSize
 import io.beebeeb.drive.core.TrashSummary
 import io.beebeeb.drive.kit.FileRow
@@ -123,6 +124,7 @@ internal fun FilesSelectBar(
 internal fun FilesListRow(
     item: FileItem,
     files: FilesService,
+    online: Boolean,
     selecting: Boolean,
     chosen: Boolean,
     canSelect: Boolean,
@@ -134,6 +136,7 @@ internal fun FilesListRow(
     val selectLabel = stringResource(R.string.files_select_action)
     val moreLabel = stringResource(R.string.files_more_action)
     val dim = selecting && !canSelect
+    val reachable = online || item.isFolder || item.offline is OfflineState.Ready
     val actions = buildList {
         if (canSelect) {
             add(CustomAccessibilityAction(selectLabel) {
@@ -163,6 +166,7 @@ internal fun FilesListRow(
         onClick = if (selecting && !canSelect) null else onOpen,
         onLongClick = if (canSelect && !selecting) onStartSelect else null,
         onMore = if (selecting) null else onMore,
+        reachable = reachable,
     )
 }
 

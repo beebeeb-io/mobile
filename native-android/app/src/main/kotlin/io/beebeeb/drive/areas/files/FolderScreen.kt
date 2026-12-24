@@ -39,6 +39,7 @@ import io.beebeeb.drive.core.DriveError
 import io.beebeeb.drive.core.FileID
 import io.beebeeb.drive.core.FileItem
 import io.beebeeb.drive.core.FolderView
+import io.beebeeb.drive.core.OfflineState
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.Router
 import io.beebeeb.drive.core.Services
@@ -69,6 +70,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import io.beebeeb.drive.kit.unlocking
 import io.beebeeb.drive.areas.status.GettingReadyStrip
+import io.beebeeb.drive.areas.status.NeedsConnection
 
 private fun scrollFraction(state: LazyListState): Float {
     val info = state.layoutInfo
@@ -99,6 +101,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     val appScope = (LocalContext.current.applicationContext as DriveApp).scope
     val context = LocalContext.current
     val viewMode by services.settings.viewMode.collectAsState()
+    val online by services.system.online.collectAsState()
 
     var chosen by remember(folder) { mutableStateOf<FolderView?>(null) }
     val current = chosen ?: services.settings.folderView(folder) ?: FolderView(mode = viewMode)
@@ -112,6 +115,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
     var selecting by remember(folder) { mutableStateOf(false) }
     var selection by remember(folder) { mutableStateOf<Set<FileID>>(emptySet()) }
     var actionItem by remember(folder) { mutableStateOf<FileItem?>(null) }
+    var needs by remember(folder) { mutableStateOf<FileItem?>(null) }
     var renaming by remember(folder) { mutableStateOf<FileItem?>(null) }
     var menuOpen by remember(folder) { mutableStateOf(false) }
     var handleHold by remember(folder) { mutableStateOf(false) }
@@ -190,6 +194,10 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
             }
             if (item.isFolder) {
                 router.push(Route.Folder(item.id))
+                return@launch
+            }
+            if (!online && item.offline !is OfflineState.Ready) {
+                needs = item
                 return@launch
             }
             act(errorText) {
@@ -328,6 +336,26 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                 listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
             }
         }
+    }
+
+    val needsNow = needs
+    if (needsNow != null) {
+        NeedsConnection(
+            item = needsNow,
+            services = services,
+            onBack = { needs = null },
+            onOpen = {
+                needs = null
+                scope.launch {
+                    act(errorText) {
+                        if (needsNow.locked && !files.unlock(needsNow.id)) return@act
+                        router.present(opening(needsNow, items.orEmpty()))
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
     }
 
     val bar: @Composable () -> Unit = {
@@ -507,7 +535,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                         {
                             ARowLine(line = false, edge = AkSize.textEdge) {
                                 FilesListRow(
-                                    b, files, selecting, b.id in selection, canSelect(b), backupsSub,
+                                    b, files, online, selecting, b.id in selection, canSelect(b), backupsSub,
                                     onOpen = { openItem(b) }, onStartSelect = { startSelect(b) }, onMore = { actionItem = b },
                                 )
                             }
@@ -589,7 +617,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                                 item(key = "backups") {
                                     ARowLine(line = false, edge = AkSize.textEdge) {
                                         FilesListRow(
-                                            b, files, selecting, b.id in selection, canSelect(b), backupsSub,
+                                            b, files, online, selecting, b.id in selection, canSelect(b), backupsSub,
                                             onOpen = { openItem(b) }, onStartSelect = { startSelect(b) }, onMore = { actionItem = b },
                                         )
                                     }
@@ -598,7 +626,7 @@ fun FolderScreen(folder: FileID?, services: Services, router: Router) {
                             itemsIndexed(rowItems, key = { _, item -> item.id }) { index, item ->
                                 ARowLine(line = index > 0 || b != null, edge = AkSize.textEdge) {
                                     FilesListRow(
-                                        item, files, selecting, item.id in selection, canSelect(item), null,
+                                        item, files, online, selecting, item.id in selection, canSelect(item), null,
                                         onOpen = { openItem(item) }, onStartSelect = { startSelect(item) }, onMore = { actionItem = item },
                                     )
                                 }

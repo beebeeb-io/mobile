@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -70,6 +71,7 @@ fun FileRow(
     onLongClick: (() -> Unit)? = null,
     onMore: (() -> Unit)? = null,
     onConflict: ((String) -> Unit)? = null,
+    reachable: Boolean = true,
 ) {
     val queued = resolveUpload(item, uploads)
     val upload = queued?.takeIf { it.state == UploadState.Sending }
@@ -82,6 +84,7 @@ fun FileRow(
         null
     }
     val second = when {
+        !reachable -> stringResource(R.string.kit_meta_dot, formatSize(item.size), stringResource(R.string.files_needs_connection))
         choice != null -> stringResource(R.string.kit_two_versions)
         uploadText != null -> uploadText
         subtitle != null -> subtitle
@@ -126,7 +129,7 @@ fun FileRow(
         horizontalArrangement = Arrangement.spacedBy(AkSize.gutter),
     ) {
         Box(
-            modifier = Modifier.widthIn(min = AkSize.tile),
+            modifier = Modifier.widthIn(min = AkSize.tile).alpha(if (reachable) 1f else 0.38f),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (isSelected || selecting) {
@@ -145,7 +148,7 @@ fun FileRow(
             ) {
                 Text(
                     text = highlightedName(item.name, mark),
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).alpha(if (reachable) 1f else 0.38f),
                     style = Ak.type.body.copy(letterSpacing = (-0.005).em),
                     color = Ak.colors.ink,
                     maxLines = 1,
