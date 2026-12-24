@@ -60,6 +60,17 @@ internal object ProviderWrites {
 
     fun removePending(id: String): PendingDoc? = pendingDocs.remove(id)
 
+    /** How many files made in Files wait here, and their size: what the Sync row and the turn-off warning count. */
+    fun pendingSummary(): Pair<Int, Long> = synchronized(pendingDocs) {
+        var count = 0
+        var bytes = 0L
+        for (doc in pendingDocs.values) {
+            count++
+            bytes += runCatching { doc.file.length() }.getOrDefault(0L)
+        }
+        count to bytes
+    }
+
     fun renamePending(id: String, newName: String) {
         synchronized(pendingDocs) {
             val current = pendingDocs[id] ?: return

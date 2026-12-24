@@ -16,6 +16,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object ProviderGate {
     private val unlockAsked = AtomicBoolean(false)
 
+    /** Called whenever the picker asks for an unlock or sign-in; lets the service tell the screens. */
+    @Volatile
+    var onUnlockAsked: (() -> Unit)? = null
+
     fun requireAccess(context: Context) {
         val c = runCatching { DriveLive.context }.getOrNull() ?: authRequired(context)
         val state = runCatching { c.account.state.value }.getOrNull()
@@ -31,6 +35,7 @@ internal object ProviderGate {
 
     private fun authRequired(context: Context): Nothing {
         unlockAsked.set(true)
+        runCatching { onUnlockAsked?.invoke() }
         throw AuthenticationRequiredException(
             SecurityException("Unlock Beebeeb to open these files."),
             pendingIntent(context),

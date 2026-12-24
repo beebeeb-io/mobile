@@ -28,7 +28,14 @@ import io.beebeeb.drive.core.Permission
 import io.beebeeb.drive.core.PermissionState
 import io.beebeeb.drive.core.Route
 import io.beebeeb.drive.core.SystemService
+import io.beebeeb.drive.core.UploadState
+import io.beebeeb.drive.live.DriveLive
 import io.beebeeb.drive.live.LiveContext
+import io.beebeeb.drive.live.transfers.LiveTransfers
+import io.beebeeb.drive.live.transfers.syncProblems
+import io.beebeeb.drive.provider.ProviderGate
+import io.beebeeb.drive.provider.ProviderSwitch
+import io.beebeeb.drive.provider.ProviderWrites
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,9 +81,11 @@ class LiveSystem internal constructor(
     override val announcement: StateFlow<Announcement?> = _announcement
 
     override val routes: Flow<Route> = emptyFlow()
-    override val filesLocation: StateFlow<Boolean> = MutableStateFlow(false)
+    private val _filesLocation = MutableStateFlow(runCatching { ProviderSwitch.isEnabled(c.app) }.getOrDefault(false))
+    override val filesLocation: StateFlow<Boolean> = _filesLocation
     override val filesLocationOff: StateFlow<Boolean> = MutableStateFlow(false)
-    override val filesAsked: StateFlow<Boolean> = MutableStateFlow(false)
+    private val _filesAsked = MutableStateFlow(false)
+    override val filesAsked: StateFlow<Boolean> = _filesAsked
     override val coreVersion: StateFlow<String?> = MutableStateFlow(null)
 
     @Volatile private var currentActivity: WeakReference<ComponentActivity>? = null
@@ -101,9 +110,11 @@ class LiveSystem internal constructor(
         c.app.registerActivityLifecycleCallbacks(activityCallbacks)
         refreshFreeSpace()
         scope.launch { refreshAnnouncement() }
+        ProviderGate.onUnlockAsked = { _filesAsked.value = true }
         c.onOpen {
             refreshFreeSpace()
             refreshAnnouncement()
+            _filesLocation.value = runCatching { ProviderSwitch.isEnabled(c.app) }.getOrDefault(_filesLocation.value)
         }
         c.onClose { _announcement.value = null }
         c.onFilesChanged { refreshFreeSpace() }
@@ -121,10 +132,50 @@ class LiveSystem internal constructor(
 
     // Files app
 
-    override suspend fun setFilesLocation(on: Boolean) { throw DriveError.notAvailable }
+    /** DA-0746: turns the DocumentsProvider component on or off without killing the app. */
+    override suspend fun setFilesLocation(on: Boolean) {
+        if (c.userId == null) throw DriveError(DriveError.Kind.Locked, "Unlock Beebeeb first.", "locked")
+        try {
+            withContext(Dispatchers.IO) { ProviderSwitch.setEnabled(c.app, on) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            throw DriveError(DriveError.Kind.Other, "Beebeeb could not be set up in Files. Try again.", "files_failed")
+        }
+        _filesLocation.value = on
+    }
+
     override suspend fun pickMorePhotos() { throw DriveError.notAvailable }
-    override fun takeFilesUnlockRequest(): Boolean = false
-    override suspend fun filesStatus(): FilesAppStatus = FilesAppStatus()
+
+    /** True once after the Files app asked for an unlock or sign-in; the answer is only useful while Files is on. */
+    override fun takeFilesUnlockRequest(): Boolean {
+        val asked = ProviderGate.takeUnlockRequest()
+        _filesAsked.value = false
+        return asked && _filesLocation.value
+    }
+
+    /** DA-0746 status: what waits to upload (Files docs still open + queued uploads) and what cannot sync. */
+    override suspend fun filesStatus(): FilesAppStatus {
+        if (!_filesLocation.value) return FilesAppStatus()
+        val (pendingCount, pendingBytes) = ProviderWrites.pendingSummary()
+        val transfers = runCatching { DriveLive.services.transfers }.getOrNull() as? LiveTransfers
+        val items = transfers?.items?.value.orEmpty()
+        val waiting = items.filter { it.state !is UploadState.Done && it.state !is UploadState.Failed }
+        val syncing = waiting.any { it.state is UploadState.Preparing || it.state is UploadState.Sending }
+        val problems = try {
+            transfers?.syncProblems().orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return FilesAppStatus(
+            syncing = syncing,
+            problems = problems,
+            waitingCount = pendingCount + waiting.size,
+            waitingBytes = pendingBytes + waiting.sumOf { it.size ?: 0L },
+        )
+    }
 
     // Permissions
 

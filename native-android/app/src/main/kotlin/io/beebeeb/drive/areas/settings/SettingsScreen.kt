@@ -60,6 +60,7 @@ fun SettingsScreen(services: Services, router: Router) {
     val plan by services.plan.collectAsState()
     val lockOn by services.settings.lockOn.collectAsState()
     val lockDelay by services.settings.lockDelay.collectAsState()
+    val filesLocation by services.system.filesLocation.collectAsState()
     val filesLocationOff by services.system.filesLocationOff.collectAsState()
     val notifications by services.settings.notifications.collectAsState()
     val backupStatus by services.backup.status.collectAsState()
@@ -243,10 +244,10 @@ fun SettingsScreen(services: Services, router: Router) {
                     item {
                         ARow(
                             title = stringResource(R.string.settings_files_app),
-                            value = if (filesLocationOff) {
-                                stringResource(R.string.settings_off)
-                            } else {
+                            value = if (filesLocation && !filesLocationOff) {
                                 stringResource(R.string.settings_on)
+                            } else {
+                                stringResource(R.string.settings_off)
                             },
                             onClick = { router.push(Route.FilesApp) },
                         )

@@ -98,7 +98,7 @@ fun FilesAppScreen(services: Services, router: Router) {
         scope.launch {
             busy = true
             try {
-                ProviderSwitch.setEnabled(context, true)
+                services.system.setFilesLocation(true)
                 refresh()
             } catch (e: CancellationException) {
                 throw e
@@ -114,7 +114,7 @@ fun FilesAppScreen(services: Services, router: Router) {
         scope.launch {
             busy = true
             try {
-                ProviderSwitch.setEnabled(context, false)
+                services.system.setFilesLocation(false)
                 refresh()
             } catch (e: CancellationException) {
                 throw e
