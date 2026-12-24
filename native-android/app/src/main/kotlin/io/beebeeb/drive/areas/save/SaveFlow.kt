@@ -122,6 +122,13 @@ class SaveViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Back in front: when the app lock closed meanwhile, the folders are not shown before it is opened again. */
+    fun relock() {
+        if (_ui.value.phase != SavePhase.Picker) return
+        val lock = account.lock
+        if (lock.settings.value.on && lock.locked.value) _ui.update { it.copy(phase = SavePhase.Locked) }
+    }
+
     /** Unlock in DA-0905 leads back to the lock prompt. */
     fun unlockAgain(activity: FragmentActivity) {
         viewModelScope.launch {

@@ -50,6 +50,11 @@ class SaveActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        vm.relock()
+    }
+
     /** Android's screen lock settings, as for the app lock (DA-0716). */
     private fun openLockSettings() {
         val intent = Intent(Settings.ACTION_SECURITY_SETTINGS)
