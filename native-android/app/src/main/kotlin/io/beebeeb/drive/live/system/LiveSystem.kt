@@ -377,12 +377,12 @@ class LiveSystem internal constructor(
         }
     }
 
-    /** After 60 s: clears the clipboard when [pending] is still the secret we copied; leaves it for the next resume when Android hides it. */
+    /** After 60 s: clears the clipboard when [pending] is still the secret we copied; also when Android hides what is on it. */
     private fun clearIfStillCopied(pending: PendingClip) {
         val manager = context.getSystemService(ClipboardManager::class.java) ?: return
         // Android gives no clipboard to an app that is not in front: then clearing something else is better than leaving a link with its key.
-        val description = runCatching { manager.primaryClipDescription }.getOrNull() ?: return
-        val same = description.extras?.getString(COPY_MARK) == pending.mark ||
+        val description = runCatching { manager.primaryClipDescription }.getOrNull()
+        val same = description == null || description.extras?.getString(COPY_MARK) == pending.mark ||
             runCatching { manager.primaryClip }.getOrNull()?.let { clip ->
                 clip.itemCount > 0 && clip.getItemAt(0).coerceToText(context).toString() == pending.text
             } == true
@@ -390,7 +390,7 @@ class LiveSystem internal constructor(
         if (pendingClip == pending) pendingClip = null
     }
 
-    /** Back in front after 60 s with the clipboard hidden in the background: try again once, as it is readable now. */
+    /** Back in front after 60 s while the phone slept through the clearing: clears it now. */
     private fun retryClipOnResume() {
         val pending = pendingClip ?: return
         if (System.currentTimeMillis() - pending.at < CLIP_CLEAR_MS) return
