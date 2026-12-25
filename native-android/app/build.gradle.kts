@@ -25,7 +25,7 @@ android {
         targetSdk = 36
         versionCode = 100
         versionName = "1.1.0"
-        manifestPlaceholders["appLabel"] = "Beebeeb Drive"
+        manifestPlaceholders["appLabel"] = "Drive"
         // The web app: the links in our emails.
         manifestPlaceholders["accountLinkHost"] = "app.beebeeb.io"
         // The way back from that page, `beebeeb-drive://signin`. The same text as the id in AccountGate.

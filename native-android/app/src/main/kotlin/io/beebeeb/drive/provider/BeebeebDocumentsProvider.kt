@@ -77,7 +77,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
         cursor.addRow(
             arrayOf<Any?>(
                 ProviderContract.ROOT_ID,
-                "Beebeeb",
+                "Beebeeb Drive",
                 null,
                 R.mipmap.ic_launcher,
                 DocumentsContract.Root.FLAG_SUPPORTS_CREATE or
@@ -487,7 +487,7 @@ class BeebeebDocumentsProvider : DocumentsProvider() {
 
     private fun rootDocumentRow(): Array<Any?> = arrayOf(
         ProviderContract.ROOT_DOC_ID,
-        "Beebeeb",
+        "Beebeeb Drive",
         DocumentsContract.Document.MIME_TYPE_DIR,
         0L,
         0L,
