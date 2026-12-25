@@ -1,6 +1,7 @@
 import ExpoModulesCore
 import Foundation
 import CoreGraphics
+import UIKit
 
 public final class ThumbnailServiceModule: Module, ThumbnailEventEmitter {
   private static var localIdentifierMap: [String: String] = [:]
@@ -311,4 +312,10 @@ extension ThumbnailService {
     self.apiCredentialsProvider = apiCredentialsProvider
     self.remoteThumbnailDecryptProvider = remoteThumbnailDecryptProvider
   }
+}
+
+/// The backup engine asks here for the sealed placeholder of a medium thumbnail. This app sends none; the native app
+/// has its own.
+enum PhotoPlaceholder {
+  static func seal(_ picture: UIImage, fileKey: FileKeyHandle, fileId: String) -> String? { nil }
 }

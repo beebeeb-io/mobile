@@ -24,8 +24,9 @@ describe('native trial-cap copy', () => {
   });
 
   test('the engine builds the message from the 413 body (limit_bytes)', () => {
-    expect(engine).toContain('AccountRefusalDetection.trialCapLimitBytes(data)');
-    expect(engine).toContain('AccountRefusalDetection.trialCapMessage(limitBytes:');
+    // `quotaMessage` picks the sentence for every 413 `quota_exceeded`; the trial cap keeps its own.
+    expect(engine).toContain('AccountRefusalDetection.quotaMessage(data)');
+    expect(detection).toContain('isTrialCapQuotaExceeded(data) ? trialCapMessage(limitBytes: trialCapLimitBytes(data)) : storageFullMessage');
   });
 
   test('the Swift sentence template is the JS sentence, word for word', () => {

@@ -1,0 +1,205 @@
+# Generated into project/Drive.xcodeproj by scripts/build.sh. Paths are relative to project/; today's Swift is compiled
+# where it lies, never copied.
+name: Drive
+options:
+  deploymentTarget:
+    iOS: "26.2"
+  createIntermediateGroups: true
+settings:
+  base:
+    # The one place for the version. The build is above every upload (266).
+    MARKETING_VERSION: "1.1.0"
+    CURRENT_PROJECT_VERSION: "268"
+    # YES: Core/FirstBuild.swift. The build for the App Store has NO.
+    BB_FIRST_BUILD: "YES"
+    # An archive builds in another folder: scripts/release.sh gives its own path.
+    BB_CHECKOUTS: $(BUILD_DIR)/../../SourcePackages/checkouts
+    SWIFT_VERSION: "5.0"
+    DEVELOPMENT_TEAM: R8352WDJJR
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: NO
+    EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
+    SWIFT_INCLUDE_PATHS: $(SRCROOT)/../Vendor/Core/include $(SRCROOT)/../Vendor/ManifestSQLite
+    LIBRARY_SEARCH_PATHS[sdk=iphoneos*]: $(SRCROOT)/../Vendor/Core/lib/ios
+    LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(SRCROOT)/../Vendor/Core/lib/sim
+    OTHER_LDFLAGS: ["-ObjC", "-lc++", "-lbeebeeb_uniffi"]
+  configs:
+    Debug:
+      BB_API_BASE: http://localhost:3001
+    Release:
+      BB_API_BASE: https://api.beebeeb.io
+packages:
+  Drive:
+    path: ..
+  AppleKit:
+    path: ../.deps/apple-kit
+  SDWebImage:
+    url: https://github.com/SDWebImage/SDWebImage.git
+    exactVersion: 5.21.7
+  SDWebImageWebPCoder:
+    url: https://github.com/SDWebImage/SDWebImageWebPCoder.git
+    exactVersion: 0.15.0
+targetTemplates:
+  Extension:
+    type: app-extension
+    platform: iOS
+    settings:
+      base:
+        PRODUCT_NAME: ${target_name}
+        INFOPLIST_FILE: $(SRCROOT)/../Extensions/${plist}.plist
+        CODE_SIGN_ENTITLEMENTS: $(SRCROOT)/../../ios/${target_name}/${target_name}.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        # On the target: XcodeGen puts iPhone and iPad there, which goes before the project's own setting.
+        TARGETED_DEVICE_FAMILY: "1"
+targets:
+  # Everything that touches core and today's Swift, with the ONE copy of core's Swift glue in the app.
+  DriveLive:
+    type: library.static
+    platform: iOS
+    sources:
+      - path: ../Live
+        optional: true
+      - path: ../Vendor/Core/beebeeb_uniffi.swift
+      # build.sh live-check leaves out the same files by their Expo and VisionCamera imports.
+      - path: ../../modules/beebeeb-crypto/ios
+        excludes:
+          - beebeeb_uniffi.swift
+          - BeebeebAppDelegate.swift
+          - BeebeebCryptoModule.swift
+          - ConstellationFrameProcessor.swift
+          - ConstellationRenderer.swift
+          - NativePhotosGridView.swift
+          - OnboardingBridge.swift
+          - ThumbnailServiceModule.swift
+          - VersionSealBridge.swift
+          - ManifestSQLite
+          - "**/*.m"
+          - "**/*.md"
+          - "**/*.podspec"
+      # expo-sqlite's flags (scripts/swift-ci/run-swift-tests.sh).
+      - path: ../.deps/expo-sqlite/sqlite3.c
+        compilerFlags: >-
+          -w -DHAVE_USLEEP=1 -DSQLITE_ENABLE_LOCKING_STYLE=0 -DSQLITE_ENABLE_BYTECODE_VTAB=1 -DSQLITE_TEMP_STORE=2
+          -DSQLITE_ENABLE_SESSION=1 -DSQLITE_ENABLE_PREUPDATE_HOOK=1 -DSQLITE_ENABLE_MATH_FUNCTIONS=1
+          -DSQLITE_ENABLE_FTS4=1 -DSQLITE_ENABLE_FTS3_PARENTHESIS=1 -DSQLITE_ENABLE_FTS5=1
+    dependencies:
+      - { package: Drive, product: DriveCore }
+      - { package: AppleKit, product: BeebeebAccountKit }
+      - { package: SDWebImage }
+      - { package: SDWebImageWebPCoder }
+    # Built first, linked by the app. A linked package would be packed into the .a too (duplicate symbols), and an
+    # unlinked one gives a static library no module maps, so the Objective-C ones are named here.
+    settings:
+      base:
+        OTHER_SWIFT_FLAGS: >-
+          $(inherited) -Xcc -fmodule-map-file=$(GENERATED_MODULEMAP_DIR)/SDWebImage.modulemap
+          -Xcc -fmodule-map-file=$(GENERATED_MODULEMAP_DIR)/SDWebImageWebPCoder.modulemap
+          -Xcc -I$(BB_CHECKOUTS)/SDWebImage/SDWebImage/include
+          -Xcc -I$(BB_CHECKOUTS)/SDWebImageWebPCoder/SDWebImageWebPCoder/include
+          -Xcc -I$(BB_CHECKOUTS)/libwebp-Xcode/include
+  Drive:
+    type: application
+    platform: iOS
+    sources:
+      - path: ../App
+        excludes: [Info.plist]
+      - path: ../../ios/Beebeeb/PrivacyInfo.xcprivacy
+    dependencies:
+      - target: DriveLive
+      - { package: SDWebImage }
+      - { package: SDWebImageWebPCoder }
+      - { package: Drive, product: DriveCore }
+      - { package: Drive, product: DriveKit }
+      - { package: Drive, product: Shell }
+      - { package: Drive, product: Entry }
+      - { package: Drive, product: Lock }
+      - { package: Drive, product: FirstRun }
+      - { package: Drive, product: Files }
+      - { package: Drive, product: Add }
+      - { package: Drive, product: PreviewMedia }
+      - { package: Drive, product: PreviewDocs }
+      - { package: Drive, product: PhotosArea }
+      - { package: Drive, product: Backup }
+      - { package: Drive, product: Sharing }
+      - { package: Drive, product: Requests }
+      - { package: Drive, product: Settings }
+      - { package: Drive, product: Tools }
+      - { package: Drive, product: Account }
+      - { package: Drive, product: Linking }
+      - { package: Drive, product: Purchase }
+      - target: BeebeebFileProvider
+      - target: BeebeebShare
+      - target: BeebeebWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.beebeeb.app
+        TARGETED_DEVICE_FAMILY: "1"
+        PRODUCT_NAME: Beebeeb
+        INFOPLIST_FILE: $(SRCROOT)/../App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: $(SRCROOT)/../../ios/Beebeeb/Beebeeb.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  BeebeebFileProvider:
+    templates: [Extension]
+    templateAttributes: { plist: FileProvider }
+    sources:
+      - path: ../../targets/file-provider
+        includes: ["*.swift"]
+      - path: ../../modules/beebeeb-crypto/ios/PlaintextStorageProtection.swift
+      - path: ../../modules/beebeeb-crypto/ios/RuntimeTrace.swift
+      - path: ../../modules/beebeeb-crypto/ios/ProvenanceHeaders.swift
+      - path: ../../modules/beebeeb-crypto/ios/LegacyURLCacheCleanup.swift
+      - path: ../Vendor/Core/beebeeb_uniffi.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.beebeeb.app.file-provider
+  BeebeebShare:
+    templates: [Extension]
+    templateAttributes: { plist: Share }
+    sources:
+      - path: ../Extensions/Share
+      # The upload, keys and folder list are today's; its screen is replaced by Extensions/Share.
+      - path: ../../ios/BeebeebShare
+        includes: ["*.swift"]
+        excludes: [ShareViewController.swift]
+      - path: ../../targets/file-provider/AccountMismatchDetection.swift
+      - path: ../../modules/beebeeb-crypto/ios/ProvenanceHeaders.swift
+      - path: ../../modules/beebeeb-crypto/ios/LegacyURLCacheCleanup.swift
+      - path: ../Vendor/Core/beebeeb_uniffi.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.beebeeb.app.share
+    dependencies:
+      - { package: AppleKit, product: BeebeebUIKit }
+  BeebeebWidget:
+    templates: [Extension]
+    templateAttributes: { plist: Widget }
+    sources:
+      - path: ../Extensions/Widget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.beebeeb.app.widget
+        OTHER_LDFLAGS: []
+  # Sources arrive with the test tasks, in Tests/.
+  DriveTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: ../Tests
+        optional: true
+    dependencies:
+      - target: Drive
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: io.beebeeb.app.tests
+schemes:
+  Drive:
+    build:
+      targets:
+        Drive: all
+    test:
+      targets: [DriveTests]
+  DriveLive:
+    build:
+      targets:
+        DriveLive: all

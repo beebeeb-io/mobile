@@ -264,7 +264,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         // A trashed item is cached as `trash:<server id>`; the server and the key derivation know
         // it by the server id.
         let serverId = FilesTrash.serverId(cached.id)
-        let encrypted = try await ApiClient.shared.downloadEncrypted(fileId: serverId)
+        let encrypted = try await ApiClient.shared.downloadEncrypted(
+          fileId: serverId, maxChunkSize: cached.sizeBytes > Self.downloadChunkSizeCapBytes ? Self.downloadChunkSizeCapBytes : .max)
         // Ciphertext only, but it is ours to delete once decrypted.
         defer { try? FileManager.default.removeItem(at: encrypted.url) }
         progress.completedUnitCount = 70
@@ -391,6 +392,15 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
     // task-spawn and the previous (later, in-task) capture point.
     let epochAtStart = CacheManager.shared.currentPurgeEpoch()
 
+    // Until the server has it, the only copy is the one in Files. A folder counts too: what is in
+    // it is offered only after the folder itself was made.
+    let unsentId = itemTemplate.itemIdentifier.rawValue
+    if url != nil || itemTemplate.contentType == .folder {
+      let attributes = url.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path) }
+      let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+      FilesAppNotes.noteUnsent(unsentId, bytes: itemTemplate.contentType == .folder ? -1 : size)
+    }
+
     // Trash is read-only: nothing is created in it (or in a trashed folder).
     if FilesTrash.isTrashNamespace(itemTemplate.parentItemIdentifier.rawValue) {
       NSLog("[Beebeeb] createItem refused: parent is read-only Trash")
@@ -417,6 +427,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             expectedUser: owned.owner,
             expectedEpoch: epochAtStart
           ) {
+            FilesAppNotes.forgetUnsent(unsentId)
             completionHandler(FileProviderItem(cached: existing), [], false, nil)
             return
           }
@@ -452,6 +463,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
             NSLog("[Beebeeb] createItem cache write discarded — purge epoch changed during folder create")
           }
           let delivered = cacheWritten ? (CacheManager.shared.item(id: cached.id) ?? cached) : cached
+          FilesAppNotes.forgetUnsent(unsentId)
           completionHandler(FileProviderItem(cached: delivered), [], false, nil)
           return
         }
@@ -529,6 +541,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
 
         progress.completedUnitCount = 100
         let delivered = cacheWritten ? (CacheManager.shared.item(id: cached.id) ?? cached) : cached
+        FilesAppNotes.forgetUnsent(unsentId)
         completionHandler(FileProviderItem(cached: delivered), [], false, nil)
       } catch {
         NSLog("[Beebeeb] createItem failed: \(error)")
@@ -974,10 +987,16 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
   /// Ceiling on the core-planned plaintext chunk size. iOS gives File Provider
   /// extensions ~50 MB of resident memory; each chunk lives as plaintext,
   /// ciphertext and a URLSession copy, so 4 MiB (the core ladder's minimum)
-  /// stays well under that. The download side already decrypts 4 MiB chunks
-  /// the same way. Chunks go up one at a time: concurrent PUTs to one upload
-  /// session were seen to go unanswered by the server.
+  /// stays well under that. The download side takes the chunks as they were
+  /// uploaded, up to `downloadChunkSizeCapBytes`. Chunks go up one at a time:
+  /// concurrent PUTs to one upload session were seen to go unanswered by the
+  /// server.
   private static let uploadChunkSizeCapBytes = 4 * 1024 * 1024
+
+  /// Largest plaintext chunk opened here: it is in memory four to five times
+  /// meanwhile. Over it (a file over 256 MB) iOS ends the process, and Files
+  /// starts the same download again, without end.
+  private static let downloadChunkSizeCapBytes = 8 * 1024 * 1024
 
   /// Attempts per chunk PUT, as in the app's own uploader. Without a retry one
   /// dropped request threw away the whole upload and Files restarted it from
@@ -1290,6 +1309,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension {
         .cannotSynchronize,
         userInfo: [NSLocalizedDescriptionKey: mismatch.errorDescription ?? UploadItemIdEcho.message]
       )
+    }
+    if error is ChunkTooLarge {
+      return Self.refusal("This file is too large to open in Files. Open it in the Beebeeb app instead.")
     }
     if error is ClientUpgradeRequired {
       // Dead end on purpose: retrying cannot succeed until the app is updated.

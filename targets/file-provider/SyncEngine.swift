@@ -44,6 +44,24 @@ enum FileProviderAuthRequirement {
   }
 }
 
+/// What the app and the extension tell each other in the App Group's defaults. The app
+/// (`native-ios/Live/System/FilesLocation.swift`) uses the same literals.
+enum FilesAppNotes {
+  /// When the app last saw a change on the server: every listing asked for before that is stale.
+  static let changedAtKey = "io.beebeeb.fileProvider.changedAt"
+  /// One key per item made in Files that has not reached the server, with its size, or -1 for a
+  /// folder: what is in it is offered later, so its size is not known yet. The system's
+  /// pending set leaves such an item out, and removing the location would drop its only copy.
+  static let unsentPrefix = "io.beebeeb.fileProvider.unsent."
+  private static var group: UserDefaults? { UserDefaults(suiteName: BeebeebConstants.appGroup) }
+
+  static func changedAt() -> TimeInterval { group?.double(forKey: changedAtKey) ?? 0 }
+
+  /// The template's id stays the same when the system tries again.
+  static func noteUnsent(_ id: String, bytes: Int64) { group?.set(NSNumber(value: bytes), forKey: unsentPrefix + id) }
+  static func forgetUnsent(_ id: String) { group?.removeObject(forKey: unsentPrefix + id) }
+}
+
 /// Synchronizes the local SQLite cache with the server.
 ///
 /// Calls that already have cached rows can treat failures as best-effort.
@@ -144,6 +162,11 @@ enum SyncEngine {
     // cache database's `PRAGMA user_version`. The write below rechecks it under a cross-process
     // lock immediately before committing, so an outgoing account cannot reinsert decrypted names.
     let epochAtStart = CacheManager.shared.currentPurgeEpoch()
+    // A listing is as old as the moment it was asked for: a change made while it was on its way
+    // may not be in it.
+    let askedAt = Date().timeIntervalSince1970
+    // Its rows are stamped with this, so that what was written since can be told apart.
+    let listedAt = Int64(askedAt * 1000)
 
     var entries: [ApiClient.FileEntryDto]
     do {
@@ -227,7 +250,7 @@ enum SyncEngine {
         thumbnailNonce: prior?.thumbnailNonce,
         createdAt: dto.created_at,
         updatedAt: dto.updated_at,
-        syncAnchor: bumpAnchor(prior?.syncAnchor),
+        syncAnchor: listedAt,
         isMaterialized: prior?.isMaterialized ?? false,
         displayName: prior?.displayName,
         displayNameSourceName: prior?.displayNameSourceName,
@@ -245,12 +268,13 @@ enum SyncEngine {
         parent: listing.cacheParent,
         with: rowsToUpsert,
         expectedEpoch: epochAtStart,
+        listedAt: listedAt,
         pruningNamespacePrefix: listing.isTrashRoot ? FilesTrash.itemPrefix : nil
       )
       if replaced {
         CacheManager.shared.setSyncState(
           key: "container.\(containerId).anchor",
-          value: String(Date().timeIntervalSince1970)
+          value: String(askedAt)
         )
       }
       return replaced
@@ -306,7 +330,8 @@ enum SyncEngine {
 
   /// A materialized folder whose cached listing is older than this is refreshed when the working
   /// set is enumerated. Five minutes: often enough that a web-side change shows up on the next
-  /// app foreground, rarely enough that a working set signal cannot loop the server.
+  /// app foreground, rarely enough that a working set signal cannot loop the server. A change the
+  /// app itself saw (`FilesAppNotes.changedAtKey`) does not wait for it.
   static let materializedRefreshInterval: TimeInterval = 300
   /// At most this many folders per pass (the most stale first), one at a time.
   static let materializedRefreshLimit = 8
@@ -348,13 +373,18 @@ enum SyncEngine {
     // Trash changes in the app without Files opening it again. Refresh its flat listing on the
     // same bounded cadence as materialized folders, while keeping it out of the working set.
     refreshCandidates.insert(BeebeebConstants.trashContainerIdentifier)
+    // The top level is an opened folder like any other once it has been listed.
+    if CacheManager.shared.syncState(key: "container.\(BeebeebConstants.rootContainerIdentifier).anchor") != nil {
+      refreshCandidates.insert(BeebeebConstants.rootContainerIdentifier)
+    }
+    // A change the app saw does not wait for the interval. A time ahead of the clock counts for
+    // nothing: it would make every folder stale for ever.
+    var changedAt = FilesAppNotes.changedAt()
+    if changedAt > nowSeconds { changedAt = 0 }
     let due = refreshCandidates
-      .filter {
-        $0 != BeebeebConstants.rootContainerIdentifier
-          && ($0 == BeebeebConstants.trashContainerIdentifier || !FilesTrash.isTrashNamespace($0))
-      }
+      .filter { $0 == BeebeebConstants.trashContainerIdentifier || !FilesTrash.isTrashNamespace($0) }
       .map { (id: $0, seen: lastSeen($0)) }
-      .filter { nowSeconds - $0.seen >= materializedRefreshInterval }
+      .filter { nowSeconds - $0.seen >= materializedRefreshInterval || $0.seen < changedAt }
       .sorted { $0.seen < $1.seen }
       .prefix(materializedRefreshLimit)
 
@@ -437,11 +467,6 @@ enum SyncEngine {
   private static func needsKeyForName(_ dto: ApiClient.FileEntryDto, prior: CachedItem?) -> Bool {
     guard let raw = dto.name_encrypted, raw.hasPrefix("{") else { return false }
     return (prior?.nameDecrypted ?? "").isEmpty
-  }
-
-  private static func bumpAnchor(_ prior: Int64?) -> Int64 {
-    let now = Int64(Date().timeIntervalSince1970 * 1000)
-    return max(prior ?? 0, now)
   }
 
   static func decryptName(

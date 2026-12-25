@@ -178,11 +178,16 @@ final class CacheManager {
   /// reinserting decrypted names the purge is in the middle of sweeping.
   /// Returns whether the write actually happened, so the caller can decide
   /// whether to also update its `sync_state` anchor.
+  ///
+  /// `listedAt` is when the listing was asked for, in milliseconds. A row written
+  /// after that (an upload, a new folder, a rename) is newer than the listing and
+  /// stays as it is; the next listing decides about it.
   @discardableResult
   func replaceChildren(
     parent: String?,
     with items: [CachedItem],
     expectedEpoch: Int,
+    listedAt: Int64,
     pruningNamespacePrefix: String? = nil
   ) -> Bool {
     queue.sync {
@@ -192,8 +197,11 @@ final class CacheManager {
         execute("ROLLBACK")
         return false
       }
-      _deleteChildren(parent: parent, keepingIds: Set(items.map(\.id)))
-      for item in items { _upsert(item) }
+      // A time ahead of the clock does not count as newer: such a row would never go.
+      let now = Int64(Date().timeIntervalSince1970 * 1000)
+      let newer = _ids(writtenAfter: listedAt, upTo: now)
+      _deleteChildren(parent: parent, keepingIds: Set(items.map(\.id)), writtenAfter: listedAt, upTo: now)
+      for item in items where !newer.contains(item.id) { _upsert(item) }
       if let pruningNamespacePrefix, let parent {
         _pruneNamespace(pruningNamespacePrefix, reachableFrom: parent)
       }
@@ -632,7 +640,21 @@ final class CacheManager {
     }
   }
 
-  private func _deleteChildren(parent: String?, keepingIds ids: Set<String>) {
+  private func _ids(writtenAfter after: Int64, upTo: Int64) -> Set<String> {
+    var stmt: OpaquePointer?
+    defer { sqlite3_finalize(stmt) }
+    guard prepare("SELECT id FROM file_cache WHERE sync_anchor > ? AND sync_anchor <= ?", &stmt) else { return [] }
+    sqlite3_bind_int64(stmt, 1, after)
+    sqlite3_bind_int64(stmt, 2, upTo)
+    var ids = Set<String>()
+    while sqlite3_step(stmt) == SQLITE_ROW {
+      guard let cstr = sqlite3_column_text(stmt, 0) else { continue }
+      ids.insert(String(cString: cstr))
+    }
+    return ids
+  }
+
+  private func _deleteChildren(parent: String?, keepingIds ids: Set<String>, writtenAfter after: Int64, upTo: Int64) {
     var sql: String
     if parent == nil {
       sql = "DELETE FROM file_cache WHERE parent_id IS NULL"
@@ -644,6 +666,7 @@ final class CacheManager {
       let placeholders = Array(repeating: "?", count: ids.count).joined(separator: ",")
       sql += " AND id NOT IN (\(placeholders))"
     }
+    sql += " AND NOT (sync_anchor > ? AND sync_anchor <= ?)"
 
     executeBindable(sql) { stmt in
       var index: Int32 = 1
@@ -655,6 +678,8 @@ final class CacheManager {
         bindText(stmt, index, id)
         index += 1
       }
+      sqlite3_bind_int64(stmt, index, after)
+      sqlite3_bind_int64(stmt, index + 1, upTo)
     }
   }
 

@@ -83,7 +83,8 @@ engine.clearAuxiliaryAccountRefusal(accountId: "other")
 guard engine.accountUploadRefused else { fatalError("other owner cleared refusal") }
 engine.clearAuxiliaryAccountRefusal(accountId: "account")
 engine.recordAuxiliaryAccountRefusal(statusCode: 413, body: Data(#"{"error":"quota_exceeded","is_trial_cap":false}"#.utf8), accountId: "account")
-guard !engine.accountUploadRefused else { fatalError("ordinary quota treated as trial cap") }
+guard engine.accountRefusalStopReason == "Your storage is full. Backup continues when you free up space." else { fatalError("full account did not pause") }
+engine.clearAuxiliaryAccountRefusal(accountId: "account")
 engine.recordAuxiliaryAccountRefusal(statusCode: 409, body: Data(#"{"error":"account_lapsed"}"#.utf8), accountId: "other")
 guard !engine.accountUploadRefused else { fatalError("stale owner paused new account") }
 print("auxiliary refusal: 8 assertions passed, 0 failed")

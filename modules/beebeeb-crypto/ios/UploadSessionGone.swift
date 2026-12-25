@@ -9,6 +9,8 @@ enum CategoryBackupRunAdmission: String, CaseIterable {
   case alreadyRunning = "already_running"
   case notBound = "not_bound"
   case accountRefused = "account_refused"
+  /// "Wi-Fi only" on mobile data: it runs by itself when that ends.
+  case waitingForWifi = "waiting_for_wifi"
 }
 
 /// Stable identity for one EventKit calendar. Display titles are neither
@@ -17,9 +19,10 @@ enum CategoryBackupRunAdmission: String, CaseIterable {
 /// The human-readable title remains inside the ICS as X-WR-CALNAME; keeping it
 /// out of the filename means a rename cannot start a second backup lineage.
 struct CalendarBackupIdentity: Equatable {
-  /// Bump when the persisted key/filename projection changes. A successful
+  /// Bump when the persisted key/filename projection or the file's content
+  /// rules change (2: whole days, repeating events, the last year). A successful
   /// Calendar run records this per account; older installs run once to migrate.
-  static let currentVersion = 1
+  static let currentVersion = 2
 
   let itemKey: String
   let fileName: String

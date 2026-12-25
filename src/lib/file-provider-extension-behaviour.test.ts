@@ -73,6 +73,7 @@ import FileProvider
 import CryptoKit
 
 enum BeebeebConstants {
+  static let appGroup = "io.beebeeb.files.harness"
   static let rootContainerIdentifier = "io.beebeeb.root"
   static let trashContainerIdentifier = "io.beebeeb.trash"
   static let trashItemPrefix = "trash:"
@@ -396,7 +397,7 @@ final class CacheManager {
     return repairedChildren(parent: parent)
   }
   @discardableResult
-  func replaceChildren(parent: String?, with items: [CachedItem], expectedEpoch: Int, pruningNamespacePrefix: String? = nil) -> Bool {
+  func replaceChildren(parent: String?, with items: [CachedItem], expectedEpoch: Int, listedAt: Int64, pruningNamespacePrefix: String? = nil) -> Bool {
     lock.lock(); defer { lock.unlock() }
     guard expectedEpoch == epoch else { return false }
     writes.append("replaceChildren")
@@ -451,6 +452,7 @@ __CLIENT_UPGRADE__
 __DOWNLOADED_FILE__
 __DEFAULT_CHUNK_SIZE__
 
+struct ChunkTooLarge: Error {}
 final class ApiClient {
   static let shared = ApiClient()
   __FILE_ENTRY_DTO__
@@ -521,7 +523,7 @@ final class ApiClient {
     let rows = try (scripted?.result ?? listings[key] ?? .success([])).get()
     return maxEntries.map { Array(rows.prefix($0)) } ?? rows
   }
-  func downloadEncrypted(fileId: String) async throws -> DownloadedEncryptedFile {
+  func downloadEncrypted(fileId: String, maxChunkSize: Int = .max) async throws -> DownloadedEncryptedFile {
     record("download \(fileId)")
     return try downloadResult.get()
   }
@@ -3174,7 +3176,7 @@ describe('task 1722 (G4/G5, review I1): content is streamed into the registered 
   const fetchBody = declaration(extensionSource, 'func fetchContents(');
 
   test('the download lands in a file, never in one Data buffer', () => {
-    const download = declaration(apiClient, 'func downloadEncrypted(fileId: String)');
+    const download = declaration(apiClient, 'func downloadEncrypted(fileId: String, maxChunkSize: Int = .max)');
     expect(download).toContain('session.download(for:');
     expect(download).not.toContain('session.data(for:');
     const downloaded = declaration(apiClient, 'struct DownloadedEncryptedFile {');

@@ -1,0 +1,6 @@
+// The camera-roll manifest runs on expo-sqlite's copy (exsqlite3_*), the one existing installs wrote it with.
+// Never `import SQLite3` in the manifest files: that binds the Rust core's own copy, a second one on the same database.
+module ManifestSQLite [system] {
+  header "../../.deps/expo-sqlite/sqlite3.h"
+  export *
+}

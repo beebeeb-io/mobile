@@ -254,8 +254,7 @@ enum BackupError: LocalizedError {
   /// Task 1605 — the sibling 413 `quota_exceeded` with `is_trial_cap:
   /// true`: the never-paid-trial cap. Same pause-and-keep-queue
   /// recovery as `.accountRefused` above (`handleConfirmedTrialCapExceeded`)
-  /// — NOT the ordinary `quota_exceeded` retry (a real out-of-plan-quota
-  /// hit is still a generic retryable failure, unchanged by this case).
+  /// — and the ordinary full account (`AccountRefusalDetection.quotaMessage`).
   case trialCapExceeded(message: String)
 
   var errorDescription: String? {
@@ -286,7 +285,7 @@ enum BackupError: LocalizedError {
     case .accountRefused(let code):
       return "Backup upload refused: account cannot store data right now (\(code))"
     case .trialCapExceeded:
-      return "Backup upload refused: trial storage cap reached"
+      return "Backup upload refused: storage is full"
     }
   }
 }
@@ -688,8 +687,31 @@ final class NativeBackupEngine: NSObject {
     set { engineStateLock.lock(); _accountRefusalStopReason = newValue; engineStateLock.unlock() }
   }
 
+  /// The last complete look at the library, and what it looked for. In memory:
+  /// a new start looks again. nil while a scan is on its way, so "everything
+  /// is backed up" is never said about a library nobody has looked through.
+  private var _lastFullScan: (at: Date, albums: [String], videos: Bool)?
+  var lastFullScanAt: Date? {
+    engineStateLock.lock()
+    let scan = _lastFullScan
+    engineStateLock.unlock()
+    guard let scan, scan.albums == selectedPhotoAlbumIds, scan.videos == includeVideos else { return nil }
+    return scan.at
+  }
+  private func setLastFullScan(_ scan: (at: Date, albums: [String], videos: Bool)?) {
+    engineStateLock.lock(); defer { engineStateLock.unlock() }
+    _lastFullScan = scan
+  }
+
+  /// Without access PhotoKit shows no photo at all, which says nothing about
+  /// what is still on the iPhone: the queue is kept as it is.
+  private static var canReadPhotos: Bool {
+    let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    return status == .authorized || status == .limited
+  }
+
   private var _isRunning = false
-  private var isRunning: Bool {
+  private(set) var isRunning: Bool {
     get { engineStateLock.lock(); defer { engineStateLock.unlock() }; return _isRunning }
     set { engineStateLock.lock(); _isRunning = newValue; engineStateLock.unlock() }
   }
@@ -698,6 +720,45 @@ final class NativeBackupEngine: NSObject {
   private var isPaused: Bool {
     get { engineStateLock.lock(); defer { engineStateLock.unlock() }; return _isPaused }
     set { engineStateLock.lock(); _isPaused = newValue; engineStateLock.unlock() }
+  }
+
+  private var _itemsInHand = 0
+  private var _itemsEnded = 0
+  /// An item is being prepared or sent right now. Not the rows that wait or failed.
+  var isSendingItem: Bool { engineStateLock.lock(); defer { engineStateLock.unlock() }; return _itemsInHand > 0 }
+  /// How many items came to an end, sent or not, since the app started.
+  var itemsEnded: Int { engineStateLock.lock(); defer { engineStateLock.unlock() }; return _itemsEnded }
+  private func itemBegins() { engineStateLock.lock(); _itemsInHand += 1; engineStateLock.unlock() }
+  private func itemEnds() { engineStateLock.lock(); _itemsInHand -= 1; _itemsEnded += 1; engineStateLock.unlock() }
+
+  /// "Wi-Fi only", for what the engine starts by itself: iOS's background
+  /// task, and going on when the network is back. Never set = off; a host
+  /// that pauses for mobile data itself (the old app) keeps doing that.
+  private var _wifiOnly = false
+  var wifiOnly: Bool {
+    get { engineStateLock.lock(); defer { engineStateLock.unlock() }; return _wifiOnly }
+    set { engineStateLock.lock(); _wifiOnly = newValue; engineStateLock.unlock() }
+  }
+
+  /// The person has photo backup off. No start, no background task and no
+  /// batch gets past it, whatever else keeps the account bound (contacts,
+  /// calendar). Kept on disk: iOS can start its background task in a new
+  /// process. Never set = not off; the old app does not use it.
+  var photosOff: Bool {
+    get { UserDefaults.standard.bool(forKey: "io.beebeeb.photoBackupOff") }
+    set { UserDefaults.standard.set(newValue, forKey: "io.beebeeb.photoBackupOff") }
+  }
+
+  private static func isOnMobileData() async -> Bool {
+    await withCheckedContinuation { done in
+      let monitor = NWPathMonitor()
+      monitor.pathUpdateHandler = { path in
+        monitor.pathUpdateHandler = nil
+        monitor.cancel()
+        done.resume(returning: path.isExpensive)
+      }
+      monitor.start(queue: DispatchQueue(label: "io.beebeeb.backup.path"))
+    }
   }
 
   // Task 1600 [P1]: was a plain `[Int: String]` — see `LockedDictionary`'s
@@ -1678,7 +1739,8 @@ final class NativeBackupEngine: NSObject {
       inProgress: inProgressAssets,
       networkAvailable: networkAvailable,
       total: totalAssets,
-      uploading: { knownUploading ?? self.backupWorkBreakdown().uploading }
+      uploading: { knownUploading ?? self.backupWorkBreakdown().uploading },
+      canReadPhotos: Self.canReadPhotos
     ))
     return (decided.state, decided.reason)
   }
@@ -1877,6 +1939,9 @@ final class NativeBackupEngine: NSObject {
     ) else { return }
 
     let url = container.appendingPathComponent(backupStatusFileName)
+    // A backup that was turned off (`clearBackupStatus`) does not come back
+    // through a late update; a running one writes its first file itself.
+    guard isRunning || FileManager.default.fileExists(atPath: url.path) else { return }
     do {
       let data = try JSONEncoder().encode(payload)
       try data.write(to: url, options: .atomic)
@@ -1884,6 +1949,15 @@ final class NativeBackupEngine: NSObject {
     } catch {
       NSLog("[NativeBackupEngine] Failed to write backup status: \(error.localizedDescription)")
     }
+  }
+
+  /// Photo backup was turned off: the widget has nothing to tell about it.
+  func clearBackupStatus() {
+    guard let container = FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: backupAppGroupIdentifier
+    ) else { return }
+    try? FileManager.default.removeItem(at: container.appendingPathComponent(backupStatusFileName))
+    WidgetCenter.shared.reloadTimelines(ofKind: "io.beebeeb.widget.storage")
   }
 
   private func scheduleOpenAppReminderIfNeeded() {
@@ -1961,7 +2035,7 @@ final class NativeBackupEngine: NSObject {
 
     Task {
       let activities = Activity<BeebeebBackupActivityAttributes>.activities
-      let shouldKeepVisible = payload.pending > 0 || payload.inProgress > 0
+      let shouldKeepVisible = !photosOff && (payload.pending > 0 || payload.inProgress > 0)
       if shouldKeepVisible && payload.total > 0 {
         if let activity = activities.first {
           await activity.update(using: contentState)
@@ -2298,7 +2372,7 @@ final class NativeBackupEngine: NSObject {
     pause()
   }
 
-  /// Sibling for the 413 `quota_exceeded` + `is_trial_cap: true` case — same
+  /// Sibling for every 413 `quota_exceeded` (trial cap or full account) — same
   /// pause-and-keep-queue recovery as `handleConfirmedAccountRefusal` above,
   /// distinct reason text (no account-state transition is coming; the
   /// account just needs to free up space, unlike the three codes above which
@@ -2316,10 +2390,8 @@ final class NativeBackupEngine: NSObject {
     guard !accountId.isEmpty, currentAccountId == accountId else { return }
     if statusCode == 409, let code = AccountRefusalDetection.accountRefusalCode(body) {
       handleConfirmedAccountRefusal(code: code)
-    } else if statusCode == 413, AccountRefusalDetection.isTrialCapQuotaExceeded(body) {
-      handleConfirmedTrialCapExceeded(message: AccountRefusalDetection.trialCapMessage(
-        limitBytes: AccountRefusalDetection.trialCapLimitBytes(body)
-      ))
+    } else if statusCode == 413, let message = AccountRefusalDetection.quotaMessage(body) {
+      handleConfirmedTrialCapExceeded(message: message)
     }
   }
 
@@ -2454,6 +2526,10 @@ final class NativeBackupEngine: NSObject {
         "isRunning": isRunning
       ])
       NSLog("[NativeBackupEngine] No current account id — refusing to start (queue kept for later)")
+      return .done
+    }
+    guard !photosOff else {
+      RuntimeTrace.event("backup.native.start.refused_photos_off")
       return .done
     }
 
@@ -2910,6 +2986,8 @@ final class NativeBackupEngine: NSObject {
       "state": state.state,
       "reason": state.reason,
       "lastBackupAt": counts.lastBackupAt ?? NSNull(),
+      // null until the library was looked through for the current choice.
+      "lastFullScanAt": lastFullScanAt.map { isoString(from: $0) } ?? NSNull(),
       // Task 1599 followup 2: a SEPARATE, sticky signal from `state`/`reason`
       // above (which are recomputed fresh from live counters on every call
       // and would otherwise fall back to an unrelated generic reason like
@@ -2986,6 +3064,7 @@ final class NativeBackupEngine: NSObject {
   }
 
   func scheduleNextBackup() {
+    guard !photosOff else { return }
     let request = BGProcessingTaskRequest(identifier: Self.bgTaskIdentifier)
     request.requiresNetworkConnectivity = true
     request.requiresExternalPower = false
@@ -3025,9 +3104,11 @@ final class NativeBackupEngine: NSObject {
       // and purged FIRST, before the master-key work, so a nil account
       // refuses outright — no master key touched, no staging, no upload —
       // and the OS-scheduled task simply completes as a no-op.
-      guard let accountId = self.currentAccountId, !accountId.isEmpty else {
-        RuntimeTrace.event("backup.native.background_task.refused_no_account")
-        NSLog("[NativeBackupEngine] Background task: no current account id — refusing to run")
+      // The same goes for photo backup being off: contacts or calendar can
+      // keep the account bound and the key cached.
+      guard !self.photosOff, let accountId = self.currentAccountId, !accountId.isEmpty else {
+        RuntimeTrace.event("backup.native.background_task.refused_no_account", ["photosOff": self.photosOff])
+        NSLog("[NativeBackupEngine] Background task: no current account id or photo backup off — refusing to run")
         self.completeBackgroundTaskOnce(task, success: false, assertion: assertion)
         return
       }
@@ -3109,6 +3190,12 @@ final class NativeBackupEngine: NSObject {
       }
 
       guard self.masterKeyHandle != nil else {
+        self.completeBackgroundTaskOnce(task, success: false, assertion: assertion)
+        return
+      }
+
+      if self.wifiOnly, await Self.isOnMobileData() {
+        RuntimeTrace.event("backup.native.background_task.waiting_for_wifi")
         self.completeBackgroundTaskOnce(task, success: false, assertion: assertion)
         return
       }
@@ -3304,6 +3391,7 @@ final class NativeBackupEngine: NSObject {
   /// takes one here. No ticket = no scan (signed out, or another account).
   @discardableResult
   func scanPhotoLibraryForPendingUploads(reason: String, ticket callerTicket: ManifestWriteFence.Ticket? = nil) async -> Bool {
+    setLastFullScan(nil)
     guard let ticket = callerTicket ?? manifestWriteTicket("scan") else { return false }
     let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     guard status == .authorized || status == .limited else {
@@ -3313,7 +3401,8 @@ final class NativeBackupEngine: NSObject {
 
     let options = PHFetchOptions()
     options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-    if includeVideos {
+    let withVideos = includeVideos
+    if withVideos {
       options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d",
                                       PHAssetMediaType.image.rawValue,
                                       PHAssetMediaType.video.rawValue)
@@ -3354,6 +3443,9 @@ final class NativeBackupEngine: NSObject {
           assets: scanned, selection: selection, nowMs: self.nowMs()
         )
         self.recordScanInsert(written, assets: scanned.count, source: .fullScan)
+        if case .written(inserted: true, entered: _) = written {
+          self.setLastFullScan((at: Date(), albums: selectedAlbums, videos: withVideos))
+        }
         guard written != .fenced else {
           continuation.resume(returning: false)
           return
@@ -3460,7 +3552,7 @@ final class NativeBackupEngine: NSObject {
         self?.isNetworkAvailable = path.status == .satisfied
 
         // Resume drain loop when network comes back
-        if !wasAvailable && path.status == .satisfied {
+        if !wasAvailable && path.status == .satisfied, self?.wifiOnly != true || !path.isExpensive {
           NSLog("[NativeBackupEngine] Network restored — resuming")
           self?.isPaused = false
           self?.wakeDrainLoop(reason: "network")
@@ -3908,10 +4000,11 @@ final class NativeBackupEngine: NSObject {
   /// record, runs behind it. A sign-out reset (or a new account's bind)
   /// while the batch encrypts or uploads drops those writes.
   func processBatch(limit: Int = 12, ticket callerTicket: ManifestWriteFence.Ticket? = nil) async throws -> Int {
-    guard isRunning, let masterKey = masterKeyHandle else { return 0 }
+    guard !photosOff, isRunning, let masterKey = masterKeyHandle else { return 0 }
     // LD-0002 rule 3: no batch after background time ended (`db` refuses
     // every statement anyway; this skips the network work too).
     guard executionGate.canStartSQLiteWork else { return 0 }
+    guard Self.canReadPhotos else { return 0 }
     guard let authToken = token, let baseURL = apiBaseUrl else {
       throw BackupError.notConfigured
     }
@@ -4024,6 +4117,8 @@ final class NativeBackupEngine: NSObject {
 
           group.addTask { [weak self] in
             guard let self else { return .failed }
+            self.itemBegins()
+            defer { self.itemEnds() }
             let didUpload = await self.uploadSingleAsset(
               asset,
               masterKey: masterKey,
@@ -4131,6 +4226,27 @@ final class NativeBackupEngine: NSObject {
       if resetCount > 0 {
         NSLog("[NativeBackupEngine] Reset \(resetCount) retry-exhausted uploads for manual backup")
       }
+    }
+  }
+
+  /// One upload the person asks to try again.
+  func retryFailedUpload(assetId: String) {
+    guard let ticket = manifestWriteTicket("retry_one") else { return }
+    dbQueue.sync {
+      guard admitsWrite(ticket, "retryFailedUpload"), let db = db else { return }
+      let sql = """
+      UPDATE backup_assets
+      SET retry_count = 0,
+          error_message = NULL,
+          last_attempt_at = NULL,
+          status = CASE status WHEN 'failed' THEN 'pending_upload' ELSE status END
+      WHERE local_asset_id = ?
+      """
+      var stmt: OpaquePointer?
+      guard exsqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+      defer { exsqlite3_finalize(stmt) }
+      BackupManifestStore.bindText(stmt, 1, assetId)
+      exsqlite3_step(stmt)
     }
   }
 
@@ -5256,7 +5372,8 @@ final class NativeBackupEngine: NSObject {
     // (getPendingStagedChunks), so a resume only re-drives the genuinely-
     // incomplete tail.
     for chunk in chunksToSend {
-      guard isRunning && !Task.isCancelled else { throw CancellationError() }
+      // A pause also stops between two chunks: it is what holds "Wi-Fi only" on mobile data.
+      guard isRunning && !isPaused && !Task.isCancelled else { throw CancellationError() }
       await heartbeatIfDue(pacer: pacer, sessionId: sessionId, authToken: authToken, baseURL: baseURL, accountId: batchAccountId)
       try await uploadStagedChunk(
         localAssetId: asset.localAssetId,
@@ -5629,14 +5746,10 @@ final class NativeBackupEngine: NSObject {
       handleConfirmedAccountRefusal(code: code)
       throw BackupError.accountRefused(code: code)
     }
-    // Task 1605 — the sibling 413: the 25 GB never-paid-trial cap. Checked
-    // before the generic status handling for the same reason — an ordinary
-    // out-of-plan-quota 413 must NOT take this branch (it stays a generic
-    // retryable failure, unchanged by this task).
-    if statusCode == 413, AccountRefusalDetection.isTrialCapQuotaExceeded(data) {
-      // The server's own cap (`limit_bytes`), purchase-free copy shared word for
-      // word with the JS path (PR #168 review).
-      let message = AccountRefusalDetection.trialCapMessage(limitBytes: AccountRefusalDetection.trialCapLimitBytes(data))
+    // Task 1605 — the sibling 413: the trial cap or a full account. Checked
+    // before the generic status handling for the same reason. The trial cap's
+    // copy is shared word for word with the JS path (PR #168 review).
+    if statusCode == 413, let message = AccountRefusalDetection.quotaMessage(data) {
       handleConfirmedTrialCapExceeded(message: message)
       throw BackupError.trialCapExceeded(message: message)
     }
@@ -5806,6 +5919,11 @@ final class NativeBackupEngine: NSObject {
     if statusCode == 409, let code = AccountRefusalDetection.accountRefusalCode(data) {
       handleConfirmedAccountRefusal(code: code)
       throw BackupError.accountRefused(code: code)
+    }
+    // The server measures the real bytes here, so a full account can also show only now.
+    if statusCode == 413, let message = AccountRefusalDetection.quotaMessage(data) {
+      handleConfirmedTrialCapExceeded(message: message)
+      throw BackupError.trialCapExceeded(message: message)
     }
 
     guard (200..<300).contains(statusCode) else {
@@ -6767,8 +6885,10 @@ final class NativeBackupEngine: NSObject {
   /// LD-0002 (#262 review 1, 5): a batch whose ticket predates a gate closure
   /// takes no further network or manifest step. Its reads in that window
   /// returned nil / 0 / "no row", which it would otherwise act on (re-encrypt
-  /// a staged photo, call `upload/complete` with unrecorded chunks).
+  /// a staged photo, call `upload/complete` with unrecorded chunks). Nor does
+  /// one that was on its way when photo backup was turned off.
   private func ensureBatchAdmitted(_ ticket: ManifestWriteFence.Ticket) throws {
+    guard !photosOff else { throw CancellationError() }
     guard executionGate.isOpen(since: ticket.gateClosures) else {
       RuntimeTrace.event("backup.native.batch.stopped_gate_closed")
       throw CancellationError()
@@ -7984,7 +8104,7 @@ final class NativeBackupEngine: NSObject {
   /// Generate and upload the medium, small and large thumbnails for an
   /// uploaded asset. Best-effort: failures are logged but never block the upload
   /// pipeline. One PhotoKit fetch yields the source image; the medium (768px),
-  /// small (384px) and large (1280px) are all derived from it (task 0631).
+  /// small (384px) and large (1280px) are all derived from it.
   private func generateAndUploadThumbnail(
     phAssetId: String,
     serverFileId: String,
@@ -8019,7 +8139,7 @@ final class NativeBackupEngine: NSObject {
 
         let fileKey = try masterKey.deriveFileKey(fileId: Data(serverFileId.utf8))
 
-        // Medium thumbnail (768px).
+        // Medium thumbnail. The placeholder that goes with it is sealed; nothing readable about the picture leaves.
         if let mediumData = ThumbnailGenerator.generate(from: source, config: .medium) {
           await self.putThumbnail(
             variant: nil,
@@ -8030,7 +8150,8 @@ final class NativeBackupEngine: NSObject {
             authToken: authToken,
             baseURL: baseURL,
             accountId: accountId,
-            recordedPin: recordedPin
+            recordedPin: recordedPin,
+            previewSealed: PhotoPlaceholder.seal(source, fileKey: fileKey, fileId: serverFileId)
           )
         } else {
           NSLog("[NativeBackupEngine] Medium thumbnail produced no output")
@@ -8102,8 +8223,9 @@ final class NativeBackupEngine: NSObject {
   }
 
   /// Encrypt one thumbnail variant and PUT it. `variant == nil` → the medium
-  /// endpoint (`/thumbnail`); otherwise `/thumbnail/<variant>`. The encrypted
-  /// thumbnail is all that is sent. Best-effort — never throws.
+  /// endpoint (`/thumbnail`); otherwise `/thumbnail/<variant>`. The
+  /// URL holds the file id and the variant, and for the medium one the sealed
+  /// placeholder. Best-effort — never throws.
   private func putThumbnail(
     variant: String?,
     data: Data,
@@ -8115,7 +8237,8 @@ final class NativeBackupEngine: NSObject {
     /// Task 1599: the caller's confirmed batch/account id — see
     /// `uploadStagedChunk`'s matching parameter doc.
     accountId: String,
-    recordedPin: UInt8
+    recordedPin: UInt8,
+    previewSealed: String? = nil
   ) async {
     let label = variant ?? "medium"
     do {
@@ -8128,7 +8251,8 @@ final class NativeBackupEngine: NSObject {
       }
 
       let suffix = variant.map { "/\($0)" } ?? ""
-      let urlString = "\(baseURL)/api/v1/files/\(serverFileId)/thumbnail\(suffix)"
+      let query = previewSealed.map { "?preview_sealed=\($0)" } ?? ""
+      let urlString = "\(baseURL)/api/v1/files/\(serverFileId)/thumbnail\(suffix)\(query)"
       guard let thumbUrl = URL(string: urlString) else { return }
       var request = URLRequest(url: thumbUrl)
       ProvenanceHeaders.apply(to: &request)
@@ -8429,6 +8553,19 @@ extension NativeBackupEngine: URLSessionDelegate, URLSessionTaskDelegate, URLSes
           )
         }
         continuation?.resume(throwing: BackupError.accountRefused(code: code))
+      } else if statusCode == 413, let message = responseBody.flatMap(AccountRefusalDetection.quotaMessage) {
+        // A full account, seen on a chunk: the same pause as at init.
+        handleConfirmedTrialCapExceeded(message: message)
+        runBackgroundCompletionWrite("markChunkFailed") { [weak self] in
+          guard let self, self.admitsChunkCallback(ticket, "markChunkFailed") else { return }
+          self.markChunkFailed(
+            assetId: chunk.localAssetId,
+            chunkIndex: chunk.chunkIndex,
+            uploadSessionId: chunk.uploadSessionId,
+            error: "storage full (413)"
+          )
+        }
+        continuation?.resume(throwing: BackupError.trialCapExceeded(message: message))
       } else if statusCode == 409 {
         // Task 1599's original rationale for this branch (bare 409 on this
         // route meaning ONLY `account_mismatch`) is no longer exactly true
