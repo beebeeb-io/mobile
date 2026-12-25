@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Excel, to read (P42: DA-1508, DA-1508b, DA-1510, old .xls) -->
+    <string name="sheet_view_only">View only on your phone</string>
+    <string name="sheet_cell_name">%1$s</string>
+    <string name="sheet_cell_a11y">%1$s, %2$s</string>
+    <string name="sheet_showing_first">Showing the first %1$s rows</string>
+    <string name="sheet_empty_title">Empty spreadsheet</string>
+    <string name="sheet_empty_sheet_text">This sheet has no data.</string>
+    <string name="sheet_empty_book_text">This file has no data.</string>
+    <string name="sheet_older_title">No preview for older Excel files</string>
+    <string name="sheet_older_body">%1$s · %2$s, a %3$s. Open it in another app, or open it in Beebeeb on your computer.</string>
+    <string name="sheet_older_kind">Excel 97–2003 workbook</string>
+    <string name="sheet_too_large_title">Too large to preview here</string>
+    <string name="sheet_too_large_text">%1$s unpacks to more than 200 MB, more than this phone reads here. Nothing was downloaded. Open it in another app, or open it on your computer.</string>
+    <string name="sheet_unreadable_title">Couldn\'t show this document</string>
+    <string name="sheet_unreadable_text">Nothing was changed: the copy in Beebeeb is untouched. It may be damaged or not a spreadsheet. Open it in another app to see it.</string>
+    <!-- Word and PowerPoint, to read (P41: DA-1507, DA-1509, DA-1510) -->
+    <string name="office_docx_page">Page %1$d of %2$d · View only on your phone</string>
+    <plurals name="office_pptx_footer">
+        <item quantity="one">%d slide · text of each slide · View only on your phone</item>
+        <item quantity="other">%d slides · text of each slide · View only on your phone</item>
+    </plurals>
+    <string name="office_slide_number">Slide %1$d</string>
+    <string name="office_slide_empty">No text content</string>
+    <string name="office_empty">This document is empty.</string>
+    <string name="office_pptx_empty_title">Empty presentation</string>
+    <string name="office_pptx_empty_text">No slides found in this PPTX file.</string>
+    <string name="office_unreadable_title">Couldn\'t show this document</string>
+    <string name="office_unreadable_text">Nothing was changed: the copy in Beebeeb is untouched. It may be damaged or not a document this phone can read. Open it in another app to see it.</string>
+    <string name="office_too_large_title">Too large to preview here</string>
+    <string name="office_too_large_text">%1$s is larger than this phone reads here. Nothing was changed. Open it in another app, or open it on your computer.</string>
+    <string name="office_load_failed_title">Couldn\'t open this file</string>
+    <string name="office_load_failed_text">It may have been moved or deleted, or this phone is offline. Nothing was changed.</string>
+    <string name="office_try_again">Try again</string>
+</resources>

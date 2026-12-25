@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Text: a new text file, reading text, Markdown and tables, Office files (P44) -->
+
+    <!-- New file (DA-1521, DA-1522) -->
+    <string name="text_new_file">New file</string>
+    <string name="text_encrypted_here">Encrypted on this phone before it leaves</string>
+    <string name="text_pick_type">Pick a type</string>
+    <string name="text_type_markdown">Markdown</string>
+    <string name="text_type_text">Text</string>
+    <string name="text_office_note">Word, Excel and PowerPoint: create them on your computer or on the web.</string>
+    <string name="text_new_text_file">New text file</string>
+    <string name="text_new_note">New note</string>
+    <string name="text_name">Name</string>
+    <string name="text_extension">Extension</string>
+    <string name="text_extension_hint">Any plain-text extension, like py or json.</string>
+    <string name="text_create_file">Create file</string>
+    <string name="text_create_note">Create note</string>
+    <string name="text_creating">Creating</string>
+    <string name="text_goes_into">Goes into %1$s. The name is encrypted too.</string>
+    <string name="text_goes_into_text">Goes into %1$s. The name is encrypted too. Word, Excel, PowerPoint and other non-text extensions aren\'t offered here.</string>
+    <string name="text_place_files">Files</string>
+    <string name="text_place_this_folder">this folder</string>
+    <string name="text_use_ext">Use %1$s</string>
+    <string name="text_taken">There\'s already a file called %1$s here. Choose another name.</string>
+    <string name="text_not_text">That\'s not a text file. Pick a text extension.</string>
+    <string name="text_pick_extension">Pick a text extension.</string>
+    <string name="text_name_empty">A name can\'t be empty.</string>
+    <string name="text_name_slash">Names can\'t contain /.</string>
+    <string name="text_name_control">Names can\'t contain control characters.</string>
+    <string name="text_name_long">Names can\'t be longer than 255 characters.</string>
+    <string name="text_created">%1$s created · encrypted</string>
+    <string name="text_could_not_create">Couldn\'t create the file.</string>
+
+    <!-- Reading text and code (DA-1512, DA-1527) -->
+    <string name="text_edit">Edit</string>
+    <string name="text_share">Share</string>
+    <string name="text_more">More</string>
+    <string name="text_more_actions">More actions</string>
+    <string name="text_details">Details</string>
+    <string name="text_copy_name">Copy file name</string>
+    <string name="text_file_name_copied">File name copied</string>
+    <string name="text_remove_offline">Remove from this phone</string>
+    <string name="text_back">Back</string>
+    <string name="text_wrap_lines">Wrap lines</string>
+    <string name="text_wrap_on">Wrap on</string>
+    <string name="text_wrap_off">Wrap off</string>
+    <string name="text_wrap_a11y_on">Wrap lines, on</string>
+    <string name="text_wrap_a11y_off">Wrap lines, off</string>
+    <string name="text_info">%1$s · %2$s lines · UTF-8</string>
+    <string name="text_showing_lines">Showing the first %1$s of %2$s lines</string>
+    <string name="text_readonly_too_large">Read-only: this file is larger than 2 MB</string>
+    <string name="text_readonly_too_large_text">Large files open read-only. Open it on your computer or in another app to edit it.</string>
+    <string name="text_readonly_binary">Read-only: this file isn\'t plain text</string>
+    <string name="text_readonly_not_utf8">Read-only: this file isn\'t UTF-8 text</string>
+    <string name="text_readonly_service">Read-only: a Beebeeb service keeps this file</string>
+    <string name="text_readonly_service_text">It can be read here, not changed.</string>
+    <string name="text_readonly_generic">Read-only: you can read this file, but not edit it here</string>
+    <string name="text_only_start">Only the start of it is shown here.</string>
+    <string name="text_open_another_app">Open in another app</string>
+    <string name="text_make_available_offline">Make available offline</string>
+    <string name="text_keeping_on_phone">Keeping on this phone</string>
+    <string name="text_cannot_show">This kind of file cannot be shown here.</string>
+
+    <!-- A newer version arrived (DA-1519) -->
+    <string name="text_newer_title">A newer version arrived</string>
+    <string name="text_newer_from">From %1$s, %2$s.</string>
+    <string name="text_newer_from_only">From %1$s.</string>
+    <string name="text_another_device">another device</string>
+    <string name="text_show_it">Show it</string>
+
+    <!-- Office files (DA-1510, DA-1511) -->
+    <string name="text_edit_elsewhere_title">Edit on your computer or on the web</string>
+    <string name="text_edit_elsewhere_text">On your phone, Word, Excel and PowerPoint files open to read. Open this one in Beebeeb on your computer or on the web to edit it; your changes come back here, encrypted.</string>
+    <string name="text_ok">OK</string>
+    <string name="text_cancel">Cancel</string>
+    <string name="text_open">Open</string>
+    <string name="text_open_another_title">Open in another app?</string>
+    <string name="text_open_another_text">This copy leaves Beebeeb\'s encryption. Changes made there stay in that app until you upload them again.</string>
+    <string name="text_no_app">No app could open it.</string>
+    <string name="text_older_word">No preview for older Word files</string>
+    <string name="text_older_powerpoint">No preview for older PowerPoint files</string>
+    <string name="text_older_body">%1$s · %2$s, a %3$s. Open it in another app, or open it in Beebeeb on your computer.</string>
+    <string name="text_older_word_kind">Word 97–2003 document</string>
+    <string name="text_older_powerpoint_kind">PowerPoint 97–2003 presentation</string>
+
+    <!-- Markdown (DA-1513, DA-1513b) -->
+    <string name="text_rendered">Rendered</string>
+    <string name="text_source">Source</string>
+    <string name="text_open_link">Open this link?</string>
+    <string name="text_open_link_text">It opens in your browser. Check that you know this address.</string>
+    <string name="text_copy_link">Copy link</string>
+    <string name="text_link_copied">Link copied</string>
+
+    <!-- Tables (DA-1514) -->
+    <string name="text_sep_comma">Comma-separated</string>
+    <string name="text_sep_semicolon">Semicolon-separated</string>
+    <string name="text_sep_tab">Tab-separated</string>
+    <string name="text_columns_one">%1$d column</string>
+    <string name="text_columns_many">%1$d columns</string>
+    <string name="text_rows_one">1 row</string>
+    <string name="text_rows_many">%1$d rows</string>
+    <string name="text_shape_two">%1$s · %2$s</string>
+    <string name="text_shape_three">%1$s · %2$s · %3$s</string>
+    <string name="text_showing_rows_first">Showing the first %1$d rows</string>
+    <string name="text_showing_rows_of">Showing the first %1$d of %2$d rows</string>
+    <string name="text_cell_line">%1$s, row %2$d: %3$s</string>
+    <string name="text_cell_line_empty">%1$s, row %2$d</string>
+    <string name="text_a11y_cell">%1$s, %2$s</string>
+
+    <!-- Editing (DA-1523 to DA-1526) -->
+    <string name="text_editor_done">Done</string>
+    <string name="text_editor_field">Text of %1$s</string>
+    <string name="text_editor_unsaved">Changes not saved yet</string>
+    <string name="text_editor_unsaved_version">Changes not saved yet · version %1$d</string>
+    <string name="text_editor_version">Version %1$d</string>
+    <string name="text_editor_saved_version">Saved · encrypted · version %1$d</string>
+    <string name="text_editor_saved_offline">Saved on this phone · uploads when you\'re back</string>
+    <string name="text_editor_version_n">version %1$d</string>
+    <string name="text_editor_unsaved_title">You have unsaved changes</string>
+    <string name="text_editor_unsaved_text">Save them as a new, encrypted version, or discard them.</string>
+    <string name="text_editor_save">Save</string>
+    <string name="text_editor_discard_changes">Discard changes</string>
+    <string name="text_editor_keep_editing">Keep editing</string>
+    <string name="text_editor_save_failed">Save failed</string>
+    <string name="text_editor_save_as_new">Save as a new file</string>
+    <string name="text_editor_could_not_show_other">Couldn\'t show the other version</string>
+    <string name="text_editor_newer_not_text">The newer version cannot be read here as text.</string>
+    <string name="text_editor_other_device">the other device</string>
+    <string name="text_editor_conflict_note">Changed on %1$s while you were editing</string>
+    <string name="text_editor_your_edit">Your edit · this phone</string>
+    <string name="text_editor_not_saved">not saved</string>
+    <string name="text_editor_newer">newer</string>
+    <string name="text_editor_lines_added_one">+%1$d line</string>
+    <string name="text_editor_lines_added_many">+%1$d lines</string>
+    <string name="text_editor_lines_removed_one">−%1$d line</string>
+    <string name="text_editor_lines_removed_many">−%1$d lines</string>
+</resources>

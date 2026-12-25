@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- File action sheet (DA-0402) -->
+    <string name="actions_open">Open</string>
+    <string name="actions_share">Share</string>
+    <string name="actions_offline">Make available offline</string>
+    <string name="actions_remove_offline">Remove from this phone</string>
+    <string name="actions_details">Details</string>
+    <string name="actions_rename">Rename</string>
+    <string name="actions_move">Move</string>
+    <string name="actions_duplicate">Duplicate</string>
+    <string name="actions_trash">Move to Trash</string>
+
+    <!-- Trash, duplicate, offline and move messages (DA-0405, DA-0406, DA-0412, DA-0409) -->
+    <string name="actions_moved_trash">Moved to Trash</string>
+    <string name="actions_undo">Undo</string>
+    <string name="actions_could_not_trash">Couldn\'t move to Trash.</string>
+    <string name="actions_duplicated">Duplicated</string>
+    <string name="actions_could_not_rename">Couldn\'t rename it.</string>
+    <string name="actions_could_not_copy">Couldn\'t make a copy.</string>
+    <string name="actions_keeping">Keeping on this phone</string>
+    <string name="actions_could_not_keep">Couldn\'t keep this on this phone.</string>
+    <string name="actions_removed_phone">Removed from this phone</string>
+    <string name="actions_restored">Restored</string>
+    <string name="actions_could_not_restore">Couldn\'t restore.</string>
+    <string name="actions_moved_to">Moved to %1$s</string>
+    <string name="actions_could_not_move">Couldn\'t move.</string>
+    <string name="actions_deleted">Deleted for good</string>
+    <string name="actions_could_not_delete">Couldn\'t delete.</string>
+
+    <!-- A folder Beebeeb manages (DA-0425) -->
+    <string name="actions_protected_title">Beebeeb manages this folder</string>
+    <string name="actions_protected_mail">Mail Backup</string>
+    <string name="actions_protected_service">A Beebeeb service</string>
+    <string name="actions_protected_text">%1$s keeps its files here, so they can\'t be moved, renamed or deleted. Turn it on or off in Settings.</string>
+    <string name="actions_open_settings">Open Settings</string>
+    <string name="actions_ok">OK</string>
+    <string name="shell_left_behind_title">Not everything was removed</string>
+
+    <!-- Rename and new folder (DA-0410, DA-0410b, DA-0417) -->
+    <string name="actions_save">Save</string>
+    <string name="actions_create">Create</string>
+    <string name="actions_name">Name</string>
+    <string name="actions_name_empty">A name can\'t be empty.</string>
+    <string name="actions_name_slash">Names can\'t contain /.</string>
+    <string name="actions_name_long">Names can\'t be longer than 255 characters.</string>
+    <string name="actions_name_taken_file">There\'s already a file called %1$s here. Choose another name.</string>
+    <string name="actions_name_taken_folder">There\'s already a folder called %1$s here. Choose another name.</string>
+    <string name="actions_keep_both">Keep both</string>
+    <string name="actions_untitled_folder">Untitled folder</string>
+    <string name="actions_goes_into">Goes into %1$s. The name is encrypted too.</string>
+
+    <!-- Move to and the folder picker (DA-0409, DA-0409b) -->
+    <string name="actions_move_to">Move to</string>
+    <string name="actions_move_verb">Move to</string>
+    <string name="actions_files">Files</string>
+    <string name="actions_back_to_files">Back to Files</string>
+    <string name="actions_already_in">Already in %1$s</string>
+    <string name="actions_move_to_folder">Move to %1$s</string>
+    <string name="actions_new_folder">New folder</string>
+    <string name="actions_could_not_load_folder">Could not load</string>
+    <string name="actions_try_again">Try again</string>
+    <plurals name="actions_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+
+    <!-- Details (DA-0411) -->
+    <string name="actions_size">Size</string>
+    <string name="actions_changed">Changed</string>
+    <string name="actions_added">Added</string>
+    <string name="actions_where">Where</string>
+    <string name="actions_on_phone">On this phone</string>
+    <string name="actions_encrypted">Encrypted</string>
+    <string name="actions_encrypted_value">Yes, end to end</string>
+    <string name="actions_versions">Version history</string>
+    <string name="actions_yes">Yes</string>
+    <string name="actions_no">No</string>
+    <plurals name="actions_versions_count">
+        <item quantity="one">%1$d version</item>
+        <item quantity="other">%1$d versions</item>
+    </plurals>
+
+    <!-- Version history (DA-0413) -->
+    <string name="actions_versions_title">Version history</string>
+    <string name="actions_version_sub">%1$s · %2$s</string>
+    <string name="actions_current_version">Current version</string>
+    <string name="actions_restore">Restore</string>
+    <string name="actions_restore_version">Restore the version of %1$s</string>
+    <string name="actions_no_versions">No earlier versions.</string>
+    <string name="actions_versions_note">Earlier versions are kept for 30 days and count toward your storage.</string>
+    <string name="actions_could_not_open">Couldn\'t open it.</string>
+
+    <!-- Two versions (DA-0429) -->
+    <string name="actions_two_versions">Two versions</string>
+    <string name="actions_two_versions_note">Changed in two places at once</string>
+    <string name="actions_this_phone">This phone</string>
+    <string name="actions_already_here">Already here</string>
+    <string name="actions_another_device">Another device</string>
+    <string name="actions_keep_this_phone">Keep this phone\'s</string>
+    <string name="actions_keep_one_here">Keep the one already here</string>
+    <string name="actions_keep_other">Keep the other one</string>
+    <string name="actions_keep_device">Keep %1$s\'s</string>
+    <string name="actions_do_for_all">Do this for all %1$d files</string>
+    <string name="actions_cancel">Cancel</string>
+</resources>

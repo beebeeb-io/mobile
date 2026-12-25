@@ -113,3 +113,29 @@ src/lib/no-city-in-copy.guard.test.ts|'Ede'|Task 2050 guard: self-test input pro
 src/lib/no-city-in-copy.guard.test.ts|'ede'|Task 2050 guard: the lower-case word is only a hit through the capitalised-place rule; not shipped copy
 src/lib/no-city-in-copy.guard.test.ts|"Ede"|Task 2050 guard: doc comment describing the capitalised-place rule; not shipped copy
 src/lib/no-city-in-copy.guard.test.ts|"ede"|Task 2050 guard: doc comment and test title describing words that merely contain ede; not shipped copy
+
+# The native Android app: addresses in texts, none of them asked while the app runs.
+native-android/app/src/main/assets/licences/aes-gcm.txt|www.apache.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/argon2.txt|www.apache.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/curve25519-dalek.txt|github.com|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/inter.txt|github.com|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/inter.txt|scripts.sil.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/jetbrains-mono.txt|github.com|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/jetbrains-mono.txt|scripts.sil.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/jetpack-compose.txt|www.apache.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/jetpack-glance.txt|www.apache.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/kotlin.txt|www.apache.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/okhttp.txt|www.apache.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/opaque-ke.txt|www.apache.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/uniffi.txt|crates.io|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/uniffi.txt|github.com|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/uniffi.txt|mozilla.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/licences/zxing.txt|www.apache.org|Link inside a licence text the app shows; never opened by itself
+native-android/app/src/main/assets/office/mammoth.browser.min.js|goo.gl|XML namespace or error text inside the Word reader library; the page it runs in has no network
+native-android/app/src/main/assets/office/mammoth.browser.min.js|purl.oclc.org|XML namespace or error text inside the Word reader library; the page it runs in has no network
+native-android/app/src/main/assets/office/mammoth.browser.min.js|schemas.microsoft.com|XML namespace or error text inside the Word reader library; the page it runs in has no network
+native-android/app/src/main/assets/office/mammoth.browser.min.js|schemas.openxmlformats.org|XML namespace or error text inside the Word reader library; the page it runs in has no network
+native-android/app/src/main/assets/office/mammoth.browser.min.js|schemas.zwobble.org|XML namespace or error text inside the Word reader library; the page it runs in has no network
+native-android/app/src/main/assets/office/mammoth.browser.min.js|stuk.github.io|XML namespace or error text inside the Word reader library; the page it runs in has no network
+native-android/app/src/main/kotlin/io/beebeeb/drive/areas/settings/About.kt|github.com|Link to our public source code, opened in the browser when the person taps it
+native-android/app/src/main/kotlin/io/beebeeb/drive/live/sharing/SharingCore.kt|app|Not a host: the start of the string https://app. before our own domain is put behind it

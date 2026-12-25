@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PDF reader (DA-0408, DA-1505, DA-1506) -->
+    <string name="pdf_page">Page %1$d of %2$d</string>
+    <string name="pdf_page_no">Page %1$d</string>
+    <string name="pdf_find">Find in document</string>
+    <string name="pdf_share">Share</string>
+    <string name="pdf_more">More</string>
+    <string name="pdf_found">%1$d of %2$d</string>
+    <string name="pdf_no_results">No results</string>
+    <string name="pdf_no_text">No text to search in this PDF.</string>
+    <string name="pdf_previous">Previous match</string>
+    <string name="pdf_next">Next match</string>
+    <string name="pdf_close_search">Close search</string>
+
+    <!-- Password-protected PDF (DA-1505) -->
+    <string name="pdf_password_title">Password-protected</string>
+    <string name="pdf_password_text">This PDF has its own password.</string>
+    <string name="pdf_enter_password">Enter password</string>
+    <string name="pdf_password">Password</string>
+    <string name="pdf_wrong_password">Wrong password</string>
+    <string name="pdf_open">Open</string>
+    <string name="pdf_cancel">Cancel</string>
+
+    <!-- Unreadable PDF (DA-0408) -->
+    <string name="pdf_unreadable_title">Couldn\'t open PDF</string>
+    <string name="pdf_unreadable_text">This file may be damaged or unsupported.</string>
+    <string name="pdf_password_open_other">This PDF has its own password. Update Android and its PDF tools to open it here, or open it in another app.</string>
+
+    <!-- Links in a PDF (DA-1505) -->
+    <string name="pdf_link_title">Open this link?</string>
+    <string name="pdf_open_browser">Open in browser</string>
+    <string name="pdf_no_browser">No browser to open this link.</string>
+</resources>

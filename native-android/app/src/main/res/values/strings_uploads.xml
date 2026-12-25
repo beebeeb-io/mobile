@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="uploads_notify_channel">Uploads</string>
+    <string name="uploads_notify_title">Uploading %1$d of %2$d</string>
+    <string name="uploads_notify_left">%1$s left</string>
+</resources>

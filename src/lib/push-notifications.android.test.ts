@@ -59,9 +59,12 @@ describe('Android push notification registration', () => {
       .toEqual(['expo-notifications', { defaultChannel: 'default' }]);
   });
 
-  test('the checked-in Android project uses the same default channel', () => {
-    const manifest = readFileSync(new URL('../../android/app/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
-    expect(manifest).toMatch(/<meta-data\s+android:name="com\.google\.firebase\.messaging\.default_notification_channel_id"\s+android:value="default"\s*\/>/);
+  test('the native Android app names a default channel that it makes itself', () => {
+    const app = new URL('../../native-android/app/src/main/', import.meta.url);
+    const manifest = readFileSync(new URL('AndroidManifest.xml', app), 'utf8');
+    const channel = manifest.match(/<meta-data\s+android:name="com\.google\.firebase\.messaging\.default_notification_channel_id"\s+android:value="([a-z_]+)"\s*\/>/)?.[1];
+    expect(channel).toBeDefined();
+    expect(readFileSync(new URL('kotlin/io/beebeeb/drive/live/system/Notifications.kt', app), 'utf8')).toMatch(new RegExp(`const val \\w+ = "${channel}"`));
   });
 
   test('creates the default channel before permission and token requests', async () => {

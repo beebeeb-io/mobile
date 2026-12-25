@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="photos_title">Photos</string>
+    <string name="photos_grid_size">Grid size</string>
+    <string name="photos_sources">Sources</string>
+    <string name="photos_search">Search</string>
+    <string name="photos_all">All</string>
+    <string name="photos_today">Today</string>
+    <string name="photos_yesterday">Yesterday</string>
+    <string name="photos_photos_across">Photos across</string>
+    <string name="photos_columns_3">3, larger</string>
+    <string name="photos_columns_4">4</string>
+    <string name="photos_columns_5">5</string>
+    <string name="photos_columns_7">7, smallest</string>
+    <string name="photos_access_off">Photo access is off</string>
+    <string name="photos_access_off_text">Allow access to photos and videos in Android settings to back up your photos.</string>
+    <string name="photos_open_settings">Open settings</string>
+    <string name="photos_no_photos_yet">No photos yet</string>
+    <string name="photos_no_photos_text">Your backed-up photos and videos will appear here.</string>
+    <string name="photos_no_photos_from">Your backed-up photos and videos from %1$s will appear here.</string>
+    <string name="photos_turn_on_backup">Turn on photo backup</string>
+    <string name="photos_nothing_chosen">No photo sources chosen</string>
+    <string name="photos_nothing_chosen_text">Choose which devices and folders show here.</string>
+    <string name="photos_choose_sources">Choose sources</string>
+    <string name="photos_could_not_load">Could not load photos</string>
+    <string name="photos_try_again">Try again</string>
+    <string name="photos_loading">Loading photos</string>
+    <string name="photos_retry">Retry</string>
+    <string name="photos_sources_title">Photo sources</string>
+    <string name="photos_sources_devices">Backups from your devices</string>
+    <string name="photos_sources_folders">Folders from Files</string>
+    <string name="photos_sources_add">Add a folder</string>
+    <string name="photos_sources_footer">This only changes what Photos shows. Nothing is moved or deleted, and backups keep running.</string>
+    <string name="photos_this_phone">This phone</string>
+    <string name="photos_no_devices">No device has backed up its camera roll yet.</string>
+    <string name="photos_folder_not_found">Folder not found</string>
+    <string name="photos_folder_not_found_text">It was deleted or moved to the trash.</string>
+    <string name="photos_folder_plain">Folder</string>
+    <string name="photos_locked_folder">Locked folder</string>
+    <string name="photos_with_subfolders">With its subfolders</string>
+    <string name="photos_open_folder_first">Open a folder to add it.</string>
+    <string name="photos_could_not_save">Couldn\'t save.</string>
+    <string name="photos_could_not_open">Couldn\'t open that folder.</string>
+    <string name="photos_backup_off">Photo backup is off</string>
+    <string name="photos_backup_on">Photo backup is on</string>
+    <string name="photos_backup_failed">Backup failed</string>
+    <string name="photos_backing_up_now">Backing up</string>
+    <string name="photos_wifi">Wi-Fi</string>
+    <string name="photos_paused">Paused</string>
+    <string name="photos_no_connection">No connection</string>
+    <string name="photos_checking_backup">Checking backup…</string>
+    <string name="photos_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="photos_all_backed_up">All photos backed up</string>
+    <string name="photos_selected_backed_up">Selected photos backed up</string>
+    <string name="photos_cant_check">Can\'t check backup, retrying</string>
+    <string name="photos_photo">Photo</string>
+    <string name="photos_video">Video</string>
+    <string name="photos_locked">locked</string>
+    <string name="photos_still_uploading">still uploading</string>
+    <string name="photos_kept_on_phone">Keeping on this phone</string>
+    <string name="photos_moved_to_trash">Moved to Trash</string>
+    <string name="photos_move_title">Move to</string>
+    <string name="photos_select_all">Select all</string>
+    <string name="photos_share">Share</string>
+    <string name="photos_offline">Offline</string>
+    <string name="photos_trash">Trash</string>
+    <string name="photos_error">Something went wrong. Try again.</string>
+    <string name="photos_dot">%1$s · %2$s</string>
+    <plurals name="photos_totals_photos">
+        <item quantity="one">%1$s photo</item>
+        <item quantity="other">%1$s photos</item>
+    </plurals>
+    <plurals name="photos_totals_videos">
+        <item quantity="one">%1$s video</item>
+        <item quantity="other">%1$s videos</item>
+    </plurals>
+    <plurals name="photos_count_plain">
+        <item quantity="one">%1$s photo</item>
+        <item quantity="other">%1$s photos</item>
+    </plurals>
+    <plurals name="photos_items_with_subfolders">
+        <item quantity="one">%1$s item, with its subfolders</item>
+        <item quantity="other">%1$s items, with its subfolders</item>
+    </plurals>
+    <plurals name="photos_backing_up">
+        <item quantity="one">Backing up %1$d photo</item>
+        <item quantity="other">Backing up %1$d photos</item>
+    </plurals>
+</resources>

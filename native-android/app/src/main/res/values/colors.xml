@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#F5B800</color>
+    <!-- The page of the look, for the moment before the first screen is drawn and for the list of recent apps. -->
+    <color name="window_ground">#FFFFFF</color>
+</resources>

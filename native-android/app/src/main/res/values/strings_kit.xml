@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Kit: file rows, thumbnails, kinds, sizes, dates and state pages (P15) -->
+
+    <!-- Rows -->
+    <string name="kit_more_for">More for %1$s</string>
+    <string name="kit_meta_dot">%1$s · %2$s</string>
+    <string name="kit_waiting_upload">Waiting to upload · %1$s</string>
+    <string name="kit_waiting_download">Waiting to download</string>
+    <string name="kit_downloading">Downloading, %1$s of %2$s</string>
+    <string name="kit_on_this_phone">On this phone</string>
+    <string name="kit_could_not_download">Couldn\'t download</string>
+    <string name="kit_uploading">Uploading, %1$s of %2$s</string>
+    <string name="kit_two_versions">Two versions, choose one</string>
+    <string name="kit_percent">%1$d%%</string>
+    <string name="kit_folder">Folder</string>
+
+    <!-- Dates -->
+    <string name="kit_just_now">Just now</string>
+    <string name="kit_today">Today, %1$s</string>
+    <string name="kit_yesterday">Yesterday</string>
+    <string name="kit_yesterday_at">Yesterday, %1$s</string>
+
+    <!-- Badges and offline marks -->
+    <string name="kit_shared">Shared</string>
+    <string name="kit_locked">Locked</string>
+    <string name="kit_locked_file">Locked file</string>
+    <string name="kit_offline_queued">Queued for offline</string>
+    <string name="kit_offline_downloading">Downloading, %1$d percent</string>
+    <string name="kit_offline_ready">Available offline</string>
+    <string name="kit_offline_failed">Offline download failed</string>
+
+    <!-- File kinds -->
+    <string name="kit_kind_image">Image</string>
+    <string name="kit_kind_raw">RAW photo</string>
+    <string name="kit_kind_svg">SVG image</string>
+    <string name="kit_kind_video">Video</string>
+    <string name="kit_kind_audio">Audio</string>
+    <string name="kit_kind_pdf">PDF document</string>
+    <string name="kit_kind_word">Word document</string>
+    <string name="kit_kind_excel">Excel spreadsheet</string>
+    <string name="kit_kind_powerpoint">PowerPoint presentation</string>
+    <string name="kit_kind_markdown">Markdown</string>
+    <string name="kit_kind_code">Code</string>
+    <string name="kit_kind_text">Text</string>
+    <string name="kit_kind_html">HTML</string>
+    <string name="kit_kind_zip">ZIP archive</string>
+    <string name="kit_kind_archive">Archive</string>
+    <string name="kit_kind_other">File</string>
+
+    <plurals name="kit_items">
+        <item quantity="one">1 item</item>
+        <item quantity="other">%1$s items</item>
+    </plurals>
+
+    <!-- State pages and loading -->
+    <string name="kit_needs_connection">Needs a connection</string>
+    <string name="kit_could_not_load">Could not load</string>
+    <string name="kit_try_again">Try again</string>
+
+    <!-- Unreadable file -->
+    <string name="kit_unreadable_title">Couldn\'t decrypt this file</string>
+    <string name="kit_unreadable_text">Nothing was changed: the copy in Beebeeb is untouched. Try again; if it keeps failing, report it so we can check this file\'s version.</string>
+    <string name="kit_report_problem">Report a problem</string>
+    <string name="kit_open_previous">Open the previous version</string>
+    <string name="kit_opening">Opening…</string>
+    <string name="kit_file_version">File %1$s, version %2$s</string>
+    <string name="kit_unknown">unknown</string>
+    <string name="kit_file_id_copied">File ID copied. Paste it in your report.</string>
+    <string name="kit_could_not_open">Couldn\'t open it.</string>
+</resources>

@@ -1,0 +1,204 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Permissions come with the piece that needs them. The account package brings INTERNET, ACCESS_NETWORK_STATE, USE_BIOMETRIC and CAMERA. -->
+    <!-- Uploads: the progress notification and the work that goes on outside the app. RUN_USER_INITIATED_JOBS lets Android 14 and later run an upload the person started. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <!-- Audio keeps playing when the app is not in front (P39, DA-1503 and DA-1504). Its card needs no notification permission. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- First-time setup (P36): photo backup, contacts and calendar backup. Notifications use POST_NOTIFICATIONS above. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- Saving a file to the phone on Android 9 and older (P54 nr 48). -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- No advertising ID, also when a library would ask for it. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
+
+    <!-- Which apps may open a Beebeeb root for the Open Files app button (Android 11 and newer hide them without this). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="content" android:mimeType="vnd.android.document/root" />
+        </intent>
+    </queries>
+
+    <!-- The account package has backup rules too. Those of this app leave out everything. -->
+    <application
+        android:name=".DriveApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="${appLabel}"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Drive"
+        android:usesCleartextTraffic="false"
+        tools:replace="android:dataExtractionRules,android:fullBackupContent">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Links about the account: from an email, and the QR code of a device that asks to be signed in. No wider path: any other page
+                 of the web app belongs in the browser. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${accountLinkHost}" />
+                <data android:path="/account/delete/confirm" />
+                <data android:path="/cli-auth" />
+            </intent-filter>
+        </activity>
+
+        <!-- Uploads that go on outside the app on Android 14 and later (a user-initiated job). Before that WorkManager runs in the foreground. -->
+        <service
+            android:name=".live.transfers.UploadJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- WorkManager's foreground service carries the upload progress notification below Android 14 (P20). -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- Plays audio in a media session while the app is away; Android draws its lock-screen card and its buttons (DA-1503, DA-1504). -->
+        <service
+            android:name=".areas.audio.AudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
+        <!-- Hands the camera app a private place to write a photo it takes for a folder (DA-0418). Its files are never shared or readable by another app. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- Beebeeb in the system's file picker and the Files app (DA-0746). Off until the switch in settings enables it. -->
+        <provider
+            android:name=".provider.BeebeebDocumentsProvider"
+            android:authorities="${applicationId}.documents"
+            android:enabled="false"
+            android:exported="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS"
+            android:grantUriPermissions="true">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+
+        <!-- Save to Beebeeb from another app (P51, DA-0901 to DA-0908b). The activity is see-through so the other app stays in
+             sight behind the choose-a-folder sheet. Sign-in runs on top of it, in the same task (DA-0906). -->
+        <activity
+            android:name=".areas.save.SaveActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".areas.save.SaveSignInActivity"
+            android:exported="false" />
+
+        <!-- P52: home-screen widgets (DA-1001, DA-1001b, DA-1005 to DA-1011) and the backup notification (DA-1002 to DA-1004). -->
+        <!-- Where a tap on a widget or on the backup notification goes. No window: it sets the page and opens the app. -->
+        <activity
+            android:name=".widget.WidgetRouteActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- The small widget's page: Storage or Backup (DA-1001b). The launcher starts it when the widget is placed or placed again. -->
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/widget_choose"
+            android:theme="@style/Theme.Drive">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- The two widgets in Android's list: small 2 by 2 (Storage or Backup) and medium 4 by 2 (both). -->
+        <receiver
+            android:name=".widget.SmallWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_small_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_small_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MediumWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_medium_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_medium_info" />
+        </receiver>
+
+        <!-- Pause and Resume on the backup notification (DA-1004). Only this app sends these broadcasts. -->
+        <receiver
+            android:name=".live.backup.BackupActionReceiver"
+            android:exported="false" />
+
+        <!-- Starts the widget and notification sync with the app's process, also when a broadcast wakes it. -->
+        <provider
+            android:name=".widget.WidgetInitProvider"
+            android:authorities="${applicationId}.widgetinit"
+            android:exported="false" />
+
+        <!-- P63: a push from our server that Android shows itself uses the File updates channel (DA-0750) unless the server names another. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="file_updated" />
+    </application>
+</manifest>

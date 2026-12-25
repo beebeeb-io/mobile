@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The add sheet (DA-0414, DA-1520). -->
+    <string name="add_title">Add</string>
+    <string name="add_new_folder">New folder</string>
+    <string name="add_new_file">New file</string>
+    <string name="add_upload_photos">Upload photos</string>
+    <string name="add_upload_files">Upload files</string>
+    <string name="add_upload_folder">Upload a folder</string>
+    <string name="add_scan_document">Scan a document</string>
+    <string name="add_take_photo">Take a photo</string>
+
+    <!-- New folder (DA-0417), the name rules of DA-0410b. -->
+    <string name="add_untitled_folder">Untitled folder</string>
+    <string name="add_needs_connection">Needs a connection</string>
+    <string name="add_name">Name</string>
+    <string name="add_goes_into">Goes into %1$s. The name is encrypted too.</string>
+    <string name="add_place_files">Files</string>
+    <string name="add_place_here">this folder</string>
+    <string name="add_cancel">Cancel</string>
+    <string name="add_create">Create</string>
+    <string name="add_name_empty">A name can\'t be empty.</string>
+    <string name="add_name_slash">Names can\'t contain /.</string>
+    <string name="add_name_long">Names can\'t be longer than 255 characters.</string>
+    <string name="add_name_taken_folder">There\'s already a folder called %1$s here. Choose another name.</string>
+    <string name="add_could_not_create">Couldn\'t create the folder.</string>
+    <string name="add_could_not_add">Couldn\'t add the files.</string>
+    <string name="add_could_not_read_folder">Couldn\'t read that folder.</string>
+    <string name="add_could_not_read_one">Couldn\'t read %1$s.</string>
+    <string name="add_folder_generic">Folder</string>
+
+    <!-- Take a photo without the camera permission (DA-0418). -->
+    <string name="add_camera_title">Camera access needed</string>
+    <string name="add_camera_text">Allow camera access to take a photo for this folder.</string>
+    <string name="add_open_settings">Open Settings</string>
+
+    <!-- Uploads (DA-0427). -->
+    <string name="add_uploads_title">Uploads</string>
+    <string name="add_uploads_summary">%1$d of %2$d · %3$s left · Continues in the background</string>
+    <string name="add_uploads_summary_no_left">%1$d of %2$d · Continues in the background</string>
+    <string name="add_all_uploaded">All uploaded</string>
+    <string name="add_group_attention">Needs attention</string>
+    <string name="add_group_uploading">Uploading</string>
+    <string name="add_group_waiting">Waiting</string>
+    <string name="add_group_done">Done</string>
+    <string name="add_pause_all">Pause all</string>
+    <string name="add_resume_all">Resume all</string>
+    <string name="add_try_again">Try again</string>
+    <string name="add_stop_label">Stop uploading %1$s</string>
+    <string name="add_remove_label">Remove %1$s from the list</string>
+    <string name="add_upload_stopped">Upload stopped</string>
+    <string name="add_undo">Undo</string>
+    <string name="add_no_uploads">No uploads</string>
+    <string name="add_no_uploads_text">Files you add show here while they upload.</string>
+    <string name="add_preparing">Preparing…</string>
+    <string name="add_waiting_wifi">Waiting for Wi-Fi · %1$s</string>
+    <string name="add_paused">Paused · %1$s</string>
+    <string name="add_to">To %1$s</string>
+    <string name="add_of">%1$s of %2$s</string>
+    <string name="add_continuing">Continuing, %1$s of %2$s</string>
+    <string name="add_done_line">Stored in Europe · key stayed here</string>
+    <string name="add_stopped_after">Stopped after 5 tries. %1$s</string>
+    <string name="add_conflicts_link">Some files already exist. Choose what to do</string>
+    <string name="add_skipped_one">Skipped 1 file that was already in this folder</string>
+    <string name="add_skipped_many">Skipped %1$d files that were already in this folder</string>
+
+    <!-- Can't sync (DA-0428). -->
+    <string name="add_sync_title">Can\'t sync</string>
+    <string name="add_try_all">Try all again</string>
+    <string name="add_sync_text">These didn\'t sync. Everything else is up to date.</string>
+    <string name="add_try_again_file">Try again %1$s</string>
+    <string name="add_nothing_to_sync">Everything is up to date</string>
+    <string name="add_could_not_load">Couldn\'t load</string>
+    <string name="add_could_not_retry">Couldn\'t try again.</string>
+
+    <!-- Two versions (DA-0429). -->
+    <string name="add_changed_both">Changed in two places at once</string>
+    <string name="add_upload_clash">A file with this name is already in this folder</string>
+    <string name="add_could_not_save">Couldn\'t save the choice.</string>
+</resources>

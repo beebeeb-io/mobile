@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Save to Beebeeb from another app (P51, DA-0901 to DA-0908b). -->
+    <string name="save_title">Save to Beebeeb</string>
+    <string name="save_share_label">Save to Beebeeb</string>
+    <string name="save_button">Save to %1$s</string>
+    <string name="save_recent">Recent</string>
+    <string name="save_folders">Folders</string>
+    <string name="save_back">Back to Files</string>
+    <string name="save_folder_a11y_one">%1$s, %2$d item, opens folder</string>
+    <string name="save_folder_a11y_other">%1$s, %2$d items, opens folder</string>
+    <string name="save_folder_a11y_plain">%1$s, opens folder</string>
+    <string name="save_no_folders">No folders here</string>
+
+    <string name="save_saving_to">Saving to %1$s</string>
+    <string name="save_encrypting">Encrypting</string>
+    <string name="save_uploading">Uploading, %1$d%%</string>
+    <string name="save_cancel">Cancel</string>
+    <string name="save_saved">Saved</string>
+    <string name="save_saved_one">%1$s is in %2$s.</string>
+    <string name="save_saved_many">%1$d items are in %2$s.</string>
+
+    <string name="save_unlock_title">Unlock Beebeeb to save files</string>
+    <string name="save_unlock_text">Use your fingerprint, face or screen lock, then choose where to save.</string>
+    <string name="save_unlock">Unlock</string>
+    <string name="save_no_lock_title">This phone has no screen lock</string>
+    <string name="save_no_lock_text">Set a PIN, pattern or password in Android\'s settings to open Beebeeb Drive.</string>
+    <string name="save_no_lock_settings">Open Android\'s settings</string>
+
+    <string name="save_signin_title">Sign in to Beebeeb first</string>
+    <string name="save_signin_text">Then choose where to save. You don\'t have to share this again.</string>
+    <string name="save_signin">Sign in</string>
+
+    <string name="save_unreadable_title">Couldn\'t read this item</string>
+    <string name="save_unreadable_text">The other app didn\'t give Beebeeb a file it could open.</string>
+    <string name="save_ok">OK</string>
+
+    <string name="save_failed_title">Couldn\'t save the file</string>
+    <string name="save_failed_text">Nothing was saved. Check your connection and try again.</string>
+    <string name="save_try_again">Try again</string>
+    <string name="save_storage_title">Your storage is full</string>
+    <string name="save_storage_text">Nothing was saved. Free up space or add storage in Beebeeb, then share this again.</string>
+
+    <string name="save_clash_title">There\'s already a file called %1$s here.</string>
+</resources>

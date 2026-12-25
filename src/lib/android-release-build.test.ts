@@ -1,25 +1,15 @@
 // @ts-nocheck — Bun's isolated test runtime types are not part of the app TypeScript project.
 import { expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const root = resolve(import.meta.dir, '../..');
 const git = process.env.GIT_BIN ?? 'git';
-test('release splash images referenced by the native theme exist and are not ignored at every density', () => {
-  for (const density of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
-    const path = `android/app/src/main/res/drawable-${density}/splashscreen_logo.png`;
-    expect(existsSync(resolve(root, path))).toBe(true);
-    expect(execFileSync(git, ['check-ignore', '--no-index', '--non-matching', '-v', path], { cwd: root, encoding: 'utf8' }))
-      .toContain('!android/app/src/main/res/drawable-*/splashscreen_logo.png');
-  }
-});
-
 test('tracked native image assets are included in EAS archives', () => {
   const assets = execFileSync(git, [
     'ls-files',
-    'android/app/src/main/res/',
     'ios/Beebeeb/Images.xcassets/',
   ], { cwd: root, encoding: 'utf8' }).trim().split('\n');
   const proofRoot = mkdtempSync(join(tmpdir(), 'bb-easignore-'));
@@ -46,7 +36,7 @@ test('tracked native image assets are included in EAS archives', () => {
 });
 
 test('committed manifest blocks advertising ID from dependency manifest merges', () => {
-  const xml = readFileSync(resolve(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+  const xml = readFileSync(resolve(root, 'native-android/app/src/main/AndroidManifest.xml'), 'utf8');
   expect(xml).toMatch(/<uses-permission android:name="com\.google\.android\.gms\.permission\.AD_ID" tools:node="remove"\s*\/>/);
 });
 

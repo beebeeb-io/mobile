@@ -1,0 +1,23 @@
+<resources>
+    <!-- DA-1503, DA-1504: audio player and its lock-screen card. -->
+    <string name="audio_files">Files</string>
+    <string name="audio_share">Share</string>
+    <string name="audio_more">More</string>
+    <string name="audio_previous">Previous</string>
+    <string name="audio_next">Next</string>
+    <string name="audio_play">Play</string>
+    <string name="audio_pause">Pause</string>
+    <string name="audio_position">Position</string>
+    <string name="audio_position_value">%1$s of %2$s</string>
+    <string name="audio_up_next_label">Up next in %1$s:</string>
+    <string name="audio_footer">Decrypted on this phone · keeps playing when you leave</string>
+    <string name="audio_locked_title">Locked</string>
+    <string name="audio_locked_text">Tap to authenticate and play this file.</string>
+    <string name="audio_unlock">Unlock</string>
+    <string name="audio_failed">Couldn’t play this audio file. Nothing was changed.</string>
+    <string name="audio_open_other">Open in another app</string>
+    <string name="audio_try_again">Try again</string>
+    <string name="audio_back">Back</string>
+    <string name="audio_could_not_load">Couldn’t open this file</string>
+    <string name="audio_could_not_open_other">No app could open this file</string>
+</resources>
